@@ -116,6 +116,10 @@ def ambil_kegagalan_test(stream, max_items: int = 20, plain: bool = False) -> in
 
     for baris in stream:
         b = baris.rstrip("\n")
+        # "test result: ok. 303 passed; 0 failed" dicetak sebagai catatan agar jumlah test
+        # yang benar-benar berjalan terlihat di ringkasan CI (bukan hanya "hijau").
+        if b.startswith("test result:"):
+            print(f"::notice::cargo test → {b.trim()}")
         if b.startswith("---- ") and b.endswith(" stdout ----"):
             flush()
             nama = b[len("---- ") : -len(" stdout ----")]
