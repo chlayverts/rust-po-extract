@@ -252,24 +252,20 @@ pub fn split_qty_unit(input: &str) -> (Option<f64>, Option<String>) {
             break;
         }
     }
-    if num_end == 0 {
-        return (None, None);
-    }
-
-    let (num_part, unit_part) = cleaned.split_at(num_end);
-    let qty = crate::money::parse_qty(num_part);
-    let unit = normalize_unit(unit_part);
-    if qty.is_some() {
-        return (qty, unit);
+    // Angka di awal: jalur cepat dan paling umum ("100 meter").
+    if num_end > 0 {
+        let (num_part, unit_part) = cleaned.split_at(num_end);
+        let qty = crate::money::parse_qty(num_part);
+        if qty.is_some() {
+            return (qty, normalize_unit(unit_part));
+        }
     }
 
     // Pola "<angka> <satuan>" yang **tidak** di awal: "Kabel NYM 100 meter".
     // Hanya satuan yang dikenali tabel alias yang diterima, sehingga "Baut M8" (angka
     // tanpa satuan) dan "Semen 50 kg zak" tetap tidak dikarang qty-nya secara sembarangan.
     let tokens: Vec<&str> = cleaned.split_whitespace().collect();
-    // Dimulai dari token kedua: token pertama sudah dicoba di jalur "angka di awal" dan
-    // gagal karena satuannya tidak dikenali (mis. "100 bungkus").
-    for i in 1..tokens.len() {
+    for i in 0..tokens.len() {
         let Some(q) = crate::money::parse_qty(tokens[i]) else {
             continue;
         };
