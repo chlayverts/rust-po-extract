@@ -82,7 +82,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # Pesan panic setiap test yang gagal ikut dicetak: nama test saja tidak cukup
           # untuk tahu apakah yang rusak asersinya atau kodenya.
-          grep -E "^(---- .* stdout ----|thread '.*' panicked|assertion|.* left:|.* right:)" \
+          grep -E "^(---- .* stdout ----|thread .* panicked|assertion|.* left:|.* right:)" \
             /tmp/cargo-test.log | head -60 \
             | while IFS= read -r l; do echo "::error::${l}"; done || true
 
