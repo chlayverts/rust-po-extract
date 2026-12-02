@@ -31,6 +31,7 @@ help:
 	@echo "    make doctor           periksa kesiapan lingkungan (Tesseract, Poppler, API key)"
 	@echo "    make extract-demo     ekstraksi satu PO sintetis (mock, tanpa API key)"
 	@echo "    make eval             evaluasi akurasi seluruh dataset (biner Rust)"
+	@echo "    make eval-mock        baseline E0 dengan provider mock (tanpa API key)"
 	@echo "    make eval-preview     pratinjau evaluasi (mirror Python, tanpa Rust)"
 	@echo "    make eval-ocr         E1: Tesseract mentah vs +preprocessing (CER/WER)"
 	@echo "    make eval-prompt      E2: prompt v1 vs v2 (butuh API key)"
@@ -41,6 +42,10 @@ help:
 	@echo "    make eval-robust      E6b: uji ketahanan berkas (tanpa API key)"
 	@echo "    make eval-compare     bandingkan prompt v1 vs v2 (butuh API key)"
 	@echo "    make eval-summary     ringkasan seluruh manifest percobaan"
+	@echo "    make d4-contoh        templat CSV SUS & waktu + kuesioner siap cetak"
+	@echo "    make d4-sus           hitung skor SUS (butuh eval/d4/sus.csv)"
+	@echo "    make d4-waktu         bandingkan waktu manual vs sistem (butuh eval/d4/waktu.csv)"
+	@echo "    make d4-grafik        grafik F1 dari comparison.md (CSV + PNG bila ada matplotlib)"
 	@echo ""
 	@echo "  Aplikasi"
 	@echo "    make migrate          po-app migrate"
@@ -95,7 +100,7 @@ db-verify:
 	python3 tools/db/init_sqlite.py --verify-only
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview
+verify-all: dataset-verify db-verify web-preview d4-test
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -183,29 +188,52 @@ web-preview:
 PROMPT ?= v2
 MODELS ?= gpt-4o-mini,gpt-4o
 
+# Target ber-API-key gagal cepat dengan pesan yang menyebut variabelnya. Tanpa ini,
+# percobaan berjalan dengan provider `mock` dan menghasilkan tabel yang tampak sah
+# tetapi tidak mengukur apa pun — kesalahan yang mahal karena baru terlihat saat sidang.
+# Skrip kecil (bukan `define` multiline: make tidak memperluas variabel multiline di
+# posisi resep, dan hasilnya "missing separator" yang membingungkan).
+define butuh_openai
+	@if [ -z "$$OPENAI_API_KEY" ]; then \
+		echo "✘ OPENAI_API_KEY belum diset — percobaan ini membandingkan prompt/model,"; \
+		echo "  jadi tidak bermakna dengan provider mock."; \
+		echo "  Tanpa API key, jalankan: make eval-mock atau make eval-preview"; \
+		exit 1; \
+	fi
+endef
+
+.PHONY: eval-mock
+eval-mock:
+	cargo run -p eval -- run --provider mock --out eval
+
 .PHONY: eval-ocr
 eval-ocr:
-	cargo run -p eval -- compare --ocr tesseract,tesseract-pre --prompt $(PROMPT) --out eval
+	cargo run -p eval -- compare --texts tesseract,tesseract-pre --prompt $(PROMPT) --out eval
 
 .PHONY: eval-prompt
 eval-prompt:
-	cargo run -p eval -- compare --prompts v1,v2 --out eval
+	$(butuh_openai)
+	cargo run -p eval -- compare --provider openai --prompts v1,v2 --out eval
 
 .PHONY: eval-model
 eval-model:
-	cargo run -p eval -- compare --models $(MODELS) --out eval
+	$(butuh_openai)
+	cargo run -p eval -- compare --provider openai --models $(MODELS) --out eval
 
 .PHONY: eval-input
 eval-input:
-	cargo run -p eval -- compare --input teks,gambar --out eval
+	$(butuh_openai)
+	cargo run -p eval -- compare --provider openai --inputs teks,gambar --model gpt-4o --out eval
 
 .PHONY: eval-validate
 eval-validate:
-	cargo run -p eval -- compare --validate on,off --out eval
+	$(butuh_openai)
+	cargo run -p eval -- compare --provider openai --validate on,off --out eval
 
 .PHONY: eval-calibrate
 eval-calibrate:
-	cargo run -p eval -- calibrate --out eval
+	$(butuh_openai)
+	cargo run -p eval -- calibrate --provider openai --out eval
 
 .PHONY: eval-robust
 eval-robust:
@@ -220,6 +248,25 @@ eval-compare:
 		exit 1; \
 	fi
 	cargo run -p eval -- compare --provider openai --prompts "$${PROMPTS:-v1,v2}"
+
+# ---------------------------------------------------------------- D4 (pengguna)
+# Angka D4 berasal dari manusia, jadi tidak ditempatkan di biner `eval`: alat ini membaca
+# CSV yang diisi tangan lalu menghasilkan Markdown + grafik untuk BAB 5.
+.PHONY: d4-contoh d4-sus d4-waktu d4-grafik d4-test
+d4-contoh:
+	python3 tools/eval/d4_pengguna.py contoh --out eval/d4
+
+d4-sus:
+	python3 tools/eval/d4_pengguna.py sus --input eval/d4/sus.csv --out eval/d4
+
+d4-waktu:
+	python3 tools/eval/d4_pengguna.py waktu --input eval/d4/waktu.csv --out eval/d4
+
+d4-grafik:
+	python3 tools/eval/d4_pengguna.py grafik --out eval/d4
+
+d4-test:
+	python3 tools/eval/d4_pengguna.py --self-test
 
 .PHONY: eval-summary
 eval-summary:

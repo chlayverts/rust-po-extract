@@ -280,3 +280,44 @@ sehingga E1 (kualitas OCR) tidak pernah mengukur OCR.
 3. Pasang `tesseract-ocr-ind` + `poppler-utils`, jalankan `make eval-ocr`.
 4. Dengan API key: `make eval-prompt`, `make eval-model`, `make eval-input`,
    `make eval-validate`, `make eval-calibrate` — satu variabel per percobaan.
+
+## 2026-12-02 (lanjutan 6) — D4: alat SUS, waktu manual vs sistem, grafik BAB 5
+
+- Dilakukan:
+  - **`tools/eval/d4_pengguna.py`** (baru, tanpa dependensi wajib):
+    - `sus` — baca CSV jawaban (q1..q10), hitung skor Brooke (item ganjil `x−1`, genap
+      `5−x`, ×2,5), rata-rata, SD, CI 95%, kelas interpretasi (Bangor/Sauro), dan
+      peringatan bila jumlah responden < 5.
+    - `waktu` — rata-rata/median/rentang manual vs sistem, penghematan %, rata-rata field
+      dikoreksi, serta **uji Wilcoxon signed-rank** berpasangan per nomor PO.
+    - `grafik` — parse tabel `eval/experiments/comparison.md` (bukan hitung ulang) →
+      `grafik-f1.csv` + tabel Markdown siap tempel; PNG bila matplotlib ada.
+    - `contoh` — templat CSV + **kuesioner SUS Bahasa Indonesia siap cetak**.
+    - `--self-test` — SUS netral = 50, SUS sempurna = 100, penolakan skala 0/6 & jumlah
+      jawaban ≠ 10, Wilcoxon, dan parser tabel; ikut `make verify-all`.
+  - Target `make d4-contoh|d4-sus|d4-waktu|d4-grafik|d4-test` + entri `make help`.
+  - `docs/10` §3: alur kerja, rumus & rujukan, jebakan yang dicegah, batas jujur.
+- Keputusan:
+  - Alat D4 **tidak** masuk biner `eval`: angkanya berasal dari manusia, bukan pipeline.
+    Menaruhnya di sana akan menambah permukaan build tanpa manfaat.
+  - Skor SUS dihitung dengan aturan Brooke apa adanya; jawaban di luar 1–5 **ditolak**,
+    bukan dijepit — nilai 0/6 hampir selalu berarti responden salah membaca skala.
+  - Grafik dibuat dari `comparison.md` hasil biner Rust, supaya gambar dan tabel di naskah
+    tidak mungkin berbeda.
+- Masalah & solusi:
+  - `--out` yang hanya didefinisikan pada induk argparse membuat contoh
+    `... sus --input x --out y` gagal ("unrecognized arguments"), persis seperti masalah
+    clap pada `eval`. Solusi: `--out` juga diterima di setiap subperintah (`SUPPRESS`).
+  - matplotlib tidak tersedia di sandbox → PNG dilewati dengan pesan yang menyebutkan cara
+    memasang dan bahwa grafik dari CSV di Excel/Sheets juga sah.
+  - `Makefile`: target ber-API-key kini **gagal cepat** bila `OPENAI_API_KEY` kosong, dan
+    `eval-prompt|eval-model|eval-input|eval-validate|eval-calibrate` menambahkan
+    `--provider openai` eksplisit (sebelumnya akan diam-diam memakai `mock`); `eval-ocr`
+    memakai `--texts` (nama lama `--ocr` sudah tidak ada); tambah `eval-mock`.
+  - `docs/10` §3.5: tabel satu-variabel-satu-percobaan + alasan penolakan tanpa API key.
+- Masalah & solusi (make):
+  - `$(define multiline)` yang diletakkan tanpa tab di posisi resep menghasilkan
+    **"missing separator"**. Solusi: definisi `define butuh_openai` dipanggil sebagai
+    `\t$(butuh_openai)` (tab + ekspansi), sehingga tiap baris tetap menjadi baris resep.
+- Selanjutnya: isi `eval/d4/sus.csv` & `waktu.csv` dengan responden nyata, jalankan
+  `make d4-sus`/`d4-waktu`; setelah ada `comparison.md` sungguhan, `make d4-grafik`.
