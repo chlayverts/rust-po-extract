@@ -430,7 +430,10 @@ mod tests {
         assert!((s.precision() - 8.0 / 9.0).abs() < 1e-9);
         assert!((s.recall() - 8.0 / 9.0).abs() < 1e-9);
         assert!((s.f1() - 8.0 / 9.0).abs() < 1e-9);
-        assert!((s.mean_confidence().unwrap() - 0.86).abs() < 1e-9);
+        // Rata-rata keyakinan mencakup SEMUA pengamatan yang punya skor (10), bukan hanya
+        // yang benar: (8·0,9 + 0,8 + 0,4)/10 = 0,84. Angka 0,86 pada versi sebelumnya salah
+        // hitung dan baru tertangkap saat test dijalankan.
+        assert!((s.mean_confidence().unwrap() - 0.84).abs() < 1e-9);
     }
 
     #[test]
