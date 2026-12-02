@@ -80,7 +80,10 @@ jobs:
             grep -E "^(test result|failures:|---- |test .* FAILED)" /tmp/cargo-test.log | head -40 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^test .* FAILED" /tmp/cargo-test.log | head -20 \
+          # Pesan panic setiap test yang gagal ikut dicetak: nama test saja tidak cukup
+          # untuk tahu apakah yang rusak asersinya atau kodenya.
+          grep -E "^(---- .* stdout ----|thread '.*' panicked|assertion|.* left:|.* right:)" \
+            /tmp/cargo-test.log | head -60 \
             | while IFS= read -r l; do echo "::error::${l}"; done || true
 
       # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
