@@ -94,8 +94,11 @@ jobs:
           if ! grep -q '"level":"error"' /tmp/cargo-check.json 2>/dev/null; then
             # Warna ANSI dibuang agar anotasi terbaca; 40 baris terakhir dipertahankan
             # karena galat non-compiler (build script, resolusi dependensi) muncul di sana.
+            # Baris "Checking/Compiling" tidak berguna untuk diagnosis; yang diambil hanya
+            # baris yang menyebut galat, ditambah 5 baris sesudahnya sebagai konteks.
             sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-check.err \
-              | grep -v '^\s*$' | tail -n 40 \
+              | grep -n -i -E "error|panicked|failed|cannot|expected" -A5 \
+              | head -n 60 \
               | while IFS= read -r l; do echo "::error::cargo stderr: $l"; done
           fi
 
