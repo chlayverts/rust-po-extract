@@ -354,6 +354,9 @@ make d4-waktu             # → eval/d4/waktu.md (rata-rata, penghematan, Wilcox
 make d4-grafik            # → eval/d4/grafik-f1.csv (+ PNG bila matplotlib ada)
 ```
 
+Isi `eval/d4/` sengaja **diabaikan git** (`.gitignore`): berkasnya memuat jawaban responden
+nyata. Yang disimpan di repositori hanyalah templat dan skripnya.
+
 `make d4-test` menjalankan uji mandiri (SUS netral = 50, SUS sempurna = 100, Wilcoxon,
 parser tabel). Ikut dijalankan `make verify-all`.
 

@@ -356,6 +356,10 @@ Perbaikan lain:
   (dulu dilewati diam-diam, sehingga grafik bisa dibuat dari sebagian baris).
 - `docs/06` §5 menyebut alat D4 yang sudah tersedia; §2 menambahkan catatan bahwa grafik
   dibuat dari laporan Rust, bukan dihitung ulang.
+- `eval experiments` (ringkasan manifest) tidak lagi mencetak **F1 0.000** untuk manifest
+  E6/kalibrasi (angkanya per ambang, ada di `report.md`) dan untuk percobaan `skipped`;
+  keduanya kini bertanda `—`/`dilewati`, plus kolom jumlah dokumen.
+- `eval/d4/` masuk `.gitignore`: berisi jawaban responden nyata, tidak boleh masuk riwayat git.
 
 Jumlah test sekarang **302** (`#[test]` 283 + `#[tokio::test]` 19; sebelumnya 300).
 

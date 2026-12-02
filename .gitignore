@@ -42,6 +42,10 @@ Thumbs.db
 /eval/metrics.csv
 /eval/report.md
 
+# Data uji pengguna (D4): dibuat ulang dengan `make d4-contoh`, dan berisi jawaban
+# responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.
+/eval/d4/
+
 # Python
 __pycache__/
 *.pyc

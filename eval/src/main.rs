@@ -822,8 +822,8 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
         .collect();
     entries.sort();
 
-    println!("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept |");
-    println!("|---|---|---:|---:|---:|");
+    println!("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept | Dokumen |");
+    println!("|---|---|---|---|---|---:|");
     for e in entries {
         let path = e.join("manifest.json");
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
@@ -831,8 +831,24 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
             eprintln!("⚠ manifest tidak terbaca: {}", path.display());
             continue;
         };
+        // Manifest E6 (kalibrasi) hanya merekam konfigurasi — satu percobaan menghasilkan
+        // banyak baris, satu per ambang. Mencetak F1 0.000 untuk baris itu akan terbaca
+        // sebagai "model gagal total", padahal angkanya ada di report.md E6.
+        let mode = m.result.config.as_ref().map(|c| c.mode.as_str()).unwrap_or("");
+        if m.code == "E6" || mode == "calibrate" {
+            println!(
+                "| {} | {} | — | — | — | {} |",
+                m.label, m.code, m.documents
+            );
+            continue;
+        }
+        // Percobaan yang dilewati (mis. tanpa Tesseract) juga bukan F1 0.000.
+        if mode == "skipped" {
+            println!("| {} | {} | dilewati | — | — | {} |", m.label, m.code, m.documents);
+            continue;
+        }
         println!(
-            "| {} | {} | {:.3} | {:.1}% | {} |",
+            "| {} | {} | {:.3} | {:.1}% | {} | {} |",
             m.label,
             m.code,
             m.result.f1_micro,
@@ -840,7 +856,8 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
             m.result
                 .auto_accept_precision
                 .map(|p| format!("{p:.3}"))
-                .unwrap_or_else(|| "—".into())
+                .unwrap_or_else(|| "—".into()),
+            m.documents
         );
     }
     Ok(())
