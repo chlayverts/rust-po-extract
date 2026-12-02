@@ -648,12 +648,17 @@ pub fn stretch_contrast(g: &Gray) -> Gray {
     if total == 0 {
         return g.clone();
     }
+    // Persentil: bin pertama yang akumulasi frekuensinya **melewati** `total·q`.
+    // Perbandingan harus ketat (`>`): dengan `>=`, `q = 0,01` pada citra kecil memberi
+    // `target = 0` sehingga loop langsung berhenti di v = 0 (bin kosong) — `lo` jadi 0,
+    // dan citra seragam 128 diregangkan menjadi 255. Itu yang membuat test "citra seragam
+    // tidak boleh diubah" gagal.
     let pct = |q: f64| -> u8 {
         let target = (total as f64 * q) as u32;
         let mut acc = 0u32;
         for (v, &c) in hist.iter().enumerate() {
             acc += c;
-            if acc >= target {
+            if acc > target {
                 return v as u8;
             }
         }
