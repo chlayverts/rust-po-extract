@@ -249,7 +249,11 @@ pub fn validate(po: &NormalizedPo, ctx: &ValidationContext) -> Vec<Finding> {
                 //   (a) efektif: 11% × harga jual
                 //   (b) nominal 12% × DPP nilai lain (11/12 × harga jual)
                 let effective = (rate * base as f64).round() as i64;
-                let dpp_lain = ((base as f64) * 11.0 / 12.0 * (rate + 0.01)).round() as i64;
+                // (b) nominal 12% × DPP nilai lain (11/12 × harga jual). Angkanya **11%**
+                // dari harga jual — itu inti PMK 131/2024, bukan `rate + 0.01`: memakai
+                // tarif tertulis akan menghasilkan 13% saat tarifnya 12% dan menolak
+                // pajak yang sebenarnya sah.
+                let dpp_lain = ((base as f64) * 11.0 / 12.0 * 0.12).round() as i64;
                 let tol = std::cmp::max(1, (base as f64 * 0.005) as i64);
                 let ok_a = (tax.as_i64() - effective).abs() <= tol;
                 let ok_b = (tax.as_i64() - dpp_lain).abs() <= tol;
