@@ -219,10 +219,11 @@ async fn main() -> Result<()> {
     let started = Local::now();
 
     // Baseline selalu memakai validasi aktif, apa pun bendera E5 yang diberikan.
-    let baseline = Cli {
-        no_validate: false,
-        ..cli
-    };
+    // `..cli` memindahkan seluruh `cli` ke `baseline`, sehingga `cli` tidak boleh dipakai
+    // lagi sesudahnya. Karena itu salinan eksplisit (bukan struct update) yang dipakai —
+    // `cli` masih dibutuhkan di bawah untuk `out`, `dataset`, dan `render_markdown`.
+    let mut baseline = cli_salinan(&cli);
+    baseline.no_validate = false;
     let (report, details, usage) =
         run_all(&baseline, &docs, provider.as_ref(), &today, thresholds).await?;
     let finish = Local::now();
@@ -1013,6 +1014,10 @@ fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
         auto_accept_wrong: report.auto_accept_but_wrong as usize,
         fields_correct: fields_correct as usize,
         fields_total: fields_total as usize,
+        // Diisi pemanggil dari `Usage` (token & latensi baru diketahui setelah percobaan
+        // selesai). Nilai nol di sini berarti "tidak dilaporkan", bukan "nol token".
+        tokens_used: 0,
+        mean_latency_ms: 0.0,
         mean_cer: if report.ocr_samples == 0 {
             None
         } else {
@@ -1502,7 +1507,10 @@ fn input_for(
         },
         "tesseract" | "tesseract-pre" => {
             let pre = mode.ends_with("-pre");
+            // `.with_context` hanya ada pada `Result`; fungsi ini mengembalikan future,
+            // jadi harus di-`await` lebih dulu.
             okr::text_from_file(&source_file_of(doc), scratch, pre)
+                .await
                 .with_context(|| format!("{}: OCR berkas asli gagal", doc.id))
         }
         other => anyhow::bail!(
