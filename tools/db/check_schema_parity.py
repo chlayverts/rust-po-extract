@@ -18,7 +18,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "db" / "schema.sql"
-MIGRATION = ROOT / "migrations" / "0001_init.sql"
+MIGRATIONS_DIR = ROOT / "migrations"
+
+
+def migration_paths() -> list[Path]:
+    """Semua migrasi, terurut nama (0001, 0002, ...)."""
+    return sorted(MIGRATIONS_DIR.glob("*.sql"))
 
 
 def statements(path: Path) -> dict[str, str]:
@@ -46,16 +51,21 @@ def statements(path: Path) -> dict[str, str]:
 
 
 def main() -> int:
-    for p in (SCHEMA, MIGRATION):
-        if not p.exists():
-            print(f"✘ berkas tidak ditemukan: {p}", file=sys.stderr)
-            return 1
+    if not SCHEMA.exists():
+        print(f"✘ berkas tidak ditemukan: {SCHEMA}", file=sys.stderr)
+        return 1
+    migrations = migration_paths()
+    if not migrations:
+        print("✘ tidak ada migrasi ditemukan", file=sys.stderr)
+        return 1
 
     a = statements(SCHEMA)
-    b = statements(MIGRATION)
+    b: dict[str, str] = {}
+    for m in migrations:
+        b.update(statements(m))
 
-    print(f"objek di schema.sql    : {len(a)}")
-    print(f"objek di 0001_init.sql : {len(b)}")
+    print(f"objek di schema.sql : {len(a)}")
+    print(f"objek di migrasi    : {len(b)} ({', '.join(m.name for m in migrations)})")
 
     only_schema = sorted(set(a) - set(b))
     only_migration = sorted(set(b) - set(a))
@@ -78,7 +88,7 @@ def main() -> int:
                     break
         return 1
 
-    print("\n✔ db/schema.sql dan migrations/0001_init.sql identik (struktur & definisi)")
+    print("\n✔ db/schema.sql dan seluruh migrasi identik (struktur & definisi)")
     return 0
 
 

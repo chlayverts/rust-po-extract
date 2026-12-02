@@ -82,7 +82,7 @@ db-verify:
 	python3 tools/db/init_sqlite.py --verify-only
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify
+verify-all: dataset-verify db-verify web-preview
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -135,3 +135,31 @@ clean:
 	cargo clean
 	rm -f db/app.db
 	@echo "✔ dibersihkan (dataset di data/synthetic tidak dihapus)"
+
+# ---------------------------------------------------------------- web
+.PHONY: serve
+serve:
+	cargo run -p po-app -- serve
+
+.PHONY: serve-local
+serve-local:
+	BIND_ADDR=127.0.0.1:8080 cargo run -p po-app -- serve
+
+# Buat akun administrator. Kata sandi dibaca dari PO_PASSWORD, bukan argumen,
+# agar tidak tersimpan di riwayat shell.
+.PHONY: user
+user:
+	@if [ -z "$$PO_PASSWORD" ]; then \
+		echo "✘ set PO_PASSWORD lebih dulu, contoh:"; \
+		echo "  PO_PASSWORD='Rahasia123!' make user"; \
+		exit 1; \
+	fi
+	PO_PASSWORD="$$PO_PASSWORD" cargo run -p po-app -- create-user \
+		--email "$${EMAIL:-admin@pengadaan.local}" \
+		--name "$${NAME:-Administrator}" \
+		--role "$${ROLE:-admin}"
+
+# Pratinjau logika web tanpa toolchain Rust (mirror Python).
+.PHONY: web-preview
+web-preview:
+	python3 tools/web/preview_web.py

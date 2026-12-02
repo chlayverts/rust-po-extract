@@ -14,15 +14,16 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | Bagian | Status |
 |---|---|
 | Dokumen penjelasan judul + rencana | ✅ lengkap (`docs/01`–`06`) |
-| Setup workspace Rust | ✅ 3 crate + konfigurasi |
-| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + ~80 unit test |
+| Setup workspace Rust | ✅ 7 crate + konfigurasi |
+| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + 85 unit test |
 | Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
 | Dataset sintetis 54 PO + ground truth | ✅ terverifikasi |
 | CLI `po-app` (`migrate`, `seed`, `check`, `status`, `doctor`, `extract`) | ✅ |
 | `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
 | Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
 | Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
-| Web (Axum + Leptos), auth, RBAC, halaman review | ⬜ Fase C |
+| Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode selesai — belum dikompilasi di sandbox |
+| Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap |
 
 ## Mulai Cepat
 
@@ -34,6 +35,12 @@ cargo test --workspace                          # seluruh uji
 cargo run -p po-app -- doctor                   # kesiapan lingkungan
 cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json
 cargo run -p eval -- --provider mock            # evaluasi akurasi (tanpa API key)
+
+# aplikasi web
+cargo run -p po-app -- migrate && cargo run -p po-app -- seed-synthetic
+PO_PASSWORD='Rahasia123!' cargo run -p po-app -- create-user \
+    --email admin@pengadaan.local --name Administrator --role admin
+cargo run -p po-app -- serve                    # http://localhost:3000
 ```
 
 Panduan lengkap: **[`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md)**
@@ -53,6 +60,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`db/schema.sql`](db/schema.sql) | DDL database |
 | [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | Setup dari nol, struktur database, verifikasi |
 | [`docs/08-pipeline-ekstraksi.md`](docs/08-pipeline-ekstraksi.md) | Pipeline OCR→LLM→validasi, `extract`/`doctor`, `eval`, hasil pratinjau |
+| [`docs/09-web-dan-ulasan.md`](docs/09-web-dan-ulasan.md) | Lapisan web, auth & RBAC, halaman review human-in-the-loop, batas keamanan |
 | [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
 | [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
 | [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |
@@ -62,11 +70,11 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | Lapisan | Pilihan |
 |---|---|
 | Bahasa | Rust (edition 2021) |
-| Web | Axum 0.7 + Leptos 0.6 (SSR + hydrate) |
+| Web | Axum 0.7 (SSR + JSON API); Leptos ditunda ke tahap berikutnya |
 | OCR | Tesseract via `leptess` (`ind+eng`) |
 | LLM | Cloud API melalui trait `LlmProvider` (OpenAI/Gemini/Groq + Mock) |
 | Database | SQLite (dev) / PostgreSQL (opsional) via `sqlx` |
-| Arsitektur | Cargo workspace: `po-core`, `po-db`, `po-app` (sekarang) → `po-ingest`, `po-ocr`, `po-llm`, `eval` (Fase B–D) |
+| Arsitektur | Cargo workspace: `po-core`, `po-db`, `po-auth`, `po-ocr`, `po-llm`, `po-app`, `eval` |
 
 ## Struktur Repo
 
@@ -74,7 +82,11 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 crates/
 ├── po-core/     domain: uang, tanggal, NPWP, normalisasi, validasi, confidence  (tanpa I/O)
 ├── po-db/       sqlx: model, repository, migrasi
-└── po-app/      binary: CLI migrate/seed/seed-synthetic/check/status
+├── po-auth/     argon2id, sesi server-side, peran & hak akses
+├── po-ocr/      OcrEngine: Tesseract (opsional) + mock, ekstraksi text-layer PDF
+├── po-llm/      LlmProvider: OpenAI/Gemini/Groq + mock, loader prompt
+├── po-app/      binary: CLI (migrate/seed/extract/serve/create-user) + lapisan web
+└── eval/        biner evaluasi akurasi (+ metrik per field)
 db/              schema.sql (DDL baca-manusia), seed.sql, app.db (dibangun)
 migrations/      migrasi bernomor untuk sqlx
 data/

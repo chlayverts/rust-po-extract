@@ -5,6 +5,7 @@ members = [
     "crates/po-db",
     "crates/po-ocr",
     "crates/po-llm",
+    "crates/po-auth",
     "crates/po-app",
     "eval",
 ]
@@ -28,6 +29,11 @@ anyhow      = "1"
 # CLI
 clap        = { version = "4", features = ["derive"] }
 
+# Web
+axum        = { version = "0.7", features = ["multipart"] }
+tower       = { version = "0.5", features = ["util"] }
+tower-http  = { version = "0.6", features = ["fs", "trace"] }
+
 # Observability
 tracing     = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -37,6 +43,7 @@ po-core     = { path = "crates/po-core" }
 po-db       = { path = "crates/po-db" }
 po-ocr      = { path = "crates/po-ocr" }
 po-llm      = { path = "crates/po-llm" }
+po-auth     = { path = "crates/po-auth" }
 
 [profile.release]
 lto = "thin"

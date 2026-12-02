@@ -62,14 +62,14 @@ Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 - [x] B5 prompt v1 (`prompts/extract_v1.md`) + prompt v2 + loader bertemplate
 - [x] B6 `po-core::validate` V1–V8 + confidence scorer + test (kasus lolos & gagal)
 
-**Fase C — Sistem** (C1–C3 ✅, C8 ✅; C4–C7 belum)
+**Fase C — Sistem** (C1–C8 ✅)
 - [x] C1 migrasi SQL (`migrations/0001_init.sql`) dari `db/schema.sql`
 - [x] C2 `po-db`: repository PO, item, job, field, audit, supplier
 - [x] C3 pipeline orchestrator: `queued → ocr → extracting → validating → needs_review/auto_accepted`
-- [ ] C4 Axum: config env, tracing, error type `AppError`, auth session + argon2
-- [ ] C5 RBAC (staf vs admin vs pimpinan)
-- [ ] C6 halaman: login, dashboard, daftar PO, upload, review, detail
-- [ ] C7 penyimpanan berkas + SHA-256 + cegah duplikat
+- [x] C4 Axum: config env, tracing, error type `WebError`, auth sesi server-side + argon2id
+- [x] C5 RBAC (staf vs admin vs pimpinan) — crate `po-auth`
+- [x] C6 halaman: login, dashboard, daftar PO, upload, review, detail — lihat `docs/09`
+- [x] C7 penyimpanan berkas + SHA-256 + cegah duplikat (nama simpan = hash; lampiran tercatat)
 - [x] C8 pencocokan supplier (NPWP → fuzzy) — `po-core::supplier_match` + unit test
 
 **Fase D — Evaluasi & Penulisan** (D1 ✅)

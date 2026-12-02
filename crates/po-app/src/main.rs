@@ -5,14 +5,17 @@
 //! - **Penyiapan**: `migrate`, `seed`, `seed-synthetic`, `check`, `status`, `doctor`
 //! - **Ekstraksi**: `extract` (OCR → LLM → validasi → skor → simpan)
 //!
-//! Lapisan web (Axum + Leptos) baru dibangun pada Fase C (`docs/05` §3). Sampai saat itu,
-//! seluruh jalur penelitian dapat dijalankan lewat CLI — ini disengaja: membuktikan
-//! akurasi lebih penting daripada membangun antarmuka lebih dulu.
+//! - **Web**: `serve` (Axum + SSR, plus JSON API untuk Leptos)
+//! - **Pengguna**: `create-user`
+//!
+//! Seluruh jalur penelitian tetap dapat dijalankan lewat CLI. Ini disengaja: antarmuka
+//! web tidak boleh menjadi satu-satunya jalan untuk mereproduksi hasil eksperimen.
 
 mod cli;
 mod config;
 mod doctor;
 mod pipeline;
+mod web;
 
 use anyhow::{Context, Result};
 use chrono::Local;
@@ -94,19 +97,103 @@ async fn main() -> Result<()> {
             run_extract(&cfg, &files, dry_run, json, dump_text, &prompt).await?;
         }
 
-        Command::Serve => {
-            eprintln!(
-                "Server web belum tersedia pada tahap ini (Fase C).\n\
-                 Yang sudah ada:\n\
-                 \x20 po-app doctor | migrate | seed | seed-synthetic | check | status\n\
-                 \x20 po-app extract <berkas> [--dry-run] [--json] [--dump-text]\n\
-                 \x20 cargo test --workspace\n\
-                 \x20 cargo run -p eval -- --provider mock"
-            );
-            std::process::exit(3);
+        Command::Serve { bind } => {
+            run_serve(&cfg, bind.as_deref()).await?;
+        }
+
+        Command::HashPassword { password } => {
+            let password = password
+                .filter(|p| !p.trim().is_empty())
+                .or_else(|| std::env::var("PO_PASSWORD").ok())
+                .context("kata sandi tidak diberikan: pakai --password atau set PO_PASSWORD")?;
+            let hash = po_auth::hash_password(&password).map_err(|e| anyhow::anyhow!("{e}"))?;
+            println!("{hash}");
+        }
+
+        Command::CreateUser {
+            email,
+            name,
+            role,
+            password,
+        } => {
+            run_create_user(&cfg, &email, &name, &role, password.as_deref()).await?;
         }
     }
 
+    Ok(())
+}
+
+/// Implementasi perintah `serve`.
+async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    // Bersihkan sesi kedaluwarsa saat start agar tabel tidak menggelembung.
+    match po_auth::purge_expired(&pool).await {
+        Ok(n) if n > 0 => tracing::info!(jumlah = n, "sesi kedaluwarsa dibersihkan"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "gagal membersihkan sesi kedaluwarsa"),
+    }
+
+    // Peringatan jujur: akun contoh dari seed memakai kata sandi placeholder.
+    let contoh: i64 = match sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM users WHERE email LIKE '%@example.com'",
+    )
+    .fetch_one(&pool)
+    .await
+    {
+        Ok((n,)) => n,
+        Err(e) => {
+            tracing::warn!(error = %e, "gagal menghitung akun contoh");
+            0
+        }
+    };
+
+    if contoh > 0 {
+        eprintln!(
+            "⚠  {contoh} akun contoh (@example.com) masih ada; kata sandinya placeholder dan tidak dapat dipakai masuk.\n   Buat akun nyata sebelum demo:\n   PO_PASSWORD='...' po-app create-user --email admin@pengadaan.local --name Administrator --role admin"
+        );
+    }
+
+    let state = web::AppState::new(
+        pool,
+        cfg.ocr_engine.clone(),
+        cfg.llm_model.clone(),
+        cfg.upload_dir.clone(),
+    );
+    let bind = bind_override.unwrap_or(&cfg.bind_addr);
+    web::server::serve(state, bind).await
+}
+
+/// Implementasi perintah `create-user`.
+async fn run_create_user(
+    cfg: &config::Config,
+    email: &str,
+    name: &str,
+    role: &str,
+    password: Option<&str>,
+) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    let role = po_auth::Role::parse(role)
+        .ok_or_else(|| anyhow::anyhow!("peran '{role}' tidak dikenal (admin|staf|pimpinan)"))?;
+
+    // Kata sandi dari argumen meninggalkan jejak di riwayat shell; env lebih aman.
+    let password = match password {
+        Some(p) if !p.trim().is_empty() => p.to_string(),
+        _ => std::env::var("PO_PASSWORD")
+            .context("kata sandi tidak diberikan: pakai --password atau set PO_PASSWORD")?,
+    };
+
+    let id = po_auth::create_user(&pool, email, name, &password, role)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    println!("✔ pengguna dibuat: id {id}, {email} ({})", role.as_str());
+    if role == po_auth::Role::Pimpinan {
+        println!("  Peran pimpinan hanya dapat melihat data — tidak bisa mengoreksi PO.");
+    }
     Ok(())
 }
 

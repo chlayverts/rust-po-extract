@@ -53,7 +53,7 @@ CREATE TABLE purchase_orders (
     delivery_date TEXT,
     notes         TEXT,
     status        TEXT    NOT NULL DEFAULT 'draft'
-                  CHECK (status IN ('draft', 'needs_review', 'auto_accepted', 'approved', 'rejected')),
+                  CHECK (status IN ('draft', 'extracted', 'needs_review', 'auto_accepted', 'approved', 'rejected')),
     created_by    INTEGER REFERENCES users (id),
     created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))

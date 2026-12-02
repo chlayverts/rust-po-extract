@@ -88,3 +88,52 @@ Format singkat:
     dijalankan tanpa biaya API.
   - `temperature = 0` dan JSON mode diwajibkan untuk semua provider.
 - Selanjutnya: Fase C4–C6 (Axum + Leptos, halaman `/po/:id/review`), lalu E1–E6 di laptop.
+
+## 2026-12-02 (lanjutan 3) — Fase C: lapisan web & halaman review
+
+- Dilakukan:
+  - Crate baru **`po-auth`**: argon2id (`m=19456,t=2,p=1`), sesi server-side di tabel
+    `sessions` (token 256-bit, disimpan sebagai hash SHA-256), peran Admin/Staf/Pimpinan,
+    `require_write()`/`require_admin()`.
+  - Migrasi **`0002_sessions.sql`** + tabel `sessions` di `db/schema.sql`; pemeriksa
+    paritas skema diubah agar membandingkan `schema.sql` dengan **gabungan semua migrasi**
+    (0001+0002). Hasil: 21 objek, identik.
+  - Lapisan web `crates/po-app/src/web/`: router, middleware sesi, ekstraktor `CurrentUser`,
+    template HTML (fungsi Rust + `esc()`), handler dasbor/daftar/detail/review/unggah/auth/
+    health, JSON API untuk Leptos, `static/app.css`, `server.rs` (graceful shutdown).
+  - Halaman **`/po/:id/review`**: nilai mesin (badge hijau/kuning/merah + temuan validasi)
+    berdampingan dengan input koreksi; hanya perubahan nyata yang masuk `audit_entries`.
+  - CLI baru: `serve` (`--bind`, default `0.0.0.0:3000`), `create-user`, `hash-password`.
+  - Query DB baru untuk web (`list_pos`, `count_pos`, `dashboard_stats`,
+    `update_po_from_review` dengan nilai uang ber-`i64`).
+  - `tools/web/preview_web.py`: mirror Python (escape HTML, badge, cookie, anti open-redirect,
+    sanitasi nama berkas, filter, `build_patch`, SHA-256) → semua lulus.
+- Keputusan:
+  - **SSR lebih dulu, Leptos menyusul**: halaman inti adalah formulir; SSR berfungsi tanpa
+    JavaScript dan berisiko jauh lebih kecil untuk kode yang belum pernah dikompilasi.
+    Leptos akan memakai JSON API yang sudah ada.
+  - Tanpa mesin template: semua keluaran dinamis lewat satu fungsi `esc()` — tidak ada jalur
+    yang bisa melewati escape.
+  - Kata sandi akun contoh di `db/seed.sql` diganti menjadi **hash placeholder yang valid
+    secara sintaks** (sebelumnya `$argon2id$...$PLACEHOLDER` yang membuat verifikasi gagal
+    parsing). Akun nyata dibuat lewat `create-user`.
+  - SHA-256 hanya ada **satu** implementasi (`po_auth::sha256_hex`), dipakai bersama oleh
+    hashing token sesi dan deteksi duplikat berkas di pipeline.
+  - Unggah **tidak** langsung mengekstraksi: unggah menyimpan berkas + lampiran, ekstraksi
+    dijalankan lewat CLI/antrean. Alasan: proses panjang memblokir request HTTP dan
+    menyembunyikan parameter eksperimen.
+- Masalah & solusi:
+  - `update_po_from_review` sempat membangun semua nilai sebagai `String` (termasuk nominal) →
+    ditulis ulang: teks lewat `set_clause`, nominal lewat closure bertipe `i64`.
+  - `Option<Extension<Session>>` tidak dijadikan penopang desain → diganti ekstraktor
+    `CurrentUser` (implementasi `FromRequestParts` sendiri, `Infallible`) sehingga perilakunya
+    eksplisit dan tidak bergantung varian API ekstraktor opsional.
+  - Sanitasi nama berkas: `../../etc/passwd` semula menjadi `.._.._etc_passwd`; sekarang
+    komponen jalur dibuang lebih dulu → `passwd.png` (diperbaiki di Rust dan mirror Python).
+- Batas jujur yang harus ditulis di BAB 6: cookie belum `Secure` (demo HTTP), belum ada
+  pembatasan laju, belum ada token CSRF eksplisit, pratinjau PDF di samping form belum ada.
+- Selanjutnya (di laptop, karena sandbox tanpa `cargo`):
+  1. `cargo check --workspace` → laporkan galat pertama;
+  2. `cargo test --workspace` (total 207 unit test; 36 di antaranya baru untuk web & auth);
+  3. jalankan `serve`, uji alur: login → daftar → review → koreksi → audit → setujui;
+  4. E1–E6 (akurasi OCR/LLM di 30 dokumen scan/foto).
