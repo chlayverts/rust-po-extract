@@ -1,7 +1,8 @@
 # 10 — Eksperimen, Pratinjau Dokumen, dan Antrean (Fase D)
 
-Dokumen ini melengkapi `docs/09` (lapisan web) dan `docs/08` (pipeline). Isinya tiga hal
-yang dibutuhkan agar BAB 5 dapat ditulis dan dipertanggungjawabkan:
+Dokumen ini melengkapi `docs/09` (lapisan web) dan `docs/08` (pipeline). Isinya:
+
+0. **Alat bantu D4** — SUS, waktu manual vs sistem, dan grafik BAB 5 (§3).
 
 1. **Harness eksperimen E1–E6** — satu perintah per pertanyaan penelitian, dengan manifest
    yang membuat tabel BAB 5 dapat dilacak kembali ke berkasnya. Penomoran mengikuti
@@ -327,3 +328,81 @@ perubahan desain.
 | Pratinjau PDF valid (xref benar) | `pdf_merge::offset_xref_menunjuk_ke_objek_yang_benar` + validasi `pypdf` |
 | Pratinjau tidak dapat diakses tanpa login | `document.rs::po_document` (cek sesi sebelum membaca berkas) |
 | Antrean tidak memproses berkas ganda | `oldest_attachment_by_sha` + mirror Python bagian antrean |
+
+---
+
+## 3. Uji Pengguna (D4): SUS, waktu, dan grafik
+
+Angka D4 berasal dari manusia (kuesioner & stopwatch), bukan dari aplikasi. Karena itu
+alatnya **tidak** ditempatkan di biner `eval`: yang dibutuhkan hanya menyimpan jawaban,
+menghitung, dan menggambar. Skrip `tools/eval/d4_pengguna.py` melakukan tiga hal itu tanpa
+dependensi tambahan (matplotlib opsional).
+
+### 3.1 Alur kerja
+
+```bash
+# 1. Templat CSV + kuesioner siap cetak (SUS Bahasa Indonesia, 10 item)
+make d4-contoh            # → eval/d4/{sus.csv, waktu.csv, kuesioner-sus.md}
+
+# 2. Isi sus.csv: satu baris per responden, q1..q10 skala 1–5
+make d4-sus               # → eval/d4/sus.md  (skor per responden, rata-rata, CI 95%, kelas)
+
+# 3. Isi waktu.csv: skenario manual|sistem, satu baris per PO
+make d4-waktu             # → eval/d4/waktu.md (rata-rata, penghematan, Wilcoxon)
+
+# 4. Grafik F1 dari hasil `eval compare`
+make d4-grafik            # → eval/d4/grafik-f1.csv (+ PNG bila matplotlib ada)
+```
+
+`make d4-test` menjalankan uji mandiri (SUS netral = 50, SUS sempurna = 100, Wilcoxon,
+parser tabel). Ikut dijalankan `make verify-all`.
+
+### 3.2 Rumus yang dipakai (dan mengapa)
+
+| Bagian | Rumus | Alasan |
+|---|---|---|
+| Skor SUS | item ganjil `x−1`, item genap `5−x`, jumlah × 2,5 | aturan Brooke (1996); tanpa pembalikan, item negatif akan menaikkan skor |
+| Interpretasi | ≥85 excellent, ≥72 good, ≥52 OK, <52 poor | adjective rating Bangor dkk.; rata-rata industri ± 68 (Sauro) |
+| Pembanding waktu | rata-rata detik per PO, manual vs sistem (**termasuk koreksi**) | waktu sistem tanpa koreksi mengandaikan ekstraksi selalu benar |
+| Uji beda | Wilcoxon signed-rank (aproksimasi normal, berpasangan per nomor PO) | data waktu miring dan n kecil; uji-t tidak layak |
+
+### 3.3 Jebakan yang dicegah alat ini
+
+- **Jawaban 0/6 ditolak**, bukan dibulatkan: nilai di luar 1–5 hampir selalu berarti
+  responden salah membaca skala, dan membulatkannya diam-diam merusak seluruh rata-rata.
+- **Jumlah responden selalu dicetak** bersama peringatan "5–10 responden" — SUS dengan 3
+  orang tidak boleh ditulis seolah mewakili populasi.
+- **Pasangan uji dicocokkan per nomor PO.** Membandingkan rata-rata seluruh dokumen tanpa
+  berpasangan akan mengaburkan bahwa yang diukur adalah dokumen yang sama.
+- **Grafik dibuat dari `comparison.md`**, bukan dari perhitungan ulang: bila alat grafik
+  punya rumus sendiri, gambar di BAB 5 bisa berbeda dari tabel di teks.
+- Bila waktu koreksi > 60 detik/PO, laporan menyebutnya sebagai temuan (antarmuka review
+  masih menghambat), bukan menyembunyikannya di balik angka "sistem lebih cepat".
+
+### 3.4 Batas jujur
+
+- SUS dengan responden yang seluruh jawabannya seragam (semua 1 atau semua 5) tetap dihitung,
+  tetapi laporan meminta pemeriksaan ulang — pola itu sering menandakan kuesioner tidak dibaca.
+- Uji Wilcoxon memakai aproksimasi normal; untuk n < 5 skrip **tidak** menjalankan uji dan
+  menuliskannya, karena nilai p dari aproksimasi dengan n sangat kecil tidak dapat dipercaya.
+- Waktu manual sangat bergantung pada kecepatan mengetik responden; siapa respondennya harus
+  ditulis di BAB 5.
+
+### 3.5 Menjalankan eksperimen E1–E6 dalam satu perintah
+
+Satu variabel per percobaan — inilah yang membuat BAB 5 dapat dipertanggungjawabkan.
+
+| Perintah | Variabel yang diubah | Butuh |
+|---|---|---|
+| `make eval-mock` | — (baseline E0) | — |
+| `make eval-ocr` | sumber teks: `tesseract` vs `tesseract-pre` | Tesseract + `tesseract-ocr-ind` |
+| `make eval-prompt` | prompt: `v1` vs `v2` | `OPENAI_API_KEY` |
+| `make eval-model` | model: `MODELS` (default `gpt-4o-mini,gpt-4o`) | `OPENAI_API_KEY` |
+| `make eval-input` | masukan: `teks` vs `gambar` (multimodal) | `OPENAI_API_KEY` + model vision |
+| `make eval-validate` | validasi V1–V8: `on` vs `off` | `OPENAI_API_KEY` |
+| `make eval-calibrate` | ambang keyakinan `THRESHOLDS` | `OPENAI_API_KEY` |
+
+Target yang memerlukan API key **menolak berjalan tanpanya** (`OPENAI_API_KEY belum diset`).
+Ini disengaja: menjalankan percobaan prompt/model dengan provider `mock` menghasilkan tabel
+yang tampak sah padahal tidak mengukur apa pun, dan kesalahan seperti itu baru ketahuan saat
+sidang. Untuk angka tanpa API key tersedia `make eval-mock` dan `make eval-preview`.
