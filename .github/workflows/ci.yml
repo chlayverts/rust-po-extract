@@ -97,7 +97,7 @@ jobs:
             # Baris "Checking/Compiling" tidak berguna untuk diagnosis; yang diambil hanya
             # baris yang menyebut galat, ditambah 5 baris sesudahnya sebagai konteks.
             sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-check.err \
-              | grep -n -i -E "error|panicked|failed|cannot|expected" -A5 \
+              | grep -n -E "^(error(\\[E[0-9]+\\])?|error:|thread .* panicked|error\\[)" -A5 \
               | head -n 60 \
               | while IFS= read -r l; do echo "::error::cargo stderr: $l"; done
           fi
