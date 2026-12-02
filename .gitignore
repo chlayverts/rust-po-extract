@@ -1,0 +1,38 @@
+# Rust
+/target
+**/*.rs.bk
+Cargo.lock.bak
+
+# Leptos / wasm
+/target/site
+/dist
+*.wasm
+
+# Environment & rahasia
+.env
+.env.*
+!.env.example
+
+# Data & unggahan (jangan commit dokumen PO nyata)
+/data/uploads/
+/data/ground_truth/*
+!/data/ground_truth/README.md
+
+# Tesseract traineddata (besar, unduh sendiri)
+*.traineddata
+
+# Database lokal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Artefak evaluasi (boleh di-commit manual bila sudah final)
+/eval/metrics.csv
+/eval/report.md
