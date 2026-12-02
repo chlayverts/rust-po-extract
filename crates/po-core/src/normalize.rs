@@ -75,8 +75,9 @@ pub fn normalize_po_number(input: &str) -> Option<String> {
         return Some(canonical);
     }
 
-    // Fallback: seragamkan seluruh pemisah menjadi '/'
-    groups.join("/")
+    // Fallback: seragamkan seluruh pemisah menjadi '/'. `groups` tidak mungkin kosong
+    // (sudah dijaga `is_empty()` di atas) sehingga `join` selalu menghasilkan string sah.
+    Some(groups.join("/"))
 }
 
 /// Susun `PREFIX/TAHUN/URUTAN` dari grup token.
@@ -162,8 +163,13 @@ pub fn supplier_names_compatible(a: &str, b: &str) -> bool {
     let ta: Vec<&str> = na.split_whitespace().collect();
     let tb: Vec<&str> = nb.split_whitespace().collect();
     let shared = ta.iter().filter(|t| tb.contains(t)).count();
-    let min_len = std::cmp::min(ta.len(), tb.len());
-    min_len > 0 && shared * 100 / min_len >= 60
+    // Kedua sisi sudah dipastikan tidak kosong, jadi minimal satu token per sisi; itu
+    // membuat `.min()` dan perkalian di bawah aman.
+    debug_assert!(!ta.is_empty() && !tb.is_empty());
+    // "≥ 60% token sama" ditulis sebagai `shared ≥ 3/5 · min_len`. Perbandingan perkalian
+    // dipakai (bukan `shared * 100 / min_len`) karena bentuk itu bisa overflow `usize` dan
+    // memblokir build; pembulatan integer pada bentuk bagi juga membuat 3/5 ≠ 60% persis.
+    shared * 5 >= ta.len().min(tb.len()) * 3
 }
 
 /// Tabel alias satuan → bentuk baku.

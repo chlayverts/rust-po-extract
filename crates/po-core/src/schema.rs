@@ -11,7 +11,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::date::{parse_date, parse_date_iso};
+use crate::date::parse_date;
 use crate::money::{parse_qty, parse_rupiah, Rupiah};
 use crate::normalize::{
     clean_text, normalize_po_number, normalize_supplier_name, normalize_unit, split_qty_unit,
@@ -212,7 +212,10 @@ impl RawExtraction {
 
         let po_date = match non_empty(&self.po_date) {
             Some(raw) => {
-                let parsed = parse_date(&raw).or_else(|| parse_date_iso(&raw));
+                // `parse_date` mengembalikan `NaiveDate`; `parse_date_iso` mengembalikan
+                // `String` (bentuk siap-JSON). Keduanya tidak bisa di-`or_else`-kan —
+                // tipe kembalian `po_date` adalah `Option<NaiveDate>`, jadi cukup satu.
+                let parsed = parse_date(&raw);
                 if parsed.is_none() {
                     warnings.push(format!("Tanggal PO tidak dikenali: {raw:?}"));
                 }
