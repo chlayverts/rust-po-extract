@@ -199,9 +199,12 @@ Keluarkan JSON.
 
     #[test]
     fn muat_prompt_v1_dan_v2_dari_repo() {
-        // Berjalan dari akar repo (lokasi `cargo test` untuk workspace).
+        // Jalur relatif tidak bisa dipakai: `cargo test` menjalankan biner test dengan CWD
+        // = root crate (`crates/po-llm`), bukan root workspace. Akar repo dibangun dari
+        // `CARGO_MANIFEST_DIR` agar test tidak bergantung pada direktori pemanggil.
+        let akar = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for v in ["v1", "v2"] {
-            match load(Path::new("prompts"), v) {
+            match load(&akar.join("prompts"), v) {
                 Ok(p) => {
                     assert_eq!(p.version, v);
                     assert!(!p.system.is_empty());
