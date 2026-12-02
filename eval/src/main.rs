@@ -357,7 +357,8 @@ async fn cmd_compare(
                                 code: kode.to_string(),
                                 label: format!("prompt={prompt}, teks={ocr} (dilewati: tanpa Tesseract)"),
                                 provider: cli.provider.clone(),
-                                model: model.clone().unwrap_or_default(),
+                                // `model` adalah `&String` hasil iterasi `model_list`.
+                                model: model.clone(),
                                 prompt: prompt.clone(),
                                 ocr: ocr.clone(),
                                 mode: "skipped".into(),
@@ -434,7 +435,13 @@ async fn cmd_compare(
         prompt_version: prompt_list.join(","),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     });
-    let mut warnings = env.warnings(&rows.first().map(|r| r.config.clone()).unwrap_or_default().mode);
+    // Mode diambil dari baris pertama yang punya konfigurasi. `map(...).unwrap_or_default()`
+    // di sini salah tipe: hasilnya `Option<RunConfig>`, bukan `RunConfig`.
+    let mode_pertama = rows
+        .iter()
+        .find_map(|r| r.config.as_ref().map(|c| c.mode.clone()))
+        .unwrap_or_else(|| "real".to_string());
+    let mut warnings = env.warnings(&mode_pertama);
     warnings.extend(experiments::interpret(&rows));
 
     // Satu manifest per percobaan, plus tabel perbandingan di folder induk.

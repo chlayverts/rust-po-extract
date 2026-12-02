@@ -53,7 +53,13 @@ pub struct OcrOutcome {
 ///
 /// `preprocess` mengaktifkan jalur grayscale→kontras→deskew→Otsu (pembanding E1).
 /// `scratch` adalah folder kerja untuk raster.
-pub fn text_from_file(path: &Path, scratch: &Path, preprocess: bool) -> Result<OcrOutcome> {
+/// `async` karena jalur PDF memanggil perintah Poppler lewat `tokio::process`; tanpa ini
+/// `.await` di dalamnya tidak sah dan crate tidak dapat dikompilasi.
+pub async fn text_from_file(
+    path: &Path,
+    scratch: &Path,
+    preprocess: bool,
+) -> anyhow::Result<OcrOutcome> {
     if !path.exists() {
         anyhow::bail!("berkas sumber tidak ada: {}", path.display());
     }
@@ -65,7 +71,7 @@ pub fn text_from_file(path: &Path, scratch: &Path, preprocess: bool) -> Result<O
         .to_ascii_lowercase();
 
     match ext.as_str() {
-        "pdf" => text_from_pdf(path, scratch, preprocess),
+        "pdf" => text_from_pdf(path, scratch, preprocess).await,
         "png" | "jpg" | "jpeg" => {
             let (img, skew) = maybe_preprocess(path, scratch, preprocess)?;
             Ok(OcrOutcome {
@@ -84,7 +90,11 @@ pub fn text_from_file(path: &Path, scratch: &Path, preprocess: bool) -> Result<O
 /// **lebih baik daripada OCR**; memaksakan OCR di situ akan membuat sistem terlihat buruk
 /// karena alasan yang salah. Untuk PDF pindaian lapisan teks kosong dan rasterisasi
 /// dijalankan. Jalur yang dipakai dikembalikan di [`OcrOutcome::asal`].
-fn text_from_pdf(path: &Path, scratch: &Path, preprocess: bool) -> Result<OcrOutcome> {
+async fn text_from_pdf(
+    path: &Path,
+    scratch: &Path,
+    preprocess: bool,
+) -> anyhow::Result<OcrOutcome> {
     let dir = scratch.join("pdf");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)
@@ -99,7 +109,9 @@ fn text_from_pdf(path: &Path, scratch: &Path, preprocess: bool) -> Result<OcrOut
             asal: "text-layer",
             skew_deg: None,
         }),
-        Ok(pdf::PdfContent::NeedsOcr { .. }) | Err(pdf::PdfError::Empty(_)) => {
+        // `PdfContent` tidak memiliki pola `Empty` (itu varian `PdfError`): menyatukan
+        // keduanya dalam satu lengan `match` tidak sah karena tipenya berbeda.
+        Ok(pdf::PdfContent::NeedsOcr { .. }) => {
             let pages = pdf::rasterize(path, &dir, 300)
                 .await
                 .map_err(|e| anyhow::anyhow!("rasterisasi PDF gagal: {e}\n{}", OCR_HINT))?;
@@ -120,17 +132,22 @@ fn text_from_pdf(path: &Path, scratch: &Path, preprocess: bool) -> Result<OcrOut
                 skew_deg: last_skew,
             })
         }
+        Err(pdf::PdfError::Empty(_)) => Err(anyhow::anyhow!(
+            "PDF tidak berisi teks maupun halaman gambar\n{}",
+            OCR_HINT
+        )),
         Err(e) => Err(anyhow::anyhow!("PDF tidak dapat dibaca: {e}\n{}", OCR_HINT)),
     }
 }
 
 /// OCR satu gambar dengan biner `tesseract`, memakai parameter yang sama dengan
 /// `po-ocr::tesseract` (bahasa `ind+eng`, `psm 6`) agar hasil eval sebanding dengan sistem.
-fn ocr_image(path: &Path) -> Result<String> {
-    use std::process::Command;
+fn ocr_image(path: &Path) -> anyhow::Result<String> {
+    let command = std::process::Command::new("tesseract");
 
     let out_base = path.with_extension("ocr");
-    let output = Command::new("tesseract")
+    // `Path` & `PathBuf` sama-sama `AsRef<OsStr>`, jadi bisa diberikan langsung.
+    let output = command
         .arg(path)
         .arg(&out_base)
         .args(["-l", "ind+eng", "--psm", "6"])
@@ -164,7 +181,7 @@ fn maybe_preprocess(
     path: &Path,
     out_dir: &Path,
     aktif: bool,
-) -> Result<(PathBuf, Option<f64>)> {
+) -> anyhow::Result<(PathBuf, Option<f64>)> {
     if !aktif {
         return Ok((path.to_path_buf(), None));
     }
@@ -305,6 +322,7 @@ mod tests {
         assert_eq!(word_distance("a b", "a b c"), 1);
     }
 
+    // `text_from_file` async: test memakai runtime kecil (fitur `rt` + `macros`).
     #[test]
     fn berkas_tidak_ada_ditolak_dengan_jalur() {
         let e = text_from_file(
@@ -312,14 +330,14 @@ mod tests {
             Path::new("/tmp"),
             false,
         );
-        assert!(e.is_err());
+        // Pemanggilan async harus dijalankan di dalam runtime; tanpa ini test tidak sah.
+        assert!(block_on(e).is_err());
     }
 
     #[test]
     fn format_tak_dikenal_ditolak() {
         // `source.docx` tidak ada, jadi yang diuji adalah jalur "berkas tidak ada".
-        let e = text_from_file(Path::new("source.docx"), Path::new("/tmp"), false);
-        assert!(e.is_err());
+        assert!(block_on(text_from_file(Path::new("source.docx"), Path::new("/tmp"), false)).is_err());
     }
 
     #[test]
@@ -328,8 +346,19 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("source.docx");
         std::fs::write(&path, b"bukan pdf").unwrap();
-        let err = text_from_file(&path, &dir, false).unwrap_err().to_string();
+        let err = block_on(text_from_file(&path, &dir, false))
+            .unwrap_err()
+            .to_string();
         let _ = std::fs::remove_file(&path);
         assert!(err.contains("tidak didukung"), "pesan: {err}");
+    }
+
+    /// Jalankan future sampai selesai pada runtime kecil (tanpa menambah `#[tokio::main]`).
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime uji")
+            .block_on(f)
     }
 }
