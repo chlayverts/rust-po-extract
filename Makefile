@@ -60,11 +60,16 @@ help:
 
 # ---------------------------------------------------------------- setup
 .PHONY: setup
-setup:
-	python3 -m pip install -r tools/requirements.txt
+setup: setup-py
 	@if [ ! -f .env ]; then cp .env.example .env && echo "✔ .env dibuat dari .env.example"; else echo "• .env sudah ada"; fi
 	@mkdir -p data/uploads
 	@echo "✔ siap. Berikutnya: make dataset && make db"
+
+# Dependensi Python saja (dipakai juga oleh CI). `make verify-all` memverifikasi dataset,
+# dan dataset butuh Pillow + reportlab — tanpa ini CI gagal di `import PIL`.
+.PHONY: setup-py
+setup-py:
+	python3 -m pip install -r tools/requirements.txt
 
 .PHONY: build
 build:
