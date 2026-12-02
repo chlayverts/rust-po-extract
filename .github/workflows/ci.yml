@@ -68,15 +68,20 @@ jobs:
           cargo test --workspace 2>&1 | tee /tmp/cargo-test.log \
             | python3 tools/ci/annotate_errors.py --tests --max 20
 
-      - name: Ringkas test gagal di job summary
+      # Dua jalur keluaran: anotasi (tampil di PR/commit) dan job summary (tampil di
+      # halaman run). Anotasi dari langkah `cargo test` bisa hilang bila keluarannya sangat
+      # panjang, jadi nama test yang gagal diulang di sini.
+      - name: Ringkas test gagal
         if: failure()
         run: |
           {
-            echo "### Test gagal (potongan)"
+            echo "### Test gagal"
             echo '```'
-            grep -E "^(test result|failures:|---- )" /tmp/cargo-test.log | head -40 || true
+            grep -E "^(test result|failures:|---- |test .* FAILED)" /tmp/cargo-test.log | head -40 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^test .* FAILED" /tmp/cargo-test.log | head -20 \
+            | while IFS= read -r l; do echo "::error::${l}"; done || true
 
       # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
       # `macros` dari dev-dependencies. Kegagalan di sini berarti dev-deps kurang.
