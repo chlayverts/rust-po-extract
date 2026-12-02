@@ -26,6 +26,12 @@ help:
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
 	@echo "    make verify-all       dataset-verify + db-verify (tanpa Rust)"
 	@echo ""
+	@echo "  Ekstraksi & evaluasi"
+	@echo "    make doctor           periksa kesiapan lingkungan (Tesseract, Poppler, API key)"
+	@echo "    make extract-demo     ekstraksi satu PO sintetis (mock, tanpa API key)"
+	@echo "    make eval             evaluasi akurasi seluruh dataset (biner Rust)"
+	@echo "    make eval-preview     pratinjau evaluasi (mirror Python, tanpa Rust)"
+	@echo ""
 	@echo "  Aplikasi"
 	@echo "    make migrate          po-app migrate"
 	@echo "    make seed             po-app seed (data contoh kecil)"
@@ -79,6 +85,23 @@ db-verify:
 verify-all: dataset-verify db-verify
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
+
+# ---------------------------------------------------------------- ekstraksi
+.PHONY: doctor
+doctor:
+	cargo run -p po-app -- doctor
+
+.PHONY: extract-demo
+extract-demo:
+	cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json
+
+.PHONY: eval
+eval:
+	cargo run -p eval -- --dataset data/synthetic/documents --provider mock
+
+.PHONY: eval-preview
+eval-preview:
+	python3 tools/eval/preview.py
 
 # ---------------------------------------------------------------- uji
 .PHONY: test

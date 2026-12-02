@@ -87,17 +87,20 @@ sebelum ditanya soal UI.
 | Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
 | Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
 | CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
-| `po-ocr` | ⬜ belum | Fase B1–B2 |
-| `po-llm` | ⬜ belum | Fase B3–B4 |
-| Pipeline & web (Axum+Leptos) | ⬜ belum | Fase C |
-| Biner `eval` | ⬜ belum | Fase D1 |
+| `po-ocr` | ✅ kode selesai (mock teruji; Tesseract butuh libtesseract) | Fase B1–B2 |
+| `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
+| Pipeline + CLI `extract`/`doctor` | ✅ selesai | Fase C3 |
+| Biner `eval` + metrik | ✅ selesai | Fase D1 |
+| Web (Axum+Leptos), auth, RBAC | ⬜ belum | Fase C4–C6 |
 
 Perintah cepat:
 
 ```bash
 make setup && make dataset && make verify-all   # tanpa perlu Rust
-cargo test -p po-core                           # uji aturan bisnis
-cargo run -p po-app -- check                    # verifikasi DB
+cargo test --workspace                          # seluruh uji (po-core + ocr + llm + pipeline)
+cargo run -p po-app -- doctor                   # kesiapan lingkungan
+cargo run -p po-app -- extract <berkas> --dry-run --json
+cargo run -p eval -- --provider mock            # evaluasi akurasi
 ```
 
 ## Catatan Lingkungan Kerja

@@ -13,6 +13,10 @@ pub struct Config {
     pub synthetic_seed_file: String,
     pub llm_provider: String,
     pub llm_model: String,
+    /// `mock` atau `tesseract`. Dibaca `OCR_ENGINE` (lihat docs/07 §2).
+    pub ocr_engine: String,
+    /// Folder `traineddata` Tesseract.
+    pub tessdata: Option<String>,
 }
 
 impl Config {
@@ -25,6 +29,8 @@ impl Config {
             synthetic_seed_file: env_or("SYNTHETIC_SEED_FILE", "data/synthetic/seed.sql"),
             llm_provider: env_or("LLM_PROVIDER", "mock"),
             llm_model: env_or("LLM_MODEL", "gpt-4o-mini"),
+            ocr_engine: env_or("OCR_ENGINE", "mock"),
+            tessdata: std::env::var("TESSDATA_PREFIX").ok().filter(|v| !v.is_empty()),
         })
     }
 }

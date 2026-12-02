@@ -54,26 +54,26 @@ Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 - [x] A4 normalisasi NPWP, nomor PO, nama supplier + test
 - [x] A5 `RawExtraction` (serde) + fixture JSON contoh
 
-**Fase B — Ekstraksi** (B6 ✅; B1–B5 belum)
-- [ ] B1 `po-ocr`: trait + TesseractEngine + `spawn_blocking`
-- [ ] B2 `po-ocr`: MockEngine (baca teks dari file `.txt` pendamping) untuk test
-- [ ] B3 `po-llm`: trait + MockProvider + fixture
-- [ ] B4 `po-llm`: OpenAiProvider + retry + timeout + penanganan error
-- [ ] B5 prompt v1 (`prompts/extract_v1.md`) + prompt v2 (perbaikan setelah eksperimen)
+**Fase B — Ekstraksi** (✅ selesai: B1–B6)
+- [x] B1 `po-ocr`: trait + TesseractEngine + `spawn_blocking`
+- [x] B2 `po-ocr`: MockEngine (baca teks dari file `.txt` pendamping) untuk test
+- [x] B3 `po-llm`: trait + MockProvider + fixture
+- [x] B4 `po-llm`: OpenAiProvider + Gemini + retry + timeout + penanganan error
+- [x] B5 prompt v1 (`prompts/extract_v1.md`) + prompt v2 + loader bertemplate
 - [x] B6 `po-core::validate` V1–V8 + confidence scorer + test (kasus lolos & gagal)
 
-**Fase C — Sistem** (C1–C2 ✅; C3–C8 belum)
+**Fase C — Sistem** (C1–C3 ✅, C8 ✅; C4–C7 belum)
 - [x] C1 migrasi SQL (`migrations/0001_init.sql`) dari `db/schema.sql`
 - [x] C2 `po-db`: repository PO, item, job, field, audit, supplier
-- [ ] C3 pipeline orchestrator: `queued → ocr → extracting → validating → needs_review/auto_accepted`
+- [x] C3 pipeline orchestrator: `queued → ocr → extracting → validating → needs_review/auto_accepted`
 - [ ] C4 Axum: config env, tracing, error type `AppError`, auth session + argon2
 - [ ] C5 RBAC (staf vs admin vs pimpinan)
 - [ ] C6 halaman: login, dashboard, daftar PO, upload, review, detail
 - [ ] C7 penyimpanan berkas + SHA-256 + cegah duplikat
-- [ ] C8 pencocokan supplier (NPWP → fuzzy)
+- [x] C8 pencocokan supplier (NPWP → fuzzy) — `po-core::supplier_match` + unit test
 
-**Fase D — Evaluasi & Penulisan**
-- [ ] D1 biner `eval` → `metrics.csv` + `report.md`
+**Fase D — Evaluasi & Penulisan** (D1 ✅)
+- [x] D1 biner `eval` → `metrics.csv` + `report.md` + `details.csv`
 - [ ] D2 eksperimen: prompt v1 vs v2, model A vs B, preprocessing on/off
 - [ ] D3 kalibrasi bobot confidence (sebelum vs sesudah)
 - [ ] D4 uji SUS + ukur waktu input manual vs sistem
