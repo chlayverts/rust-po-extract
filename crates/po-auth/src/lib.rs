@@ -42,6 +42,19 @@ pub enum AuthError {
     Internal(String),
 }
 
+/// `?` pada query sqlx harus bisa berubah menjadi `AuthError`.
+///
+/// `AuthError` memiliki `Db(#[from] po_db::DbError)`, tetapi `sqlx::Error` **tidak**
+/// otomatis bisa menjadi `AuthError` hanya karena `DbError` bisa — Rust tidak membuat
+/// rantai konversi implisit. Tanpa `impl` ini, setiap `.await?` pada query di modul ini
+/// gagal dikompilasi. Konversinya diteruskan ke `DbError` agar jenis galatnya tetap satu
+/// (bukan dua varian "kesalahan database" yang berbeda).
+impl From<sqlx::Error> for AuthError {
+    fn from(e: sqlx::Error) -> Self {
+        AuthError::Db(po_db::DbError::from(e))
+    }
+}
+
 /// Peran pengguna. Urutan hak akses: Admin > Staf > Pimpinan (hanya baca).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
