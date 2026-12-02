@@ -173,7 +173,7 @@ pub fn supplier_names_compatible(a: &str, b: &str) -> bool {
 }
 
 /// Tabel alias satuan → bentuk baku.
-const UNIT_ALIASES: [(&str, &str); 30] = [
+const UNIT_ALIASES: [(&str, &str); 32] = [
     ("pcs", "pcs"),
     ("pc", "pcs"),
     ("piece", "pcs"),
