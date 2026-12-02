@@ -1,0 +1,50 @@
+-- Data contoh untuk demo & uji antarmuka.
+-- Password semua akun contoh: "Password123!" (hash argon2id harus diganti/di-generate ulang;
+-- nilai di bawah adalah placeholder — buat dengan `cargo run -p po-app -- hash-password`).
+
+INSERT INTO users (email, name, password_hash, role) VALUES
+  ('admin@example.com', 'Administrator', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'admin'),
+  ('staf@example.com',  'Staf Pengadaan', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'staf'),
+  ('pimpinan@example.com', 'Pimpinan', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'pimpinan');
+
+INSERT INTO suppliers (name, name_norm, npwp, address, email, phone, status) VALUES
+  ('PT Sinar Abadi Teknik', 'sinar abadi teknik', '01.234.567.8-012.000',
+   'Jl. Industri Raya No. 12, Tangerang', 'sales@sinarabadi.co.id', '021-5550123', 'verified'),
+  ('CV Mitra Listrik Nusantara', 'mitra listrik nusantara', '02.345.678.9-013.000',
+   'Jl. Gatot Subroto No. 88, Jakarta Selatan', 'order@mitralistrik.co.id', '021-5550987', 'verified');
+
+-- PO 1: contoh PO digital (semua field lengkap, aritmatika konsisten)
+INSERT INTO purchase_orders
+  (po_number, po_date, supplier_id, buyer_name, buyer_npwp, subtotal, tax_rate, tax_amount,
+   shipping, discount, total_amount, currency, payment_terms, delivery_date, status, created_by)
+VALUES
+  ('PO/2026/00123', '2026-11-20', 1, 'PT Nusantara Jaya', '05.987.654.3-011.000',
+   2270000, 0.11, 249700, 0, 0, 2519700, 'IDR',
+   '30 hari setelah invoice', '2026-12-05', 'approved', 2);
+
+INSERT INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total) VALUES
+  (1, 1, 'Kabel NYM 2x1.5 mm', 100, 'meter', 12500, 1250000),
+  (1, 2, 'MCB 10A Schneider', 12, 'pcs', 85000, 1020000);
+
+-- PO 2: contoh hasil ekstraksi yang butuh review (total tidak konsisten -> V7 gagal)
+INSERT INTO purchase_orders
+  (po_number, po_date, supplier_id, buyer_name, subtotal, tax_rate, tax_amount,
+   shipping, discount, total_amount, currency, status, created_by)
+VALUES
+  ('PO/2026/00124', '2026-11-22', 2, 'PT Nusantara Jaya',
+   5000000, 0.11, 550000, 0, 0, 5550000, 'IDR', 'needs_review', 2);
+
+INSERT INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total) VALUES
+  (2, 1, 'Panel Distribusi 12 MCB', 1, 'unit', 5000000, 5000000);
+
+-- Contoh jejak audit: operator mengoreksi tax_amount pada PO 2
+INSERT INTO audit_entries (po_id, user_id, field_path, machine_value, final_value, action)
+VALUES (2, 2, 'total_amount', '5500000', '5550000', 'corrected');
+
+-- Pengaturan awal aplikasi
+INSERT INTO app_settings (key, value) VALUES
+  ('llm_provider', 'mock'),          -- ganti ke 'openai'|'gemini'|'groq' saat demo daring
+  ('llm_model', 'gpt-4o-mini'),
+  ('prompt_version', 'v2'),
+  ('auto_accept_threshold', '0.85'),
+  ('review_threshold', '0.60');
