@@ -409,3 +409,15 @@ Target yang memerlukan API key **menolak berjalan tanpanya** (`OPENAI_API_KEY be
 Ini disengaja: menjalankan percobaan prompt/model dengan provider `mock` menghasilkan tabel
 yang tampak sah padahal tidak mengukur apa pun, dan kesalahan seperti itu baru ketahuan saat
 sidang. Untuk angka tanpa API key tersedia `make eval-mock` dan `make eval-preview`.
+
+### 3.6 Ringkasan seluruh manifest
+
+`make eval-summary` (`eval experiments`) membaca semua `eval/experiments/*/manifest.json`
+lalu menulis `eval/experiments/summary.md`:
+
+- kolom **Dokumen** ikut ditampilkan supaya F1 dari 20 dan dari 24 dokumen tidak
+  dibandingkan seolah setara;
+- baris E6/kalibrasi dan percobaan yang dilewati bertanda `—`/`dilewati`, **bukan** F1 0.000
+  (angka nol di tabel akan terbaca sebagai "model gagal total");
+- peringatan dari seluruh manifest dikumpulkan satu kali di bagian akhir — itulah bahan
+  "batasan penelitian" untuk BAB 5, bukan kalimat yang dikarang saat menulis.

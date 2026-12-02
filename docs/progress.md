@@ -360,6 +360,10 @@ Perbaikan lain:
   E6/kalibrasi (angkanya per ambang, ada di `report.md`) dan untuk percobaan `skipped`;
   keduanya kini bertanda `—`/`dilewati`, plus kolom jumlah dokumen.
 - `eval/d4/` masuk `.gitignore`: berisi jawaban responden nyata, tidak boleh masuk riwayat git.
+- `eval experiments` kini juga **menulis** `eval/experiments/summary.md` (tabel + kolom
+  dokumen + kumpulan peringatan unik antar-manifest) dan gagal jelas bila tidak ada
+  manifest terbaca — sebelumnya tabel hanya tercetak ke layar dan hilang saat terminal
+  ditutup, padahal itu bahan "batasan penelitian" di BAB 5.
 
 Jumlah test sekarang **302** (`#[test]` 283 + `#[tokio::test]` 19; sebelumnya 300).
 
