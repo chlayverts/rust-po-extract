@@ -205,8 +205,24 @@ mod tests {
 
     #[test]
     fn teks_cukup_panjang_layak() {
-        let r = OcrResult::from_text("PURCHASE ORDER No. PO : PO/2026/00123", None);
+        // Ambang `MIN_USABLE_CHARS` = 40 karakter, jadi contoh harus **di atas** ambang itu:
+        // "PURCHASE ORDER No. PO : PO/2026/00123" hanya 37 karakter dan justru menguji
+        // sebaliknya. Teks di bawah ini menyerupai hasil OCR satu halaman PO utuh.
+        let teks = "PURCHASE ORDER No. PO : PO/2026/00123\nSupplier: PT Sinar Abadi Teknik\n\
+                    Total: Rp 1.110.000";
+        assert!(teks.chars().count() > MIN_USABLE_CHARS, "contoh harus di atas ambang");
+        let r = OcrResult::from_text(teks, None);
         assert!(r.is_usable());
+    }
+
+    #[test]
+    fn teks_tepat_di_bawah_ambang_tidak_layak() {
+        // Batas harus tepat: 39 karakter tidak layak, 40 layak. Tanpa test ini ambang bisa
+        // berubah (mis. `>=` menjadi `>`) tanpa ada yang menangkap.
+        let tepat = "a".repeat(MIN_USABLE_CHARS - 1);
+        assert!(!OcrResult::from_text(&tepat, None).is_usable());
+        let pas = "a".repeat(MIN_USABLE_CHARS);
+        assert!(OcrResult::from_text(&pas, None).is_usable());
     }
 
     #[test]

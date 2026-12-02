@@ -1008,7 +1008,11 @@ mod tests {
         assert_eq!(*s.pixels.iter().max().unwrap(), 255);
         // Citra seragam tidak boleh diubah (tidak ada kontras untuk diregangkan).
         let datar = Gray::new(10, 1, vec![128; 10]).unwrap();
-        assert_eq!(stretch_contrast(&datar).pixels, datar.pixels);
+        // Citra seragam: `pct()` mengembalikan bin yang sama untuk p1 dan p99, jadi `hi <= lo`
+        // dan fungsi mengembalikan salinan apa adanya. Membandingkan dengan `datar.pixels`
+        // setelah `unwrap()` adalah galat tipe (`Gray` dipindahkan); yang benar: bandingkan
+        // piksel hasil dengan vektor sumbernya.
+        assert_eq!(stretch_contrast(&datar).pixels, vec![128u8; 10]);
     }
 
     #[test]
