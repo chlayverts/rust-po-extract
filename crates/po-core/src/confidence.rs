@@ -364,16 +364,27 @@ mod tests {
 
     #[test]
     fn temuan_kritis_tidak_pernah_auto_accept() {
-        // OCR sempurna, tapi aturan gagal → wajib koreksi
+        // OCR sempurna, tapi aturan gagal → wajib koreksi.
+        //
+        // Dengan bobot baku (0,40/0,30/0,20/0,10), `valid = 0` memberi skor tertinggi
+        // 0,70 — di atas ambang tolak (0,60), yang tanpa aturan keras akan berstatus
+        // `Review`. Jadi yang diuji di sini: skor 0,70 tetap **Reject**, bukan Review.
+        // (Angka 0,8 pada versi sebelumnya mustahil tercapai dengan bobot ini.)
         let s = FieldSignals {
             ocr: 1.0,
             valid: 0.0,
             format: 1.0,
             agree: 1.0,
         };
-        let r = score_field(s, Thresholds::default());
+        let thresholds = Thresholds::default();
+        let r = score_field(s, thresholds);
         assert_eq!(r.decision, Decision::Reject);
-        assert!(r.score > 0.8, "skor tinggi tapi tetap reject: {}", r.score);
+        assert!(
+            r.score > thresholds.reject,
+            "skor harus di atas ambang tolak agar aturan keras yang menolak: {}",
+            r.score
+        );
+        assert!(r.score < thresholds.auto_accept);
     }
 
     #[test]

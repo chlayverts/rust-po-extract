@@ -97,11 +97,15 @@ pub fn token_similarity(a: &str, b: &str) -> f64 {
         return 0.0;
     }
     let irisan = ta.iter().filter(|t| tb.contains(t)).count();
-    let gabungan = ta.len() + tb.len() - irisan;
-    if gabungan == 0 {
+    // Koefisien Dice: `2·|A∩B| / (|A|+|B|)`. Dipilih (bukan Jaccard) karena Jaccard
+    // menghukum nama yang dipersingkat terlalu keras: "sinar abadi" vs "sinar abadi teknik"
+    // hanya 0,67 — tepat di bawah ambang saran — sehingga tidak muncul sebagai kandidat.
+    // Dice memberi 0,80: masuk rentang "disarankan", tetap tidak otomatis dipilih.
+    let total = ta.len() + tb.len();
+    if total == 0 {
         0.0
     } else {
-        irisan as f64 / gabungan as f64
+        (2 * irisan) as f64 / total as f64
     }
 }
 
@@ -228,7 +232,8 @@ mod tests {
     #[test]
     fn similarity_token_untuk_nama_dipersingkat() {
         // Levenshtein menghukum panjang; token tidak. Keduanya harus > 0 dan masuk akal.
-        assert!((token_similarity("sinar abadi", "sinar abadi teknik") - 2.0 / 3.0).abs() < 1e-9);
+        // Dice: 2·2/(2+3) = 0,8 → rentang "disarankan" (0,70–0,85), bukan otomatis.
+        assert!((token_similarity("sinar abadi", "sinar abadi teknik") - 0.8).abs() < 1e-9);
         assert_eq!(token_similarity("sinar abadi", "sinar abadi"), 1.0);
         assert_eq!(token_similarity("abc", "xyz"), 0.0);
         assert_eq!(token_similarity("", ""), 0.0);
