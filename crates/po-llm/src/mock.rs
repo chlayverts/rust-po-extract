@@ -24,7 +24,11 @@ use std::path::{Path, PathBuf};
 use crate::{ExtractionOutput, LlmError, LlmProvider, LlmOptions};
 
 /// Tingkat kerusakan hasil mock (hanya berpengaruh pada mode fixture).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Sengaja **tanpa** `Eq`: medannya `f64`, dan `f64: Eq` tidak dipenuhi. Derive `Eq` di sini
+/// pernah memblokir seluruh build hanya untuk mendapatkan "kesetaraan" yang tidak bermakna
+/// untuk angka pecahan — `PartialEq` sudah cukup untuk perbandingan di test.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Perturbation {
     /// Peluang satu field dihilangkan (menjadi `null`), 0.0–1.0.
     pub drop_field: f64,

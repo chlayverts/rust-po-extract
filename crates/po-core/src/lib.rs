@@ -38,7 +38,9 @@ pub use confidence::{
     Thresholds,
 };
 pub use money::{parse_qty, parse_rupiah, Rupiah};
-pub use schema::{BuyerRaw, ItemRaw, NormalizedPo, NormalizedSupplier, RawExtraction, RawSupplier};
+pub use schema::{
+    BuyerRaw, ItemRaw, NormalizedItem, NormalizedPo, NormalizedSupplier, RawExtraction, RawSupplier,
+};
 pub use validate::{Finding, Severity, ValidationContext};
 
 /// Versi skema JSON hasil ekstraksi. Dinaikkan bila ada perubahan yang memutus kompatibilitas,
