@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/po-core", "crates/po-db", "crates/po-app"]
+members = [
+    "crates/po-core",
+    "crates/po-db",
+    "crates/po-ocr",
+    "crates/po-llm",
+    "crates/po-app",
+    "eval",
+]
 
 [workspace.package]
 edition = "2021"
@@ -28,6 +35,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Crate internal (path dependencies)
 po-core     = { path = "crates/po-core" }
 po-db       = { path = "crates/po-db" }
+po-ocr      = { path = "crates/po-ocr" }
+po-llm      = { path = "crates/po-llm" }
 
 [profile.release]
 lto = "thin"

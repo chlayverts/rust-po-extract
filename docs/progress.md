@@ -59,3 +59,32 @@ Format singkat:
   - `Summary.codes` tidak bisa `Vec<&'static str>` karena butuh `Deserialize` → diubah ke `Vec<String>`.
 - Selanjutnya: Fase B1–B4 (`po-ocr` dengan `MockEngine`, `po-llm` dengan `MockProvider`),
   lalu pipeline (C3) sebelum web.
+
+## 2026-12-02 (lanjutan 2) — Fase B: OCR, LLM, pipeline, evaluasi
+- Dilakukan:
+  - `po-ocr`: trait `OcrEngine`, `MockOcrEngine` (sidecar `.txt`), `TesseractEngine`
+    (fitur opsional, `spawn_blocking`, parser hOCR manual), modul `pdf`
+    (text layer → langsung; scan → `pdftoppm` 300 dpi).
+  - `po-llm`: trait `LlmProvider`; `OpenAiProvider` (juga Groq), `GeminiProvider`;
+    `MockProvider` (heuristik + mode fixture dengan perusakan terkendali);
+    loader template prompt (`prompts/extract_v*.md`).
+  - Pipeline: OCR → LLM → normalisasi → V1–V8 → skor per field → simpan job/field/PO.
+    SHA-256 diimplementasi sendiri (diuji terhadap vektor standar) untuk deteksi duplikat.
+  - CLI baru: `extract` (`--dry-run`, `--json`, `--dump-text`, `--prompt`) dan `doctor`.
+  - Biner `eval`: metrik per field, mikro/makro F1, keberhasilan dokumen, presisi
+    auto-accept, distribusi keputusan; keluaran `report.md` + `metrics.csv` + `details.csv`.
+  - `tools/eval/preview.py`: mirror Python untuk memvalidasi logika tanpa Rust.
+- Hasil pratinjau (24 PDF digital, baseline heuristik): mikro F1 = 1.000.
+  Ditafsirkan jujur di `docs/08` §5: PDF digital memang mudah; beban nyata ada di 30
+  dokumen scan/foto yang butuh Tesseract.
+- Bug yang tertangkap pratinjau (diperbaiki di Rust + Python, masing-masing + unit test):
+  1. label `total` ikut mencocokkan `Subtotal` → `total_amount` berisi subtotal;
+  2. `PPN 11% 249.700` → persentase terbaca sebagai nominal (11);
+  3. tanggal numerik `18/09/2026` gagal (logika tukar hari/bulan salah).
+- Keputusan:
+  - Tesseract di balik feature `tesseract` agar `cargo test` tidak menuntut libtesseract.
+  - PDF digital tidak di-OCR (keyakinan 1.0): menghindari kesalahan yang tidak perlu.
+  - Provider mock punya dua mode (heuristik & fixture) supaya eksperimen kalibrasi bisa
+    dijalankan tanpa biaya API.
+  - `temperature = 0` dan JSON mode diwajibkan untuk semua provider.
+- Selanjutnya: Fase C4–C6 (Axum + Leptos, halaman `/po/:id/review`), lalu E1–E6 di laptop.

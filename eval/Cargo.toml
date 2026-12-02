@@ -1,0 +1,22 @@
+[package]
+name = "eval"
+description = "Biner evaluasi akurasi ekstraksi PO (BAB 5): precision/recall/F1 per field"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "eval"
+path = "src/main.rs"
+
+[dependencies]
+po-core.workspace = true
+po-llm.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true

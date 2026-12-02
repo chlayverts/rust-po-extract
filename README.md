@@ -18,8 +18,11 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + ~80 unit test |
 | Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
 | Dataset sintetis 54 PO + ground truth | ✅ terverifikasi |
-| CLI `po-app` (`migrate`, `seed`, `check`, `status`) | ✅ |
-| `po-ocr`, `po-llm`, pipeline, web | ⬜ Fase B–C |
+| CLI `po-app` (`migrate`, `seed`, `check`, `status`, `doctor`, `extract`) | ✅ |
+| `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
+| Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
+| Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
+| Web (Axum + Leptos), auth, RBAC, halaman review | ⬜ Fase C |
 
 ## Mulai Cepat
 
@@ -27,8 +30,10 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 make setup            # dependensi Python + .env
 make dataset          # 54 dokumen PO sintetis + ground truth
 make verify-all       # verifikasi dataset & database (tanpa Rust)
-cargo test -p po-core # uji aturan bisnis
-cargo run -p po-app -- check
+cargo test --workspace                          # seluruh uji
+cargo run -p po-app -- doctor                   # kesiapan lingkungan
+cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json
+cargo run -p eval -- --provider mock            # evaluasi akurasi (tanpa API key)
 ```
 
 Panduan lengkap: **[`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md)**
@@ -47,6 +52,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`docs/06-pengujian-dan-evaluasi.md`](docs/06-pengujian-dan-evaluasi.md) | Dataset, eksperimen, metrik, uji SUS |
 | [`db/schema.sql`](db/schema.sql) | DDL database |
 | [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | Setup dari nol, struktur database, verifikasi |
+| [`docs/08-pipeline-ekstraksi.md`](docs/08-pipeline-ekstraksi.md) | Pipeline OCR→LLM→validasi, `extract`/`doctor`, `eval`, hasil pratinjau |
 | [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
 | [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
 | [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |

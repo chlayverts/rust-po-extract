@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
     name = "po-app",
     version,
     about = "Sistem administrasi pengadaan dengan ekstraksi Purchase Order (LLM + OCR)",
-    long_about = "Perkakas penyiapan dan pemeriksaan sistem.\n\
+    long_about = "Perkakas penyiapan, ekstraksi, dan pemeriksaan sistem.\n\
                   Lapisan web (Axum + Leptos) dibangun pada Fase C — lihat docs/05 §3."
 )]
 pub struct Cli {
@@ -25,14 +25,46 @@ pub struct Cli {
 pub enum Command {
     /// Jalankan migrasi database.
     Migrate,
+
     /// Muat data contoh dari db/seed.sql.
     Seed,
+
     /// Muat dataset sintetis dari data/synthetic/seed.sql.
     SeedSynthetic,
+
     /// Verifikasi skema dan hitung isi tabel.
     Check,
+
     /// Tampilkan ringkasan PO per status.
     Status,
+
+    /// Ekstrak satu atau beberapa berkas PO (OCR → LLM → validasi → simpan).
+    Extract {
+        /// Berkas yang diproses. Bisa lebih dari satu.
+        #[arg(required = true)]
+        files: Vec<std::path::PathBuf>,
+
+        /// Jangan simpan ke database (hanya tampilkan hasil).
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Cetak hasil JSON ternormalisasi ke stdout.
+        #[arg(long)]
+        json: bool,
+
+        /// Tulis teks OCR ke `<berkas>.ocr.txt` — berguna untuk menyiapkan dataset
+        /// `source.txt` dan untuk analisis error OCR (E-OCR) di BAB 5.
+        #[arg(long)]
+        dump_text: bool,
+
+        /// Versi prompt yang dipakai (`v1`|`v2`).
+        #[arg(long, default_value = "v2")]
+        prompt: String,
+    },
+
+    /// Periksa kesiapan lingkungan (Tesseract, Poppler, API key, database).
+    Doctor,
+
     /// Jalankan server web (Axum + Leptos). Tersedia pada Fase C.
     Serve,
 }
