@@ -34,9 +34,9 @@ pub fn clean_text(input: &str) -> String {
 /// Contoh: `po 2026/00123` → `PO/2026/00123`, `PO-2026-123` → `PO/2026/123`,
 /// `No. PO: PO/2026/00123` → `PO/2026/00123` (label di depan dibuang).
 ///
-/// Bila pola baku `PREFIX/TAHUN/URUTAN` tidak dikenali, teks hanya diseragamkan
-/// pemisahnya — tidak dipaksa ke pola tertentu, karena nomor dokumen yang dikarang
-/// lebih berbahaya daripada nomor yang tidak rapi.
+/// Bila pola baku `PREFIX/TAHUN/URUTAN` tidak dikenali, grup digabung dengan `/` —
+/// tidak dipaksa ke pola tertentu, karena nomor dokumen yang dikarang lebih berbahaya
+/// daripada nomor yang tidak rapi.
 pub fn normalize_po_number(input: &str) -> Option<String> {
     let cleaned = clean_text(input);
     if cleaned.is_empty() {
@@ -46,10 +46,13 @@ pub fn normalize_po_number(input: &str) -> Option<String> {
     let upper = cleaned.to_uppercase();
     let filtered: String = upper
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '.'))
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '.' | ' '))
         .collect();
 
-    // Pecah menjadi grup alfanumerik ("PO/2026/00123" -> ["PO", "2026", "00123"])
+    // Pecah menjadi grup alfanumerik ("PO/2026/00123" -> ["PO", "2026", "00123"]).
+    // Spasi **wajib** diperlakukan sebagai pemisah: `lowercase`/pembersihan sebelumnya
+    // sudah mengganti pemisah lain dengan spasi, jadi tanpa ini "INV 2026 0012" menjadi
+    // satu grup ("INV20260012") dan pola baku tidak pernah dikenali.
     let mut groups: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in filtered.chars() {
