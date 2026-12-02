@@ -145,6 +145,9 @@ pub struct Manifest {
     /// Kondisi lingkungan yang mempengaruhi hasil dan wajib dicatat di BAB 4.
     pub environment: Environment,
     pub result: RunResult,
+    /// Peringatan otomatis (provider mock, Tesseract hilang, dst.). `default` agar manifest
+    /// lama tanpa bagian ini tetap terbaca.
+    #[serde(default)]
     pub warnings: Vec<String>,
 }
 
@@ -538,6 +541,30 @@ mod tests {
             notes: Vec::new(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn manifest_lama_tanpa_field_baru_tetap_terbaca() {
+        // Manifest yang dibuat sebelum ada `skipped` tidak boleh gagal dibaca — kalau gagal,
+        // seluruh riwayat percobaan hilang dan `eval experiments` menganggapnya rusak.
+        let lama = r#"{
+            "documents": 24,
+            "documents_exact": 20,
+            "f1_micro": 0.93,
+            "auto_accept_precision": 0.95,
+            "auto_accept_total": 20,
+            "auto_accept_wrong": 1,
+            "fields_correct": 100,
+            "fields_total": 108,
+            "notes": []
+        }"#;
+        let r: RunResult = serde_json::from_str(lama).expect("manifest lama harus terbaca");
+        assert_eq!(r.documents, 24);
+        assert_eq!(r.skipped, 0);
+        assert!(r.blocking_total == 0 && r.tokens_used == 0);
+        // Setelah ditulis ulang, field baru muncul; pembaca lama mengabaikannya.
+        let baru = serde_json::to_string(&r).unwrap();
+        assert!(baru.contains("skipped"));
     }
 
     #[test]
