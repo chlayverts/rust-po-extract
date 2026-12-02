@@ -48,8 +48,16 @@ jobs:
       # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
       # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
       # Bila job ini gagal karena biner itu hilang, berarti ada test yang lupa memeriksa.
+      #
+      # `--message-format=json` + annotate_errors.py: galat muncul sebagai **anotasi** pada
+      # baris kode (terbaca lewat API & halaman commit). Log mentah job GitHub disimpan di
+      # blob storage yang tidak selalu dapat diunduh, sehingga anotasi inilah yang praktis.
       - name: cargo check (semua target, termasuk test)
-        run: cargo check --workspace --all-targets
+        run: |
+          set -o pipefail
+          cargo check --workspace --all-targets --message-format=json 2>/dev/null \
+            | tee /tmp/cargo-check.json \
+            | python3 tools/ci/annotate_errors.py --max 20
 
       - name: cargo test (semua crate)
         run: cargo test --workspace
@@ -75,14 +83,15 @@ jobs:
 
       # Log dibatasi: log crate bisa ribuan baris, dan yang dibutuhkan hanya lokasi galat.
       # Isi lengkap tetap ada di halaman run GitHub.
-      - name: Lokasi galat (bila check gagal)
+      - name: Ringkas galat di job summary
         if: failure()
         run: |
-          echo "### Galat kompilasi" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cargo check --workspace --all-targets --message-format short 2>&1 \
-            | grep -E "^(error|warning: unused)" | head -30 >> "$GITHUB_STEP_SUMMARY" || true
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Galat kompilasi"
+            echo '```'
+            python3 tools/ci/annotate_errors.py --plain --max 15 < /tmp/cargo-check.json || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Unggah laporan evaluasi
         if: always()
