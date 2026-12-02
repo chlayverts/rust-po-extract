@@ -247,9 +247,13 @@ mod tests {
         #[cfg(not(feature = "tesseract"))]
         {
             let res = engine_from_config("tesseract", Some("/usr/share/tessdata"));
+            // `Box<dyn OcrEngine>` tidak `Debug` (objek trait tidak otomatis), jadi
+            // `{other:?}` tidak bisa dipakai. Pesannya ditulis sendiri: nama galatnya saja
+            // sudah cukup untuk mendiagnosis tanpa memaksa `Debug` pada seluruh engine.
             match res {
                 Err(OcrError::NotConfigured(msg)) => assert!(msg.contains("tesseract")),
-                other => panic!("harus NotConfigured, dapat: {other:?}"),
+                Err(e) => panic!("harus NotConfigured, dapat galat lain: {e}"),
+                Ok(engine) => panic!("harus NotConfigured, dapat mesin '{}'", engine.name()),
             }
         }
     }
