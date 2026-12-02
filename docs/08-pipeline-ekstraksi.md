@@ -49,7 +49,11 @@ po-core: parse → normalisasi → V1–V8 → skor per field
 ```
 
 Status job yang mungkin: `queued → ocr → extracting → validating →` salah satu dari
-`auto_accepted` / `needs_review` / `failed`. Setiap perpindahan dicatat di
+`auto_accepted` / `needs_review` / `failed`.
+
+Status **PO** yang ditulis pipeline hanya `auto_accepted` (PO baru yang lolos ambang) atau
+`needs_review`; nilai `draft`/`extracted` adalah status awal/antara. `approved` dan
+`rejected` **hanya** berasal dari tindakan manusia di halaman review (`docs/09` §4.4). Setiap perpindahan dicatat di
 `extraction_jobs`, termasuk `raw_ocr_text` dan `raw_llm_output` — tanpa keduanya, hasil
 tidak dapat diaudit ulang saat prompt diperbaiki.
 

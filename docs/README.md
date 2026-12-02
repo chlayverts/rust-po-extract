@@ -17,6 +17,9 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/04-panduan-implementasi-rust.md`](04-panduan-implementasi-rust.md) | Kerangka kode Rust: workspace, `po-core`, `po-llm`, `po-ocr`, Axum + Leptos, biner `eval` | Saat coding (BAB 4) |
 | [`docs/05-rencana-kerja.md`](05-rencana-kerja.md) | Timeline 16 minggu, milestone, urutan ticket, risiko & mitigasi, Definition of Done | Setiap minggu |
 | [`docs/06-pengujian-dan-evaluasi.md`](06-pengujian-dan-evaluasi.md) | Dataset, 6 eksperimen, metrik, taksonomi error, uji SUS, uji ketahanan | Mulai minggu 3 & intensif minggu 11–14 |
+| [`docs/07-setup-dan-database.md`](07-setup-dan-database.md) | Pemasangan Rust/Tesseract/Poppler, konfigurasi `.env`, perintah database | Saat menyiapkan laptop |
+| [`docs/08-pipeline-ekstraksi.md`](08-pipeline-ekstraksi.md) | Alur OCR → LLM → validasi, perintah CLI, hasil pratinjau, batas eksperimen | Saat menjalankan & menulis BAB 4–5 |
+| [`docs/09-web-dan-ulasan.md`](09-web-dan-ulasan.md) | Lapisan web Axum (SSR + JSON API), auth sesi & RBAC, halaman review human-in-the-loop, batas keamanan | Saat membangun/menunjukkan sistem & BAB 4 |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
 | [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |
@@ -83,7 +86,7 @@ sebelum ditanya soal UI.
 | Bagian | Status | Keterangan |
 |---|---|---|
 | Setup workspace Rust | ✅ selesai | 3 crate: `po-core`, `po-db`, `po-app`; `rust-toolchain.toml`, `rustfmt.toml`, `.env.example` |
-| `po-core` (aturan bisnis) | ✅ selesai | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match + ~80 unit test |
+| `po-core` (aturan bisnis) | ✅ selesai | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match + 85 unit test |
 | Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
 | Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
 | CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
@@ -91,7 +94,8 @@ sebelum ditanya soal UI.
 | `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
 | Pipeline + CLI `extract`/`doctor` | ✅ selesai | Fase C3 |
 | Biner `eval` + metrik | ✅ selesai | Fase D1 |
-| Web (Axum+Leptos), auth, RBAC | ⬜ belum | Fase C4–C6 |
+| Web (Axum SSR + JSON API), auth, RBAC | ✅ kode selesai, belum dikompilasi | Fase C4–C7 — lihat `docs/09` |
+| Antarmuka Leptos (WASM) | ⬜ belum | Ditunda; JSON API `/api/*` sudah tersedia |
 
 Perintah cepat:
 
@@ -101,6 +105,12 @@ cargo test --workspace                          # seluruh uji (po-core + ocr + l
 cargo run -p po-app -- doctor                   # kesiapan lingkungan
 cargo run -p po-app -- extract <berkas> --dry-run --json
 cargo run -p eval -- --provider mock            # evaluasi akurasi
+
+# aplikasi web
+cargo run -p po-app -- migrate && cargo run -p po-app -- seed-synthetic
+PO_PASSWORD='Rahasia123!' cargo run -p po-app -- create-user \
+    --email admin@pengadaan.local --name Administrator --role admin
+cargo run -p po-app -- serve                     # http://localhost:3000
 ```
 
 ## Catatan Lingkungan Kerja
@@ -114,7 +124,11 @@ Yang **sudah** dijalankan dan diverifikasi di sandbox (tanpa Rust):
 
 - dataset sintetis 54 dokumen + `tools/dataset/verify.py` (aritmatika, keunikan, hash),
 - database SQLite `db/app.db` + `tools/db/init_sqlite.py` (subtotal, total, status, FK, integrity),
-- idempotensi seed (`db/seed.sql` dijalankan dua kali tanpa duplikasi).
+- idempotensi seed (`db/seed.sql` dijalankan dua kali tanpa duplikasi),
+- paritas `db/schema.sql` dengan **seluruh** migrasi (0001 + 0002) — 21 objek identik,
+- logika lapisan web lewat mirror Python (`python3 tools/web/preview_web.py`):
+  escape HTML, ambang badge keyakinan, cookie sesi, anti open-redirect, sanitasi nama
+  berkas unggahan, filter daftar PO, `build_patch`, dan SHA-256.
 
 Jika `cargo build` gagal, kirimkan pesan error-nya — perbaikan kecil pada API crate biasanya
 cukup, dan struktur desainnya tidak perlu berubah.

@@ -28,8 +28,9 @@ pub async fn run_schema(pool: &SqlitePool, sql: &str) -> Result<(), DbError> {
 }
 
 /// Daftar tabel yang seharusnya ada setelah migrasi — dipakai pemeriksaan kesehatan.
-pub const EXPECTED_TABLES: [&str; 8] = [
+pub const EXPECTED_TABLES: [&str; 10] = [
     "users",
+    "sessions",
     "suppliers",
     "purchase_orders",
     "po_items",
@@ -37,6 +38,7 @@ pub const EXPECTED_TABLES: [&str; 8] = [
     "extraction_jobs",
     "extraction_fields",
     "audit_entries",
+    "app_settings",
 ];
 
 /// Verifikasi bahwa semua tabel ada. Mengembalikan daftar tabel yang hilang.

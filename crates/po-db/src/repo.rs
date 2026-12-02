@@ -193,7 +193,24 @@ pub async fn upsert_supplier(
 }
 
 /// Perbarui status PO (draft → needs_review → approved, dst).
+/// Status PO yang diizinkan skema (`CHECK` di DDL). Divalidasi di Rust juga agar
+/// galatnya jelas dan tidak bergantung pada pesan SQLite.
+///
+/// Catatan: pipeline **tidak pernah** menulis `approved`. Status itu hanya dihasilkan
+/// oleh tindakan manusia di halaman review (lihat `docs/09` §4.4).
+pub const PO_STATUSES: [&str; 6] = [
+    "draft",
+    "extracted",
+    "needs_review",
+    "auto_accepted",
+    "approved",
+    "rejected",
+];
+
 pub async fn set_status(pool: &SqlitePool, po_id: i64, status: &str) -> Result<(), DbError> {
+    if !PO_STATUSES.contains(&status) {
+        return Err(DbError::Constraint(format!("status '{status}' tidak dikenal")));
+    }
     let affected = sqlx::query(
         "UPDATE purchase_orders SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
     )
@@ -422,4 +439,427 @@ fn map_constraint(e: sqlx::Error) -> DbError {
         }
     }
     DbError::Sqlx(e)
+}
+
+
+// ---------------------------------------------------------------------------
+// Query untuk halaman web
+// ---------------------------------------------------------------------------
+
+/// Daftar PO dengan filter & paginasi (halaman `/po`).
+///
+/// Filter dibangun secara dinamis tetapi **tanpa menyisipkan nilai ke dalam SQL**:
+/// semuanya memakai parameter terikat (`?n`), sehingga tidak ada celah SQL injection
+/// dari input pengguna (status, kata kunci, tanggal).
+pub async fn list_pos(
+    pool: &SqlitePool,
+    filter: &PoFilter,
+) -> Result<Vec<PoListEntry>, DbError> {
+    let mut sql = String::from("SELECT po.* FROM purchase_orders po");
+    let mut conditions: Vec<String> = Vec::new();
+
+    if filter.status.is_some() {
+        conditions.push("po.status = ?".to_string());
+    }
+    if filter.search.is_some() {
+        conditions.push("po.po_number LIKE ?".to_string());
+    }
+    if filter.date_from.is_some() {
+        conditions.push("po.po_date >= ?".to_string());
+    }
+    if filter.date_to.is_some() {
+        conditions.push("po.po_date <= ?".to_string());
+    }
+    if !conditions.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+    }
+    sql.push_str(" ORDER BY po.po_date DESC, po.id DESC LIMIT ? OFFSET ?");
+
+    let mut q = sqlx::query_as::<_, PurchaseOrderRow>(&sql);
+    if let Some(status) = &filter.status {
+        q = q.bind(status);
+    }
+    if let Some(search) = &filter.search {
+        q = q.bind(format!("%{search}%"));
+    }
+    if let Some(from) = &filter.date_from {
+        q = q.bind(from);
+    }
+    if let Some(to) = &filter.date_to {
+        q = q.bind(to);
+    }
+    q = q.bind(filter.limit).bind(filter.offset);
+
+    let rows = q.fetch_all(pool).await?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for po in rows {
+        let supplier_name: Option<String> = match po.supplier_id {
+            Some(sid) => sqlx::query_as::<_, (String,)>("SELECT name FROM suppliers WHERE id = ?1")
+                .bind(sid)
+                .fetch_optional(pool)
+                .await?
+                .map(|r| r.0),
+            None => None,
+        };
+        out.push(PoListEntry { po, supplier_name });
+    }
+    Ok(out)
+}
+
+/// Filter daftar PO.
+#[derive(Debug, Clone, Default)]
+pub struct PoFilter {
+    pub status: Option<String>,
+    pub search: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+impl PoFilter {
+    pub fn page(page: i64, per_page: i64) -> Self {
+        PoFilter {
+            limit: per_page,
+            offset: (page.max(1) - 1) * per_page,
+            ..Default::default()
+        }
+    }
+}
+
+/// Hitung jumlah PO yang cocok dengan filter (untuk paginasi).
+pub async fn count_pos(pool: &SqlitePool, filter: &PoFilter) -> Result<i64, DbError> {
+    let mut sql = String::from("SELECT COUNT(*) FROM purchase_orders po");
+    let mut conditions: Vec<String> = Vec::new();
+    if filter.status.is_some() {
+        conditions.push("po.status = ?".to_string());
+    }
+    if filter.search.is_some() {
+        conditions.push("po.po_number LIKE ?".to_string());
+    }
+    if filter.date_from.is_some() {
+        conditions.push("po.po_date >= ?".to_string());
+    }
+    if filter.date_to.is_some() {
+        conditions.push("po.po_date <= ?".to_string());
+    }
+    if !conditions.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+    }
+
+    let mut q = sqlx::query_as::<_, (i64,)>(&sql);
+    if let Some(status) = &filter.status {
+        q = q.bind(status);
+    }
+    if let Some(search) = &filter.search {
+        q = q.bind(format!("%{search}%"));
+    }
+    if let Some(from) = &filter.date_from {
+        q = q.bind(from);
+    }
+    if let Some(to) = &filter.date_to {
+        q = q.bind(to);
+    }
+    Ok(q.fetch_one(pool).await?.0)
+}
+
+/// Ambil semua field hasil ekstraksi untuk satu job (halaman review).
+pub async fn fields_of_job(
+    pool: &SqlitePool,
+    job_id: i64,
+) -> Result<Vec<ExtractionFieldRow>, DbError> {
+    let rows = sqlx::query_as::<_, ExtractionFieldRow>(
+        "SELECT * FROM extraction_fields WHERE job_id = ?1 ORDER BY id",
+    )
+    .bind(job_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Job terbaru untuk sebuah attachment (dipakai saat PO belum punya `job_id` langsung).
+pub async fn latest_job_for_file(
+    pool: &SqlitePool,
+    file_path: &str,
+) -> Result<Option<ExtractionJobRow>, DbError> {
+    let row = sqlx::query_as::<_, ExtractionJobRow>(
+        "SELECT j.* FROM extraction_jobs j
+           JOIN attachments a ON a.id = j.attachment_id
+          WHERE a.file_path = ?1
+          ORDER BY j.id DESC LIMIT 1",
+    )
+    .bind(file_path)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
+/// Job terbaru (untuk dashboard & halaman antrean).
+pub async fn latest_jobs(pool: &SqlitePool, limit: i64) -> Result<Vec<ExtractionJobRow>, DbError> {
+    let rows = sqlx::query_as::<_, ExtractionJobRow>(
+        "SELECT * FROM extraction_jobs ORDER BY id DESC LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Statistik untuk dashboard.
+#[derive(Debug, Clone, Default)]
+pub struct DashboardStats {
+    pub total_po: i64,
+    pub total_value: i64,
+    pub needs_review: i64,
+    pub auto_accepted: i64,
+    pub approved: i64,
+    pub failed_jobs: i64,
+    pub mean_confidence: Option<f64>,
+    pub audit_corrections: i64,
+    pub audit_accepted: i64,
+}
+
+pub async fn dashboard_stats(pool: &SqlitePool) -> Result<DashboardStats, DbError> {
+    let counts = count_by_status(pool).await?;
+    let (total_po, total_value): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(total_amount), 0) FROM purchase_orders",
+    )
+    .fetch_one(pool)
+    .await?;
+
+    let (failed_jobs,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM extraction_jobs WHERE status = 'failed'")
+            .fetch_one(pool)
+            .await?;
+
+    let mean_confidence: Option<f64> = sqlx::query_as::<_, (Option<f64>,)>(
+        "SELECT AVG(overall_confidence) FROM extraction_jobs WHERE overall_confidence IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?
+    .0;
+
+    let (audit_corrections,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_entries WHERE action = 'corrected'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let (audit_accepted,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE action = 'accepted'")
+            .fetch_one(pool)
+            .await?;
+
+    Ok(DashboardStats {
+        total_po,
+        total_value,
+        needs_review: *counts.get("needs_review").unwrap_or(&0),
+        auto_accepted: *counts.get("auto_accepted").unwrap_or(&0),
+        approved: *counts.get("approved").unwrap_or(&0),
+        failed_jobs,
+        mean_confidence,
+        audit_corrections,
+        audit_accepted,
+    })
+}
+
+/// Perbarui satu PO setelah koreksi operator (dipakai halaman review).
+///
+/// Mengembalikan daftar (field, nilai_lama, nilai_baru) yang benar-benar berubah, agar
+/// pemanggil bisa mencatatnya ke `audit_entries` — jejak audit tidak boleh dibuat
+/// berdasarkan tebakan, melainkan dari perbedaan yang nyata.
+pub async fn update_po_from_review(
+    pool: &SqlitePool,
+    po_id: i64,
+    patch: &PoPatch,
+) -> Result<Vec<(String, String, String)>, DbError> {
+    let current = get_po(pool, po_id)
+        .await?
+        .ok_or_else(|| DbError::NotFound(format!("PO id {po_id}")))?;
+
+    let mut changes: Vec<(String, String, String)> = Vec::new();
+    let mut tx = pool.begin().await?;
+
+    // ------------------------------------------------------------------
+    // Bagian 1 — kolom teks (header)
+    // ------------------------------------------------------------------
+    let mut set_clause: Vec<String> = Vec::new();
+    let mut text_binds: Vec<String> = Vec::new();
+
+    if let Some(v) = &patch.po_number {
+        if *v != current.po_number {
+            changes.push(("po_number".into(), current.po_number.clone(), v.clone()));
+            set_clause.push("po_number = ?".into());
+            text_binds.push(v.clone());
+        }
+    }
+    if let Some(v) = &patch.po_date {
+        if *v != current.po_date {
+            changes.push(("po_date".into(), current.po_date.clone(), v.clone()));
+            set_clause.push("po_date = ?".into());
+            text_binds.push(v.clone());
+        }
+    }
+    if let Some(v) = &patch.payment_terms {
+        let old = current.payment_terms.clone().unwrap_or_default();
+        if *v != old {
+            changes.push(("payment_terms".into(), old, v.clone()));
+            set_clause.push("payment_terms = ?".into());
+            text_binds.push(v.clone());
+        }
+    }
+    if let Some(v) = &patch.notes {
+        let old = current.notes.clone().unwrap_or_default();
+        if *v != old {
+            changes.push(("notes".into(), old, v.clone()));
+            set_clause.push("notes = ?".into());
+            text_binds.push(v.clone());
+        }
+    }
+
+    if !set_clause.is_empty() {
+        set_clause.push("updated_at = datetime('now')".into());
+        let sql = format!(
+            "UPDATE purchase_orders SET {} WHERE id = ?",
+            set_clause.join(", ")
+        );
+        let mut q = sqlx::query(&sql);
+        for b in &text_binds {
+            q = q.bind(b.clone());
+        }
+        q.bind(po_id).execute(&mut *tx).await.map_err(map_constraint)?;
+    }
+
+    // ------------------------------------------------------------------
+    // Bagian 2 — kolom nominal
+    //
+    // Ditulis satu per satu (bukan perulangan dengan `Vec<String>`) supaya nilai uang
+    // tetap di-bind sebagai **i64**. Kalau semua nilai dijadikan teks lewat satu wadah,
+    // SQLite tetap menyimpannya sebagai INTEGER karena afinitas kolom, tetapi tipe
+    // Rust-nya menjadi tidak jujur — dan itu sumber bug yang sulit dilacak.
+    // ------------------------------------------------------------------
+    let mut update_money = |column: &str,
+                            new: Option<i64>,
+                            old: i64,
+                            changes: &mut Vec<(String, String, String)>|
+     -> Result<(), DbError> {
+        let Some(new) = new else { return Ok(()) };
+        if new == old {
+            return Ok(());
+        }
+        changes.push((column.to_string(), old.to_string(), new.to_string()));
+        let sql = format!(
+            "UPDATE purchase_orders SET {column} = ?1, updated_at = datetime('now') WHERE id = ?2"
+        );
+        sqlx::query(&sql)
+            .bind(new)
+            .bind(po_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_constraint)?;
+        Ok(())
+    };
+
+    update_money("subtotal", patch.subtotal, current.subtotal, &mut changes)?;
+    update_money("tax_amount", patch.tax_amount, current.tax_amount, &mut changes)?;
+    update_money("shipping", patch.shipping, current.shipping, &mut changes)?;
+    update_money("discount", patch.discount, current.discount, &mut changes)?;
+    update_money(
+        "total_amount",
+        patch.total_amount,
+        current.total_amount,
+        &mut changes,
+    )?;
+
+    // `update_money` meminjam `tx` secara mutable. Bagian item di bawah memakai `tx`
+    // lagi, jadi pinjaman itu harus berakhir di sini. `drop` eksplisit dipakai agar
+    // niatnya terlihat jelas dan tidak bergantung pada detail NLL saat refactor.
+    drop(update_money);
+
+    // Item: hanya harga/qty yang bisa dikoreksi (deskripsi dibiarkan, karena
+    // perubahan deskripsi lebih baik lewat alur tambah/hapus item pada Fase C lanjutan).
+    for item_patch in &patch.items {
+        let old = sqlx::query_as::<_, (f64, i64, i64)>(
+            "SELECT qty, unit_price, line_total FROM po_items WHERE id = ?1 AND po_id = ?2",
+        )
+        .bind(item_patch.id)
+        .bind(po_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some((old_qty, old_price, old_total)) = old else {
+            continue; // item bukan milik PO ini: abaikan, jangan sampai lintas PO
+        };
+
+        if let Some(qty) = item_patch.qty {
+            if (qty - old_qty).abs() > f64::EPSILON {
+                changes.push((
+                    format!("items[{}].qty", item_patch.id),
+                    old_qty.to_string(),
+                    qty.to_string(),
+                ));
+                sqlx::query("UPDATE po_items SET qty = ?1 WHERE id = ?2")
+                    .bind(qty)
+                    .bind(item_patch.id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        if let Some(price) = item_patch.unit_price {
+            if price != old_price {
+                changes.push((
+                    format!("items[{}].unit_price", item_patch.id),
+                    old_price.to_string(),
+                    price.to_string(),
+                ));
+                sqlx::query("UPDATE po_items SET unit_price = ?1 WHERE id = ?2")
+                    .bind(price)
+                    .bind(item_patch.id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        if let Some(total) = item_patch.line_total {
+            if total != old_total {
+                changes.push((
+                    format!("items[{}].line_total", item_patch.id),
+                    old_total.to_string(),
+                    total.to_string(),
+                ));
+                sqlx::query("UPDATE po_items SET line_total = ?1 WHERE id = ?2")
+                    .bind(total)
+                    .bind(item_patch.id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+    }
+
+    tx.commit().await?;
+    Ok(changes)
+}
+
+/// Perubahan yang diajukan operator pada halaman review.
+#[derive(Debug, Clone, Default)]
+pub struct PoPatch {
+    pub po_number: Option<String>,
+    pub po_date: Option<String>,
+    pub payment_terms: Option<String>,
+    pub notes: Option<String>,
+    pub subtotal: Option<i64>,
+    pub tax_amount: Option<i64>,
+    pub shipping: Option<i64>,
+    pub discount: Option<i64>,
+    pub total_amount: Option<i64>,
+    pub items: Vec<ItemPatch>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ItemPatch {
+    pub id: i64,
+    pub qty: Option<f64>,
+    pub unit_price: Option<i64>,
+    pub line_total: Option<i64>,
 }

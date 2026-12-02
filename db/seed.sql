@@ -1,11 +1,19 @@
 -- Data contoh untuk demo & uji antarmuka.
--- Password semua akun contoh: "Password123!" (hash argon2id harus diganti/di-generate ulang;
--- nilai di bawah adalah placeholder — buat dengan `cargo run -p po-app -- hash-password`).
+--
+-- Kata sandi akun contoh di bawah TIDAK dapat dipakai untuk masuk: nilai hash-nya
+-- sengaja berupa placeholder yang valid secara sintaks (agar login menghasilkan
+-- "sandi salah", bukan error 500). Buat akun nyata dengan:
+--
+--   PO_PASSWORD='Rahasia123!' cargo run -p po-app -- create-user \
+--       --email admin@example.com --name Administrator --role admin
+--
+-- Pada penyebaran demo, akun contoh ini boleh dihapus:
+--   DELETE FROM users WHERE email LIKE '%@example.com';
 
 INSERT OR IGNORE INTO users (email, name, password_hash, role) VALUES
-  ('admin@example.com', 'Administrator', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'admin'),
-  ('staf@example.com',  'Staf Pengadaan', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'staf'),
-  ('pimpinan@example.com', 'Pimpinan', '$argon2id$v=19$m=19456,t=2,p=1$PLACEHOLDER', 'pimpinan');
+  ('admin@example.com', 'Administrator', '$argon2id$v=19$m=19456,t=2,p=1$cG8tZXh0cmFjdG9yLXNsdA==$uPkeQddg/3Yri0GTCGdAsw8iG1n4fVg9YaPKkx+o/WA=', 'admin'),
+  ('staf@example.com',  'Staf Pengadaan', '$argon2id$v=19$m=19456,t=2,p=1$cG8tZXh0cmFjdG9yLXNsdA==$uPkeQddg/3Yri0GTCGdAsw8iG1n4fVg9YaPKkx+o/WA=', 'staf'),
+  ('pimpinan@example.com', 'Pimpinan', '$argon2id$v=19$m=19456,t=2,p=1$cG8tZXh0cmFjdG9yLXNsdA==$uPkeQddg/3Yri0GTCGdAsw8iG1n4fVg9YaPKkx+o/WA=', 'pimpinan');
 
 INSERT OR IGNORE INTO suppliers (name, name_norm, npwp, address, email, phone, status) VALUES
   ('PT Sinar Abadi Teknik', 'sinar abadi teknik', '01.234.567.8-012.000',

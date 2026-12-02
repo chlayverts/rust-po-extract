@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
     version,
     about = "Sistem administrasi pengadaan dengan ekstraksi Purchase Order (LLM + OCR)",
     long_about = "Perkakas penyiapan, ekstraksi, dan pemeriksaan sistem.\n\
-                  Lapisan web (Axum + Leptos) dibangun pada Fase C — lihat docs/05 §3."
+                  Lapisan web (Axum + SSR) tersedia lewat `serve` — lihat docs/09."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -65,8 +65,42 @@ pub enum Command {
     /// Periksa kesiapan lingkungan (Tesseract, Poppler, API key, database).
     Doctor,
 
-    /// Jalankan server web (Axum + Leptos). Tersedia pada Fase C.
-    Serve,
+    /// Jalankan server web (Axum + SSR, JSON API untuk Leptos).
+    Serve {
+        /// Alamat bind. Default dari `BIND_ADDR` (0.0.0.0:3000).
+        #[arg(long)]
+        bind: Option<String>,
+    },
+
+    /// Buat akun pengguna baru (kata sandi di-hash argon2id).
+    CreateUser {
+        /// Email pengguna.
+        #[arg(long)]
+        email: String,
+
+        /// Nama yang ditampilkan.
+        #[arg(long)]
+        name: String,
+
+        /// Peran: admin | staf | pimpinan.
+        #[arg(long, default_value = "staf")]
+        role: String,
+
+        /// Kata sandi. Bila kosong, dibaca dari environment `PO_PASSWORD`
+        /// (menghindari kata sandi tersimpan di riwayat shell).
+        #[arg(long)]
+        password: Option<String>,
+    },
+
+    /// Cetak hash argon2id untuk sebuah kata sandi (tanpa menyimpan apa pun).
+    ///
+    /// Berguna bila hash perlu ditempel manual ke `db/seed.sql` atau untuk
+    /// memverifikasi bahwa hash lama masih dapat diverifikasi.
+    HashPassword {
+        /// Kata sandi. Bila kosong, dibaca dari `PO_PASSWORD`.
+        #[arg(long)]
+        password: Option<String>,
+    },
 }
 
 /// Hitung jumlah baris tiap tabel utama (bukti bahwa seed berhasil).

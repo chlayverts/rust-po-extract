@@ -45,7 +45,7 @@ CREATE TABLE purchase_orders (
     delivery_date TEXT,
     notes         TEXT,
     status        TEXT    NOT NULL DEFAULT 'draft'
-                  CHECK (status IN ('draft','needs_review','auto_accepted','approved','rejected')),
+                  CHECK (status IN ('draft','extracted','needs_review','auto_accepted','approved','rejected')),
     created_by    INTEGER REFERENCES users(id),
     created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -135,3 +135,15 @@ CREATE TABLE app_settings (
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Sesi login. Cookie hanya membawa token acak; data sesi hidup di sini agar
+-- logout dapat mencabut akses seketika (lihat crates/po-auth).
+CREATE TABLE sessions (
+    token_hash TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX idx_sessions_user ON sessions (user_id);
+CREATE INDEX idx_sessions_expires ON sessions (expires_at);
