@@ -392,7 +392,11 @@ mod tests {
     fn template_terpasang_dan_sah() {
         // Test ini gagal bila `templates/blank.pdf` hilang dari repo — yang berarti
         // pratinjau dokumen akan rusak tanpa peringatan.
-        let p = template_path();
+        // `cargo test` menjalankan biner test dengan CWD = root crate (crates/po-app), bukan
+        // root workspace, sehingga jalur relatif `templates/blank.pdf` tidak ditemukan walau
+        // berkasnya ada. Jalur absolut dibangun dari CARGO_MANIFEST_DIR.
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../templates/blank.pdf");
         if !p.exists() {
             panic!(
                 "template {} tidak ada; berkas ini wajib di-commit",

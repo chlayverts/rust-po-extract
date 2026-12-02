@@ -246,7 +246,15 @@ pub fn parse_qty(input: &str) -> Option<f64> {
         None => raw.chars().filter(|c| c.is_ascii_digit()).collect(),
     };
 
-    normalized.parse::<f64>().ok()
+    let qty = normalized.parse::<f64>().ok()?;
+    // Tanda negatif dibuang oleh penyaring digit di atas (`-1` menjadi `1`). Qty negatif
+    // tidak bermakna — dan pemanggil (form review) justru memvalidasi `q < 0.0` — tetapi
+    // tanpa pemeriksaan ini nilai negatif diam-diam menjadi positif, sehingga data salah
+    // lolos seolah sah. Lebih jujur menolaknya di sini.
+    if s.contains('-') || s.starts_with('(') {
+        return None;
+    }
+    Some(qty)
 }
 
 #[cfg(test)]
@@ -300,6 +308,11 @@ mod tests {
         assert_eq!(parse_qty("100 meter"), Some(100.0));
         assert_eq!(parse_qty("1.000 pcs"), Some(1000.0));
         assert_eq!(parse_qty("abc"), None);
+        // Tanda negatif harus ditolak, bukan diam-diam menjadi positif: `-1` pernah
+        // terbaca `1` sehingga validasi "qty tidak boleh negatif" tidak pernah tercapai.
+        assert_eq!(parse_qty("-1"), None);
+        assert_eq!(parse_qty("-2,5"), None);
+        assert_eq!(parse_qty("(3)"), None);
     }
 
     #[test]
