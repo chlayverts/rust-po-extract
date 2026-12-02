@@ -84,6 +84,27 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
+/// Kemiripan berbasis token (0.0–1.0): irisan himpunan kata dibagi gabungannya.
+///
+/// Diperlukan karena Levenshtein menghukum panjang: `"sinar abadi"` vs
+/// `"sinar abadi teknik"` hanya 0,61 (di bawah ambang saran 0,70), padahal jelas vendor
+/// yang sama dengan nama dipersingkat. Levenshtein tetap dipakai untuk salah ketik
+/// (`tekns` vs `teknik`), aturan ini untuk nama yang sebagian kata-nya hilang.
+pub fn token_similarity(a: &str, b: &str) -> f64 {
+    let ta: Vec<&str> = a.split_whitespace().collect();
+    let tb: Vec<&str> = b.split_whitespace().collect();
+    if ta.is_empty() && tb.is_empty() {
+        return 0.0;
+    }
+    let irisan = ta.iter().filter(|t| tb.contains(t)).count();
+    let gabungan = ta.len() + tb.len() - irisan;
+    if gabungan == 0 {
+        0.0
+    } else {
+        irisan as f64 / gabungan as f64
+    }
+}
+
 /// Kemiripan 0.0–1.0 berdasarkan Levenshtein ternormalisasi.
 pub fn similarity(a: &str, b: &str) -> f64 {
     if a.is_empty() && b.is_empty() {
@@ -148,10 +169,11 @@ pub fn match_supplier(
         };
     }
 
-    // 3. Kemiripan tertinggi
+    // 3. Kemiripan tertinggi — gabungan dua ukuran, bukan salah satunya:
+    //    Levenshtein untuk salah ketik OCR, token untuk nama yang dipersingkat.
     let mut best: Option<(f64, &SupplierCandidate)> = None;
     for c in candidates {
-        let s = similarity(&target, &c.name_norm);
+        let s = similarity(&target, &c.name_norm).max(token_similarity(&target, &c.name_norm));
         if best.map(|(bs, _)| s > bs).unwrap_or(true) {
             best = Some((s, c));
         }
@@ -201,6 +223,16 @@ mod tests {
         assert_eq!(levenshtein("sama", "sama"), 0);
         // karakter non-ASCII tidak panic
         assert_eq!(levenshtein("café", "cafe"), 1);
+    }
+
+    #[test]
+    fn similarity_token_untuk_nama_dipersingkat() {
+        // Levenshtein menghukum panjang; token tidak. Keduanya harus > 0 dan masuk akal.
+        assert!((token_similarity("sinar abadi", "sinar abadi teknik") - 2.0 / 3.0).abs() < 1e-9);
+        assert_eq!(token_similarity("sinar abadi", "sinar abadi"), 1.0);
+        assert_eq!(token_similarity("abc", "xyz"), 0.0);
+        assert_eq!(token_similarity("", ""), 0.0);
+        assert!(similarity("sinar abadi", "sinar abadi teknik") < 0.70);
     }
 
     #[test]
