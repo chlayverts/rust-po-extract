@@ -85,6 +85,48 @@ def ambil_diagnostik(stream, max_items: int, levels=LEVELS, plain: bool = False)
     return dicetak
 
 
+def ambil_kegagalan_test(stream, max_items: int = 20, plain: bool = False) -> int:
+    """Cetak anotasi untuk test yang gagal dari keluaran `cargo test`.
+
+    Keluaran `cargo test` bukan JSON: kegagalan muncul sebagai blok
+    `---- nama::test stdout ----` diikuti pesan panic. Tanpa anotasi, kegagalan test hanya
+    terlihat sebagai "exit code 101" pada halaman CI (log mentah tidak selalu terunduh).
+    """
+    dicetak = 0
+    nama: str | None = None
+    pesan: list[str] = []
+
+    def flush() -> None:
+        nonlocal dicetak, nama, pesan
+        if nama is None:
+            return
+        if dicetak >= max_items:
+            nama, pesan = None, []
+            return
+        # Baris pertama yang berguna: biasanya "thread '…' panicked at …" lalu pesan asersi.
+        inti = [b.strip() for b in pesan if b.strip()]
+        teks = " ".join(inti[:3]) if inti else "(tanpa pesan)"
+        dicetak += 1
+        if plain:
+            print(f"[test gagal] {nama}: {teks}")
+        else:
+            aman = teks.replace("%", "%25").replace("\r", "").replace("\n", " ")
+            print(f"::error title={nama}::test gagal: {aman}")
+        nama, pesan = None, []
+
+    for baris in stream:
+        b = baris.rstrip("\n")
+        if b.startswith("---- ") and b.endswith(" stdout ----"):
+            flush()
+            nama = b[len("---- ") : -len(" stdout ----")]
+        elif nama is not None and b.startswith("failures:"):
+            flush()
+        elif nama is not None:
+            pesan.append(b)
+    flush()
+    return dicetak
+
+
 def _self_test() -> int:
     """Uji tanpa cargo: memastikan galat dilaporkan dan peringatan diabaikan."""
     import io
@@ -127,6 +169,33 @@ def _self_test() -> int:
         sys.stdout = lama
     assert n == 2, f"harus dibatasi 2, dapat {n}"
     assert "tidak dianotasi" in out.getvalue()
+
+    # Parsing keluaran cargo test: nama test + pesan asersi harus muncul.
+    keluaran_test = "\n".join(
+        [
+            "running 2 tests",
+            "test a::ok ... ok",
+            "test a::rusak ... FAILED",
+            "",
+            "failures:",
+            "",
+            "---- a::rusak stdout ----",
+            "thread 'a::rusak' panicked at src/a.rs:10:5:",
+            "assertion failed: 1 == 2",
+            "",
+            "failures:",
+            "    a::rusak",
+        ]
+    )
+    out = io.StringIO()
+    sys.stdout = out
+    try:
+        n = ambil_kegagalan_test(io.StringIO(keluaran_test))
+    finally:
+        sys.stdout = lama
+    assert n == 1, f"harus 1 test gagal, dapat {n}"
+    teks = out.getvalue()
+    assert "a::rusak" in teks and "assertion failed" in teks, teks
     print("✔ self-test lulus (annotate_errors)")
     return 0
 
@@ -138,11 +207,24 @@ def main(argv=None) -> int:
     p.add_argument("--max", type=int, default=20, help="jumlah anotasi maksimum (default 20)")
     p.add_argument("--plain", action="store_true", help="cetak teks biasa, bukan anotasi GitHub")
     p.add_argument(
+        "--tests",
+        action="store_true",
+        help="urai keluaran `cargo test` (blok '---- nama stdout ----'), bukan JSON cargo",
+    )
+    p.add_argument(
         "--ok-exit",
         action="store_true",
         help="selalu keluar 0 (untuk sekadar mencetak, mis. di luar CI)",
     )
     args = p.parse_args(argv)
+
+    if args.tests:
+        jumlah = ambil_kegagalan_test(sys.stdin, args.max, plain=args.plain)
+        if jumlah == 0:
+            print("✔ tidak ada test yang gagal")
+            return 0
+        print(f"✘ {jumlah} test gagal")
+        return 0 if args.ok_exit else 1
 
     jumlah = ambil_diagnostik(sys.stdin, args.max, plain=args.plain)
     if jumlah == 0:
