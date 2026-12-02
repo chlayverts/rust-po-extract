@@ -11,8 +11,27 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 
 ## Status
 
-Tahap **perencanaan**. Dokumen penjelasan judul dan rencana pengerjaan sudah lengkap;
-kode belum di-scaffold.
+| Bagian | Status |
+|---|---|
+| Dokumen penjelasan judul + rencana | ✅ lengkap (`docs/01`–`06`) |
+| Setup workspace Rust | ✅ 3 crate + konfigurasi |
+| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + ~80 unit test |
+| Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
+| Dataset sintetis 54 PO + ground truth | ✅ terverifikasi |
+| CLI `po-app` (`migrate`, `seed`, `check`, `status`) | ✅ |
+| `po-ocr`, `po-llm`, pipeline, web | ⬜ Fase B–C |
+
+## Mulai Cepat
+
+```bash
+make setup            # dependensi Python + .env
+make dataset          # 54 dokumen PO sintetis + ground truth
+make verify-all       # verifikasi dataset & database (tanpa Rust)
+cargo test -p po-core # uji aturan bisnis
+cargo run -p po-app -- check
+```
+
+Panduan lengkap: **[`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md)**
 
 ## Mulai dari sini
 
@@ -27,7 +46,10 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`docs/05-rencana-kerja.md`](docs/05-rencana-kerja.md) | Timeline 16 minggu, milestone, risiko |
 | [`docs/06-pengujian-dan-evaluasi.md`](docs/06-pengujian-dan-evaluasi.md) | Dataset, eksperimen, metrik, uji SUS |
 | [`db/schema.sql`](db/schema.sql) | DDL database |
+| [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | Setup dari nol, struktur database, verifikasi |
 | [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
+| [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
+| [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |
 
 ## Rencana Teknologi
 
@@ -38,7 +60,26 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | OCR | Tesseract via `leptess` (`ind+eng`) |
 | LLM | Cloud API melalui trait `LlmProvider` (OpenAI/Gemini/Groq + Mock) |
 | Database | SQLite (dev) / PostgreSQL (opsional) via `sqlx` |
-| Arsitektur | Cargo workspace: `po-core`, `po-ingest`, `po-ocr`, `po-llm`, `po-db`, `po-app`, `eval` |
+| Arsitektur | Cargo workspace: `po-core`, `po-db`, `po-app` (sekarang) → `po-ingest`, `po-ocr`, `po-llm`, `eval` (Fase B–D) |
+
+## Struktur Repo
+
+```
+crates/
+├── po-core/     domain: uang, tanggal, NPWP, normalisasi, validasi, confidence  (tanpa I/O)
+├── po-db/       sqlx: model, repository, migrasi
+└── po-app/      binary: CLI migrate/seed/seed-synthetic/check/status
+db/              schema.sql (DDL baca-manusia), seed.sql, app.db (dibangun)
+migrations/      migrasi bernomor untuk sqlx
+data/
+├── synthetic/   dataset sintetis (dibangun; tidak di-commit)
+└── ground_truth/  dokumen asli dianonimkan (kosong, diisi manual)
+tools/
+├── dataset/     build.py (generator), verify.py (pemeriksa), render_po.py
+└── db/          init_sqlite.py (bangun + verifikasi DB)
+prompts/         prompt v1 & v2
+docs/            dokumen penjelasan & rencana
+```
 
 ## Prasyarat (di laptop Anda, bukan di sandbox)
 

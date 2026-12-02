@@ -1,10 +1,8 @@
 # Rust
 /target
 **/*.rs.bk
-Cargo.lock.bak
 
-# Leptos / wasm
-/target/site
+# Leptos / wasm (Fase C)
 /dist
 *.wasm
 
@@ -13,19 +11,26 @@ Cargo.lock.bak
 .env.*
 !.env.example
 
-# Data & unggahan (jangan commit dokumen PO nyata)
+# Dokumen asli & unggahan (jangan pernah commit PO nyata)
 /data/uploads/
 /data/ground_truth/*
 !/data/ground_truth/README.md
 
-# Tesseract traineddata (besar, unduh sendiri)
-*.traineddata
+# Dataset sintetis: dibangun ulang dengan `python3 tools/dataset/build.py`
+# (deterministik, 54 dokumen ~4 MB — terlalu besar/noise untuk riwayat git)
+/data/synthetic/documents/
+/data/synthetic/manifest.json
+/data/synthetic/seed.sql
 
-# Database lokal
+# Database lokal: dibangun ulang dengan `python3 tools/db/init_sqlite.py`
+/db/app.db
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
+
+# Tesseract traineddata (besar, unduh sendiri)
+*.traineddata
 
 # Editor / OS
 .vscode/
@@ -33,6 +38,10 @@ Cargo.lock.bak
 .DS_Store
 Thumbs.db
 
-# Artefak evaluasi (boleh di-commit manual bila sudah final)
+# Artefak evaluasi (commit manual setelah final)
 /eval/metrics.csv
 /eval/report.md
+
+# Python
+__pycache__/
+*.pyc

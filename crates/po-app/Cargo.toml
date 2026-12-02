@@ -1,0 +1,31 @@
+[package]
+name = "po-app"
+description = "Sistem administrasi pengadaan dengan ekstraksi Purchase Order (LLM + OCR)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "po-app"
+path = "src/main.rs"
+
+[dependencies]
+po-core.workspace = true
+po-db.workspace = true
+
+anyhow.workspace = true
+clap.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "sqlite",
+    "chrono",
+    "macros",
+    "migrate",
+] }

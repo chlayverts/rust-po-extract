@@ -1,0 +1,114 @@
+# Perintah pengembangan. Jalankan `make` untuk melihat daftar.
+#
+# Perintah Rust (build/test/migrate) memerlukan toolchain Rust di mesin Anda.
+# Perintah Python (dataset/db) hanya memerlukan Python 3.10+.
+
+SHELL := /bin/bash
+DATABASE_URL ?= sqlite://db/app.db
+
+.PHONY: help
+help:
+	@echo "Sistem Administrasi Pengadaan — perintah yang tersedia:"
+	@echo ""
+	@echo "  Setup"
+	@echo "    make setup            pasang dependensi Python + buat .env dari contoh"
+	@echo "    make build            cargo build --workspace"
+	@echo "    make check            cargo check + clippy + fmt check"
+	@echo ""
+	@echo "  Dataset & database"
+	@echo "    make dataset          bangun 54 dokumen PO sintetis (+ manifest, seed SQL)"
+	@echo "    make dataset-verify   periksa aritmatika, kelengkapan, & aturan V1-V8"
+	@echo "    make db               bangun db/app.db dari skema + seed"
+	@echo "    make db-verify        periksa paritas skema + konsistensi isi database"
+	@echo ""
+	@echo "  Uji"
+	@echo "    make test             cargo test --workspace"
+	@echo "    make test-core        hanya aturan bisnis (po-core)"
+	@echo "    make verify-all       dataset-verify + db-verify (tanpa Rust)"
+	@echo ""
+	@echo "  Aplikasi"
+	@echo "    make migrate          po-app migrate"
+	@echo "    make seed             po-app seed (data contoh kecil)"
+	@echo "    make seed-synthetic   po-app seed-synthetic (54 PO sintetis)"
+	@echo "    make status           ringkasan PO per status"
+	@echo ""
+
+# ---------------------------------------------------------------- setup
+.PHONY: setup
+setup:
+	python3 -m pip install -r tools/requirements.txt
+	@if [ ! -f .env ]; then cp .env.example .env && echo "✔ .env dibuat dari .env.example"; else echo "• .env sudah ada"; fi
+	@mkdir -p data/uploads
+	@echo "✔ siap. Berikutnya: make dataset && make db"
+
+.PHONY: build
+build:
+	cargo build --workspace
+
+.PHONY: check
+check:
+	cargo fmt --all -- --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	cargo check --workspace
+
+# ---------------------------------------------------------------- dataset
+.PHONY: dataset
+dataset:
+	python3 tools/dataset/build.py
+
+.PHONY: dataset-force
+dataset-force:
+	python3 tools/dataset/build.py --force
+
+.PHONY: dataset-verify
+dataset-verify:
+	python3 tools/dataset/verify.py
+	python3 tools/dataset/check_validation_rules.py
+
+# ---------------------------------------------------------------- database
+.PHONY: db
+db:
+	python3 tools/db/init_sqlite.py
+
+.PHONY: db-verify
+db-verify:
+	python3 tools/db/check_schema_parity.py
+	python3 tools/db/init_sqlite.py --verify-only
+
+.PHONY: verify-all
+verify-all: dataset-verify db-verify
+	@echo ""
+	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
+
+# ---------------------------------------------------------------- uji
+.PHONY: test
+test:
+	cargo test --workspace
+
+.PHONY: test-core
+test-core:
+	cargo test -p po-core
+
+# ---------------------------------------------------------------- aplikasi
+.PHONY: migrate
+migrate:
+	cargo run -p po-app -- migrate
+
+.PHONY: seed
+seed:
+	cargo run -p po-app -- seed
+
+.PHONY: seed-synthetic
+seed-synthetic:
+	cargo run -p po-app -- seed-synthetic
+
+.PHONY: status
+status:
+	cargo run -p po-app -- status
+
+# ---------------------------------------------------------------- bersih
+.PHONY: clean
+clean:
+	cargo clean
+	rm -f db/app.db
+	@echo "✔ dibersihkan (dataset di data/synthetic tidak dihapus)"

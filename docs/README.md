@@ -78,10 +78,40 @@ Alasan urutan ini: risiko terbesar skripsi ini adalah **akurasi ekstraksi**, buk
 Buktikan akurasi lebih dulu, baru bungkus dengan sistem — sehingga di sidang Anda punya angka
 sebelum ditanya soal UI.
 
+## Status Pengerjaan Kode
+
+| Bagian | Status | Keterangan |
+|---|---|---|
+| Setup workspace Rust | ✅ selesai | 3 crate: `po-core`, `po-db`, `po-app`; `rust-toolchain.toml`, `rustfmt.toml`, `.env.example` |
+| `po-core` (aturan bisnis) | ✅ selesai | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match + ~80 unit test |
+| Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
+| Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
+| CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
+| `po-ocr` | ⬜ belum | Fase B1–B2 |
+| `po-llm` | ⬜ belum | Fase B3–B4 |
+| Pipeline & web (Axum+Leptos) | ⬜ belum | Fase C |
+| Biner `eval` | ⬜ belum | Fase D1 |
+
+Perintah cepat:
+
+```bash
+make setup && make dataset && make verify-all   # tanpa perlu Rust
+cargo test -p po-core                           # uji aturan bisnis
+cargo run -p po-app -- check                    # verifikasi DB
+```
+
 ## Catatan Lingkungan Kerja
 
 Sandbox tempat saya bekerja **tidak memiliki toolchain Rust dan tidak dapat mengakses crates.io**
-(hanya npm/pypi/github). Artinya saya bisa menulis dan merawat kode di repo ini, tetapi
-`cargo build`/`cargo test` harus dijalankan di laptop Anda. Jika Anda ingin saya membuat scaffold
-kode Rust yang lengkap, saya bisa melakukannya — kodenya tidak dapat saya kompilasi di sini,
-jadi Anda perlu menjalankan `cargo check` di mesin lokal dan melaporkan error yang muncul.
+(hanya npm/pypi/github). Artinya kode Rust di repo ini **belum pernah dikompilasi**: sintaks,
+delimiter, deklarasi modul, dan `unwrap` di jalur produksi sudah diperiksa dengan skrip, tetapi
+`cargo build`/`cargo test` tetap harus dijalankan di laptop Anda.
+
+Yang **sudah** dijalankan dan diverifikasi di sandbox (tanpa Rust):
+
+- dataset sintetis 54 dokumen + `tools/dataset/verify.py` (aritmatika, keunikan, hash),
+- database SQLite `db/app.db` + `tools/db/init_sqlite.py` (subtotal, total, status, FK, integrity),
+- idempotensi seed (`db/seed.sql` dijalankan dua kali tanpa duplikasi).
+
+Jika `cargo build` gagal, kirimkan pesan error-nya — perbaikan kecil pada API crate biasanya
+cukup, dan struktur desainnya tidak perlu berubah.

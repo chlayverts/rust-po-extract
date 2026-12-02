@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/po-core", "crates/po-db", "crates/po-app"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+authors = ["Luhur Pangestu <231011403115@student.unpam.ac.id>"]
+
+[workspace.dependencies]
+# Serialisasi
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+
+# Waktu & error
+chrono      = { version = "0.4", features = ["serde"] }
+thiserror   = "2"
+anyhow      = "1"
+
+# CLI
+clap        = { version = "4", features = ["derive"] }
+
+# Observability
+tracing     = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Crate internal (path dependencies)
+po-core     = { path = "crates/po-core" }
+po-db       = { path = "crates/po-db" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
