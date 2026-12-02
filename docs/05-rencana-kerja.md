@@ -21,7 +21,7 @@ Asumsi: 12–18 jam efektif per minggu. Sesuaikan dengan jadwal nyata.
 |---|---|---|---|
 | **1** | Finalisasi rencana | Dokumen ini + `docs/01`–`03` disetujui dosen | Dosen setuju scope & batasan |
 | **2** | Studi literatur | Matriks 15 jurnal (metode, dataset, hasil, celah) | BAB 2 kerangka + minimal 10 referensi |
-| **3** | Pengumpulan data | `data/ground_truth/`: 30 PO + JSON manual | Setiap PO punya ground truth tervalidasi |
+| **3** | Pengumpulan data | **dataset sintetis 54 PO** (✅ dibuat) + 20–30 PO asli dianonimkan | Ground truth tervalidasi (`tools/dataset/verify.py` lulus) |
 | **4** | Fondasi Rust | Workspace jalan, `po-core` (money/date/normalisasi) + unit test | `cargo test` hijau, coverage normalisasi ≥ 80% |
 | **5** | OCR | `po-ocr` (Tesseract) + halaman uji OCR | Bisa mencetak teks + confidence dari 1 gambar |
 | **6** | LLM + prompt v1 | `po-llm` (trait + OpenAI + Mock), prompt v1 | 1 PO → JSON valid; demo CLI |
@@ -47,24 +47,24 @@ Asumsi: 12–18 jam efektif per minggu. Sesuaikan dengan jadwal nyata.
 
 Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 
-**Fase A — Fondasi**
-- [ ] A1 `cargo` workspace + `.gitignore` + `rust-toolchain.toml`
-- [ ] A2 tipe `Rupiah` + `parse_rupiah` + 20 test kasus (termasuk `1.250.000,00`, `Rp 1.250.000,-`, `1,250,000.00`)
-- [ ] A3 parser tanggal Indonesia (`20 November 2026`, `20/11/2026`, `20-11-2026`)
-- [ ] A4 normalisasi NPWP, nomor PO, nama supplier + test
-- [ ] A5 `RawExtraction` (serde) + fixture JSON contoh
+**Fase A — Fondasi** (✅ selesai: A1–A5)
+- [x] A1 `cargo` workspace + `.gitignore` + `rust-toolchain.toml`
+- [x] A2 tipe `Rupiah` + `parse_rupiah` + 20 test kasus (termasuk `1.250.000,00`, `Rp 1.250.000,-`, `1,250,000.00`)
+- [x] A3 parser tanggal Indonesia (`20 November 2026`, `20/11/2026`, `20-11-2026`)
+- [x] A4 normalisasi NPWP, nomor PO, nama supplier + test
+- [x] A5 `RawExtraction` (serde) + fixture JSON contoh
 
-**Fase B — Ekstraksi**
+**Fase B — Ekstraksi** (B6 ✅; B1–B5 belum)
 - [ ] B1 `po-ocr`: trait + TesseractEngine + `spawn_blocking`
 - [ ] B2 `po-ocr`: MockEngine (baca teks dari file `.txt` pendamping) untuk test
 - [ ] B3 `po-llm`: trait + MockProvider + fixture
 - [ ] B4 `po-llm`: OpenAiProvider + retry + timeout + penanganan error
 - [ ] B5 prompt v1 (`prompts/extract_v1.md`) + prompt v2 (perbaikan setelah eksperimen)
-- [ ] B6 `po-core::validate` V1–V8 + confidence scorer + test (kasus lolos & gagal)
+- [x] B6 `po-core::validate` V1–V8 + confidence scorer + test (kasus lolos & gagal)
 
-**Fase C — Sistem**
-- [ ] C1 migrasi SQL (`migrations/0001_init.sql`) dari `db/schema.sql`
-- [ ] C2 `po-db`: repository PO, item, job, field, audit, supplier
+**Fase C — Sistem** (C1–C2 ✅; C3–C8 belum)
+- [x] C1 migrasi SQL (`migrations/0001_init.sql`) dari `db/schema.sql`
+- [x] C2 `po-db`: repository PO, item, job, field, audit, supplier
 - [ ] C3 pipeline orchestrator: `queued → ocr → extracting → validating → needs_review/auto_accepted`
 - [ ] C4 Axum: config env, tracing, error type `AppError`, auth session + argon2
 - [ ] C5 RBAC (staf vs admin vs pimpinan)
