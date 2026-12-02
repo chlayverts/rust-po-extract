@@ -112,7 +112,7 @@ pub async fn po_detail(
     body.push_str("<section class=\"card\"><h2>Item (");
     body.push_str(&items.len().to_string());
     body.push_str(")</h2>");
-    body.push_str(item_table(&items));
+    body.push_str(&item_table(&items));
     body.push_str("</section>");
 
     // --- Job ekstraksi ---
@@ -153,7 +153,7 @@ pub async fn po_detail(
 
     // --- Audit ---
     body.push_str("<section class=\"card\"><h2>Jejak audit</h2>");
-    body.push_str(audit_table(&audits));
+    body.push_str(&audit_table(&audits));
     body.push_str("</section>");
 
     Ok(Html(layout(&po.po_number, view.as_ref(), "po", &body)))
