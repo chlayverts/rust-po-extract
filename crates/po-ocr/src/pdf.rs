@@ -24,10 +24,13 @@ pub enum PdfError {
     #[error("alat '{tool}' tidak tersedia. {hint}")]
     ToolMissing { tool: String, hint: String },
 
+    // `#[error(...)]` hanya bisa menampilkan nilai ber-`Display`; `Option<i32>` tidak punya
+    // `Display`. Bentuk `code.map(..).as_deref().unwrap_or("?")` di atribut ini juga tidak
+    // sah, jadi kode keluar dibungkus sebagai teks saat error dibuat.
     #[error("alat '{tool}' gagal (kode {code}): {message}")]
     ToolFailed {
         tool: String,
-        code: Option<i32>,
+        code: String,
         message: String,
     },
 
@@ -166,7 +169,11 @@ async fn run(mut cmd: Command, tool: &str) -> Result<String, PdfError> {
     if !output.status.success() {
         return Err(PdfError::ToolFailed {
             tool: tool.to_string(),
-            code: output.status.code(),
+            code: output
+                .status
+                .code()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "sinyal".to_string()),
             message: String::from_utf8_lossy(&output.stderr).trim().to_string(),
         });
     }

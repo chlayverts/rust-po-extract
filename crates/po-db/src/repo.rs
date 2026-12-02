@@ -3,7 +3,7 @@
 //! Semua penulisan yang melibatkan lebih dari satu tabel memakai transaksi, karena
 //! PO tanpa item (atau sebaliknya) adalah data yang tidak bisa diaudit.
 
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool};
 use std::collections::HashMap;
 
 use crate::error::DbError;
@@ -808,11 +808,17 @@ pub async fn update_po_from_review(
     // SQLite tetap menyimpannya sebagai INTEGER karena afinitas kolom, tetapi tipe
     // Rust-nya menjadi tidak jujur — dan itu sumber bug yang sulit dilacak.
     // ------------------------------------------------------------------
-    let mut update_money = |column: &str,
-                            new: Option<i64>,
-                            old: i64,
-                            changes: &mut Vec<(String, String, String)>|
-     -> Result<(), DbError> {
+    // Closure **tidak bisa** berisi `await` — ia bukan blok async. Sebelumnya `.await` ada
+    // di dalam closure ini sehingga crate tidak dapat dikompilasi sama sekali. Perilakunya
+    // dipindahkan ke fungsi async terpisah (argumen eksplisit: `tx` + `po_id`).
+    async fn update_money(
+        tx: &mut sqlx::Transaction<'_, Sqlite>,
+        po_id: i64,
+        column: &str,
+        new: Option<i64>,
+        old: i64,
+        changes: &mut Vec<(String, String, String)>,
+    ) -> Result<(), DbError> {
         let Some(new) = new else { return Ok(()) };
         if new == old {
             return Ok(());
@@ -824,27 +830,33 @@ pub async fn update_po_from_review(
         sqlx::query(&sql)
             .bind(new)
             .bind(po_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(map_constraint)?;
         Ok(())
-    };
+    }
 
-    update_money("subtotal", patch.subtotal, current.subtotal, &mut changes)?;
-    update_money("tax_amount", patch.tax_amount, current.tax_amount, &mut changes)?;
-    update_money("shipping", patch.shipping, current.shipping, &mut changes)?;
-    update_money("discount", patch.discount, current.discount, &mut changes)?;
+    update_money(&mut tx, po_id, "subtotal", patch.subtotal, current.subtotal, &mut changes).await?;
     update_money(
+        &mut tx,
+        po_id,
+        "tax_amount",
+        patch.tax_amount,
+        current.tax_amount,
+        &mut changes,
+    )
+    .await?;
+    update_money(&mut tx, po_id, "shipping", patch.shipping, current.shipping, &mut changes).await?;
+    update_money(&mut tx, po_id, "discount", patch.discount, current.discount, &mut changes).await?;
+    update_money(
+        &mut tx,
+        po_id,
         "total_amount",
         patch.total_amount,
         current.total_amount,
         &mut changes,
-    )?;
-
-    // `update_money` meminjam `tx` secara mutable. Bagian item di bawah memakai `tx`
-    // lagi, jadi pinjaman itu harus berakhir di sini. `drop` eksplisit dipakai agar
-    // niatnya terlihat jelas dan tidak bergantung pada detail NLL saat refactor.
-    drop(update_money);
+    )
+    .await?;
 
     // Item: hanya harga/qty yang bisa dikoreksi (deskripsi dibiarkan, karena
     // perubahan deskripsi lebih baik lewat alur tambah/hapus item pada Fase C lanjutan).
