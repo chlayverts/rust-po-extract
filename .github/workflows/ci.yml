@@ -91,10 +91,12 @@ jobs:
       - name: Anotasi stderr bila JSON kosong
         if: failure()
         run: |
-          if ! grep -q '"level":"error"' /tmp/cargo-check.err /tmp/cargo-check.json 2>/dev/null; then
-            tail -n 12 /tmp/cargo-check.err 2>/dev/null | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error::cargo stderr: $l"
-            done
+          if ! grep -q '"level":"error"' /tmp/cargo-check.json 2>/dev/null; then
+            # Warna ANSI dibuang agar anotasi terbaca; 40 baris terakhir dipertahankan
+            # karena galat non-compiler (build script, resolusi dependensi) muncul di sana.
+            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-check.err \
+              | grep -v '^\s*$' | tail -n 40 \
+              | while IFS= read -r l; do echo "::error::cargo stderr: $l"; done
           fi
 
       - name: Ringkas galat di job summary
