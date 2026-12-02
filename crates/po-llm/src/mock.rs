@@ -735,9 +735,11 @@ Syarat Pembayaran : 30 hari setelah invoice";
         });
         let a = perturb(gt.clone(), Perturbation::default(), Path::new("/x/PO-0001"));
         let b = perturb(gt.clone(), Perturbation::default(), Path::new("/x/PO-0001"));
-        let c = perturb(gt, Perturbation::default(), Path::new("/x/PO-0002"));
+        let c = perturb(gt.clone(), Perturbation::default(), Path::new("/x/PO-0002"));
         assert_eq!(a, b, "dokumen sama harus menghasilkan keluaran sama");
-        // dokumen berbeda hampir pasti berbeda (tidak dijamin, tapi sangat mungkin)
+        // dokumen berbeda hampir pasti berbeda (tidak dijamin, tapi sangat mungkin).
+        // `gt` masih dipakai di sini, jadi `clone()` di atas wajib — versi sebelumnya
+        // memindahkan `gt` ke `perturb` lalu memakainya lagi (build gagal).
         assert!(a != c || a == gt);
     }
 }

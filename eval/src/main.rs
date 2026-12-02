@@ -555,7 +555,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             .with_context(|| format!("ground truth bukan JSON sah: {}", doc.expected_path.display()))?;
         let gt = gt_raw.normalize();
 
-        let input_text = input_text_for(doc, &gt, &cli.ocr, &scratch)?;
+        let input_text = input_text_for(doc, &gt, &cli.ocr, &scratch).await?;
 
         // Satu dokumen gagal TIDAK boleh menghentikan seluruh sapuan ambang: kalibrasi
         // dengan satu berkas rusak akan kehilangan seluruh data yang sudah dikumpulkan.
@@ -1144,7 +1144,7 @@ async fn run_all(
             }
         } else {
             // Asal teks dicatat per dokumen: lapisan PDF, OCR, atau sintetis.
-            let o = input_for(doc, &gt, &cli.ocr, &scratch)?;
+            let o = input_for(doc, &gt, &cli.ocr, &scratch).await?;
             input_text = o.text.clone();
 
             // CER/WER terhadap teks acuan. Acuan = teks sintetis dari ground truth,
@@ -1470,18 +1470,20 @@ fn cek_mode_teks(mode: &str) -> Result<()> {
 /// Mengaburkan sumber-sumber ini adalah kesalahan metodologi yang paling sering muncul pada
 /// skripsi bertopik OCR+LLM: F1 tinggi dari teks sintetis mudah disalahartikan sebagai
 /// keberhasilan sistem.
-fn input_text_for(
+async fn input_text_for(
     doc: &Doc,
     gt: &NormalizedPo,
     mode: &str,
     scratch: &Path,
 ) -> Result<String> {
-    Ok(input_for(doc, gt, mode, scratch)?.text)
+    Ok(input_for(doc, gt, mode, scratch).await?.text)
 }
 
 /// Seperti [`input_text_for`], tetapi mengembalikan asal-usul teks (asal ini dilaporkan di
 /// laporan: angka CER tanpa keterangan sumber tidak bisa dibandingkan).
-fn input_for(
+/// `async` karena jalur `tesseract`/`tesseract-pre` memanggil `okr::text_from_file`, yang
+/// menjalankan Poppler/Tesseract lewat proses asinkron.
+async fn input_for(
     doc: &Doc,
     gt: &NormalizedPo,
     mode: &str,
@@ -1917,6 +1919,17 @@ mod tests {
     use super::*;
     use clap::Parser as _;
 
+    /// Jalankan future di runtime kecil. Helper ini ada karena beberapa fungsi produksi
+    /// (jalur OCR) kini `async`; memanggilnya tanpa runtime adalah galat kompilasi, bukan
+    /// test yang lambat.
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime uji")
+            .block_on(f)
+    }
+
     fn po_minimal() -> NormalizedPo {
         NormalizedPo {
             po_number: Some("PO/2026/00001".into()),
@@ -2043,12 +2056,12 @@ mod tests {
             expected_path: PathBuf::from("/tidak/ada/expected.json"),
         };
         let scratch = PathBuf::from("/tmp/eval-test-okr");
-        let t = input_text_for(&doc, &gt, "synthetic", &scratch).unwrap();
+        let t = block_on(input_text_for(&doc, &gt, "synthetic", &scratch)).unwrap();
         assert!(t.contains("PURCHASE ORDER"), "harus teks sintetis");
         // Mode tak dikenal harus gagal jelas, bukan diam-diam memakai sintetis.
-        assert!(input_text_for(&doc, &gt, "entah", &scratch).is_err());
+        assert!(block_on(input_text_for(&doc, &gt, "entah", &scratch)).is_err());
         // `tesseract` tanpa berkas sumber harus gagal dengan pesan, bukan teks karangan.
-        assert!(input_text_for(&doc, &gt, "tesseract", &scratch).is_err());
+        assert!(block_on(input_text_for(&doc, &gt, "tesseract", &scratch)).is_err());
     }
 
     #[test]
