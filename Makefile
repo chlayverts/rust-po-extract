@@ -32,7 +32,13 @@ help:
 	@echo "    make extract-demo     ekstraksi satu PO sintetis (mock, tanpa API key)"
 	@echo "    make eval             evaluasi akurasi seluruh dataset (biner Rust)"
 	@echo "    make eval-preview     pratinjau evaluasi (mirror Python, tanpa Rust)"
-	@echo "    make eval-robust      uji ketahanan berkas E6 (tanpa API key)"
+	@echo "    make eval-ocr         E1: Tesseract mentah vs +preprocessing (CER/WER)"
+	@echo "    make eval-prompt      E2: prompt v1 vs v2 (butuh API key)"
+	@echo "    make eval-model       E3: dua model (butuh API key)"
+	@echo "    make eval-input       E4: teks vs multimodal langsung (butuh API key)"
+	@echo "    make eval-validate    E5: validasi V1-V8 aktif vs dimatikan"
+	@echo "    make eval-calibrate   E6: sapu ambang keyakinan (presisi auto-accept)"
+	@echo "    make eval-robust      E6b: uji ketahanan berkas (tanpa API key)"
 	@echo "    make eval-compare     bandingkan prompt v1 vs v2 (butuh API key)"
 	@echo "    make eval-summary     ringkasan seluruh manifest percobaan"
 	@echo ""
@@ -172,6 +178,35 @@ web-preview:
 	python3 tools/web/preview_web.py
 
 # ---------------------------------------------------------------- eksperimen (D2/E6)
+# E1 — kualitas OCR. Butuh `tesseract` + `tesseract-ocr-ind` + `poppler-utils`.
+# Yang dibandingkan adalah teks dari berkas asli, bukan teks sintetis.
+PROMPT ?= v2
+MODELS ?= gpt-4o-mini,gpt-4o
+
+.PHONY: eval-ocr
+eval-ocr:
+	cargo run -p eval -- compare --ocr tesseract,tesseract-pre --prompt $(PROMPT) --out eval
+
+.PHONY: eval-prompt
+eval-prompt:
+	cargo run -p eval -- compare --prompts v1,v2 --out eval
+
+.PHONY: eval-model
+eval-model:
+	cargo run -p eval -- compare --models $(MODELS) --out eval
+
+.PHONY: eval-input
+eval-input:
+	cargo run -p eval -- compare --input teks,gambar --out eval
+
+.PHONY: eval-validate
+eval-validate:
+	cargo run -p eval -- compare --validate on,off --out eval
+
+.PHONY: eval-calibrate
+eval-calibrate:
+	cargo run -p eval -- calibrate --out eval
+
 .PHONY: eval-robust
 eval-robust:
 	cargo run -p eval -- robustness

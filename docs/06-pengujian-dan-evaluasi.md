@@ -39,6 +39,21 @@ catat di metodologi bahwa ground truth diverifikasi, bukan asal ketik satu orang
 E4 penting: penguji sering menanyakan "kenapa tidak langsung ke LLM multimodal?" —
 punya datanya = jawaban yang tidak bisa dibantah.
 
+**Status alat ukurnya** (lihat `docs/10` §1.2 untuk perintahnya):
+
+| Kode | Alat yang mengukur | Catatan jujur |
+|---|---|---|
+| E1 | `eval compare --texts tesseract,tesseract-pre` | preprocessing = kontras + deskew ±5° + Otsu; bukan adaptif per blok |
+| E2 | `eval compare --prompts` | hanya bermakna dengan provider sungguhan |
+| E3 | `eval compare --models` | laporan menyertakan token, biaya perkiraan, latensi |
+| E4 | `eval compare --texts` (sumber teks) & `--inputs teks,gambar` (multimodal) | jalur gambar belum diuji dengan API sungguhan |
+| E5 | `eval compare --validate on,off` | yang diukur: temuan kritis yang **lolos**, bukan selisih F1 |
+| E6 | `eval calibrate` | memakai fungsi skor yang sama dengan produksi (`po_core::confidence`) |
+
+Dua kode tambahan yang **tidak** ada di tabel atas: `E0` (baseline internal biner `eval`,
+pembanding, bukan pertanyaan penelitian) dan `E6b` (`eval robustness`, uji berkas buruk).
+Keduanya harus disebut apa adanya di naskah agar penomoran tidak membingungkan penguji.
+
 ## 3. Metrik
 
 Per field (bukan hanya per dokumen):

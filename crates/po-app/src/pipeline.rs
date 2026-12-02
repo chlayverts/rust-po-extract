@@ -14,11 +14,9 @@ use std::path::Path;
 use std::time::Instant;
 
 use chrono::NaiveDate;
-use po_core::confidence::{
-    document_score, score_field, Decision, FieldScore, FieldSignals, Thresholds,
-};
+use po_core::confidence::{document_score, Decision, FieldScore, Thresholds};
 use po_core::schema::{parse_llm_json, NormalizedPo, RawExtraction};
-use po_core::validate::{validate, Finding, Severity, ValidationContext, ValidationSummary};
+use po_core::validate::{validate, Finding, ValidationContext, ValidationSummary};
 use po_llm::{ExtractionOutput, LlmProvider};
 
 /// Hasil lengkap satu dokumen, siap disimpan atau dievaluasi.
@@ -155,156 +153,19 @@ pub fn analyze_output(
     })
 }
 
-/// Hitung skor untuk semua field yang bermakna.
+/// Skor per field — delegasi ke satu implementasi di `po_core::confidence`.
 ///
-/// Sinyal yang tersedia per field berbeda-beda, dan itu jujur:
-/// - `ocr` — sama untuk seluruh dokumen (Tesseract memberi keyakinan per kata, bukan per
-///   field ekstraksi); di lapisan ini dipakai rata-rata halaman.
-/// - `valid` — dari temuan validasi yang menunjuk field tersebut.
-/// - `format` — 1.0 bila sudah baku, 0.5 bila akan dinormalisasi, 0.0 bila kosong.
-/// - `agree` — 0.5 untuk semua field (belum ada pembanding independen). Diisi lebih tinggi
-///   bila di masa depan ada verifikasi silang (mis. regex vs LLM).
+/// Dulu fungsi ini tinggal di sini, dan biner `eval` membuat versi sederhananya sendiri
+/// (`AutoAccept` bila `total_amount` ada). Akibatnya angka kalibrasi E6 diukur dari aturan
+/// yang **berbeda** dari yang dipakai sistem — cacat yang tidak terlihat sampai dibandingkan
+/// berdampingan. Sekarang hanya ada satu definisi.
 fn score_all(
     po: &NormalizedPo,
     findings: &[Finding],
     ocr_confidence: Option<f32>,
     thresholds: Thresholds,
 ) -> Vec<(String, FieldScore)> {
-    let ocr = ocr_confidence.map(|c| c as f64).unwrap_or(0.8);
-
-    // Temuan terburuk untuk sebuah jalur field (termasuk field turunannya).
-    let worst_for = |path: &str| -> Option<Severity> {
-        let mut worst = None;
-        for f in findings {
-            let matches = f.field == path || f.field.starts_with(&format!("{path}."));
-            if !matches {
-                continue;
-            }
-            match (worst, f.severity) {
-                (_, Severity::Critical) => worst = Some(Severity::Critical),
-                (None, Severity::Warning) => worst = Some(Severity::Warning),
-                (w, _) => worst = w,
-            }
-        }
-        worst
-    };
-
-    // Fungsi lokal (bukan closure) agar tidak meminjam `out` sepanjang blok.
-    fn make(
-        path: String,
-        present: bool,
-        ocr: f64,
-        worst: Option<Severity>,
-        thresholds: Thresholds,
-    ) -> (String, FieldScore) {
-        let signals = FieldSignals {
-            ocr,
-            valid: po_core::confidence::valid_signal(worst),
-            format: if present { 1.0 } else { 0.0 },
-            agree: 0.5,
-        };
-        let score = score_field(signals, thresholds);
-        (path, score)
-    }
-
-    let mut out: Vec<(String, FieldScore)> = Vec::new();
-
-    out.push(make(
-        "po_number".into(),
-        po.po_number.is_some(),
-        ocr,
-        worst_for("po_number"),
-        thresholds,
-    ));
-    out.push(make(
-        "po_date".into(),
-        po.po_date.is_some(),
-        ocr,
-        worst_for("po_date"),
-        thresholds,
-    ));
-    out.push(make(
-        "supplier.name".into(),
-        po.supplier
-            .as_ref()
-            .map(|s| !s.name.is_empty())
-            .unwrap_or(false),
-        ocr,
-        worst_for("supplier"),
-        thresholds,
-    ));
-    out.push(make(
-        "supplier.npwp".into(),
-        po.supplier
-            .as_ref()
-            .and_then(|s| s.npwp.as_ref())
-            .is_some(),
-        ocr,
-        worst_for("supplier.npwp"),
-        thresholds,
-    ));
-    out.push(make(
-        "subtotal".into(),
-        po.subtotal.is_some(),
-        ocr,
-        worst_for("subtotal"),
-        thresholds,
-    ));
-    out.push(make(
-        "tax_amount".into(),
-        po.tax_amount.is_some(),
-        ocr,
-        worst_for("tax_amount"),
-        thresholds,
-    ));
-    out.push(make(
-        "total_amount".into(),
-        po.total_amount.is_some(),
-        ocr,
-        worst_for("total_amount"),
-        thresholds,
-    ));
-    out.push(make(
-        "items.count".into(),
-        !po.items.is_empty(),
-        ocr,
-        worst_for("items"),
-        thresholds,
-    ));
-
-    for (idx, item) in po.items.iter().enumerate() {
-        let prefix = format!("items[{idx}]");
-        out.push(make(
-            format!("{prefix}.description"),
-            !item.description.is_empty(),
-            ocr,
-            worst_for(&prefix),
-            thresholds,
-        ));
-        out.push(make(
-            format!("{prefix}.qty"),
-            item.qty.is_some(),
-            ocr,
-            worst_for(&format!("{prefix}.qty")),
-            thresholds,
-        ));
-        out.push(make(
-            format!("{prefix}.unit_price"),
-            item.unit_price.is_some(),
-            ocr,
-            worst_for(&format!("{prefix}.unit_price")),
-            thresholds,
-        ));
-        out.push(make(
-            format!("{prefix}.line_total"),
-            item.line_total.is_some(),
-            ocr,
-            worst_for(&format!("{prefix}.line_total")),
-            thresholds,
-        ));
-    }
-
-    out
+    po_core::confidence::score_document_fields(po, findings, ocr_confidence, thresholds)
 }
 
 fn truncate_for_log(s: &str, limit: usize) -> String {
@@ -617,8 +478,13 @@ pub async fn run_ocr(
                 let mut texts = Vec::with_capacity(pages.len());
                 let mut confs = Vec::with_capacity(pages.len());
                 for page in &pages {
+                    // Tahap [4] `docs/02`: preprocessing sebelum OCR. Satu-satunya
+                    // implementasi ada di `po_ocr::preprocess`, dan `eval` (E1) memakai
+                    // fungsi yang sama — supaya angka CER di BAB 5 benar-benar mengukur
+                    // jalur yang dipakai aplikasi.
+                    let prepared = preprocess_for_ocr(page);
                     let r = engine
-                        .recognize(page)
+                        .recognize(&prepared)
                         .await
                         .map_err(|e| PipelineError::Ocr(e.to_string()))?;
                     texts.push(r.text);
@@ -644,11 +510,40 @@ pub async fn run_ocr(
         }
     }
 
+    let prepared = preprocess_for_ocr(file);
     let r = engine
-        .recognize(file)
+        .recognize(&prepared)
         .await
         .map_err(|e| PipelineError::Ocr(e.to_string()))?;
     Ok((r.text, r.mean_confidence))
+}
+
+/// Terapkan preprocessing pada satu gambar; bila gagal, pakai berkas aslinya.
+///
+/// Kegagalan preprocessing **tidak** boleh menggagalkan job: OCR pada citra mentah masih
+/// jauh lebih berguna daripada pesan galat. Kejadian ini dicatat sebagai peringatan agar
+/// tidak hilang diam-diam, dan alasan kegagalannya (PNG 16-bit, format tak dikenal) tetap
+/// bisa ditelusuri dari log.
+fn preprocess_for_ocr(path: &Path) -> std::path::PathBuf {
+    let out_dir = std::env::temp_dir().join(format!("po-pre-{}", std::process::id()));
+    let out = out_dir.join(format!(
+        "{}.png",
+        path.file_stem().and_then(|s| s.to_str()).unwrap_or("page")
+    ));
+    match po_ocr::preprocess::preprocess_png_file(path, &out) {
+        Ok(skew) => {
+            tracing::debug!(file = %path.display(), skew_deg = skew, "preprocessing selesai");
+            out
+        }
+        Err(e) => {
+            tracing::warn!(
+                file = %path.display(),
+                error = %e,
+                "preprocessing dilewati; OCR memakai citra mentah"
+            );
+            path.to_path_buf()
+        }
+    }
 }
 
 /// SHA-256 heksadesimal untuk deteksi duplikat berkas.

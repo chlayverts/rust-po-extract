@@ -75,13 +75,14 @@ Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 **Fase D — Evaluasi & Penulisan** (D1, D2, D6 ✅ kode; D3–D5 perlu data & pengguna)
 
 - [x] D1 biner `eval` → `metrics.csv` + `report.md` + `details.csv`
-- [x] D2 harness eksperimen E1–E6: `eval run|compare|robustness|experiments`,
+- [x] D2 harness eksperimen E0–E6b: `eval run|compare|calibrate|robustness|experiments`,
       manifest per percobaan + tafsir otomatis (lihat `docs/10`)
-- [ ] D3 kalibrasi bobot confidence (sebelum vs sesudah) — kerangka siap: E5 memakai
-      presisi auto-accept dari manifest; yang kurang hanya data LLM sungguhan
+- [ ] D3 kalibrasi bobot confidence (sebelum vs sesudah) — kerangka siap:
+      `eval calibrate` menyapu ambang **memakai fungsi skor yang sama dengan produksi**
+      (`po_core::confidence::score_document_fields`); yang kurang hanya data LLM sungguhan
 - [ ] D4 uji SUS + ukur waktu input manual vs sistem — butuh responden
 - [ ] D5 tabel & grafik BAB 5, screenshot bab 4 — butuh hasil D2–D4
-- [x] D6 pratinjau dokumen + antrean unggahan + uji ketahanan E6
+- [x] D6 pratinjau dokumen + antrean unggahan + uji ketahanan E6b
       (cadangan demo: `eval robustness` berjalan tanpa API key sama sekali)
 
 ## 4. Rencana Pengujian (ringkas — detail di `docs/06`)

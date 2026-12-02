@@ -11,6 +11,13 @@
 //! 3. **Keamanan.** API key hanya hidup di proses server; trait ini tidak pernah dipanggil
 //!    dari kode browser (Leptos hydrate).
 //!
+//! ## Dua bentuk masukan
+//!
+//! [`LlmProvider::extract`] menerima **teks** (jalur OCR→LLM). Untuk E4 (`docs/06` §2) ada
+//! [`LlmProvider::extract_image`] yang mengirim gambar langsung ke model multimodal. Bawaan
+//! implementasinya menolak dengan [`LlmError::Unsupported`], sehingga provider yang belum
+//! mendukung tidak bisa "diam-diam" mengabaikan gambar dan menjawab dari teks kosong.
+//!
 //! ## Yang tidak dilakukan modul ini
 //!
 //! Mempercayai keluaran model. Hasil selalu berupa [`ExtractionOutput`] mentah, lalu
@@ -19,6 +26,7 @@
 
 pub mod http;
 pub mod mock;
+pub mod multimodal;
 pub mod prompt;
 
 use async_trait::async_trait;
@@ -77,6 +85,9 @@ pub enum LlmError {
     #[error("jawaban model kosong")]
     Empty,
 
+    #[error("provider '{0}' tidak mendukung masukan gambar (multimodal)")]
+    Unsupported(String),
+
     #[error("konfigurasi tidak valid: {0}")]
     Config(String),
 }
@@ -92,6 +103,16 @@ pub trait LlmProvider: Send + Sync {
 
     /// Ubah teks OCR menjadi JSON PO.
     async fn extract(&self, ocr_text: &str) -> Result<ExtractionOutput, LlmError>;
+
+    /// Ekstrak langsung dari **gambar** dokumen (jalur multimodal, E4).
+    ///
+    /// Bawaan: menolak. Provider yang mendukung menimpanya. Sengaja tidak ada fallback ke
+    /// `extract("")`, karena hasil kosong akan tampak seperti "multimodal gagal mengekstrak"
+    /// padahal sebenarnya tidak pernah dicoba.
+    async fn extract_image(&self, image: &[u8], mime: &str) -> Result<ExtractionOutput, LlmError> {
+        let _ = (image, mime);
+        Err(LlmError::Unsupported(self.name().to_string()))
+    }
 }
 
 /// Parameter pemanggilan yang memengaruhi kualitas & biaya.

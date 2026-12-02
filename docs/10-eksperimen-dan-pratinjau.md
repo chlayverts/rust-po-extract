@@ -4,8 +4,11 @@ Dokumen ini melengkapi `docs/09` (lapisan web) dan `docs/08` (pipeline). Isinya 
 yang dibutuhkan agar BAB 5 dapat ditulis dan dipertanggungjawabkan:
 
 1. **Harness eksperimen E1–E6** — satu perintah per pertanyaan penelitian, dengan manifest
-   yang membuat tabel BAB 5 dapat dilacak kembali ke berkasnya.
-2. **Uji ketahanan E6** — perilaku sistem pada berkas buruk, diuji sebagai *aturan* bukan
+   yang membuat tabel BAB 5 dapat dilacak kembali ke berkasnya. Penomoran mengikuti
+   `docs/06` §2: E1 kualitas OCR, E2 prompt, E3 model, E4 sumber teks, E5 validasi,
+   E6 kalibrasi. `E0` adalah baseline internal dan `E6b` uji ketahanan — keduanya tidak
+   ada di tabel `docs/06` dan harus disebut apa adanya di naskah.
+2. **Uji ketahanan E6b** — perilaku sistem pada berkas buruk, diuji sebagai *aturan* bukan
    sebagai anekdot.
 3. **Pratinjau dokumen di halaman review** — gambar dokumen asli di samping form koreksi,
    termasuk cara server merakit PDF-nya sendiri tanpa dependensi baru.
@@ -45,22 +48,35 @@ Manifest, `report.md`, `metrics.csv`, dan `details.csv` ditulis ke
 ### 1.2 Perintah
 
 ```bash
-# E1 — akurasi keseluruhan (baseline). Tanpa API key.
+# E0 — baseline internal (bukan salah satu eksperimen docs/06). Tanpa API key.
 cargo run -p eval -- run --provider mock
 
-# E1 dengan LLM sungguhan
+# E0 dengan LLM sungguhan
 OPENAI_API_KEY=... cargo run -p eval -- run --provider openai --model gpt-4o-mini
+
+# E1 — kualitas OCR: Tesseract mentah vs Tesseract + preprocessing (CER/WER)
+#      Butuh `tesseract`, `tesseract-ocr-ind`, dan `poppler-utils`.
+cargo run -p eval -- compare --texts tesseract,tesseract-pre --provider openai
 
 # E2 — prompt v1 vs v2 (butuh provider sungguhan; mock mengabaikan prompt)
 OPENAI_API_KEY=... cargo run -p eval -- compare --provider openai --prompts v1,v2
 
-# E3 — model A vs model B
+# E3 — model A vs model B (F1 + token + biaya)
 OPENAI_API_KEY=... cargo run -p eval -- compare --provider openai --models gpt-4o-mini,gpt-4o
 
-# E4 — preprocessing OCR: tanpa OCR vs dengan Tesseract
-cargo run -p eval -- compare --ocr off,on --provider openai
+# E4a — sumber teks: sintetis (batas atas LLM) vs teks OCR sungguhan
+cargo run -p eval -- compare --texts synthetic,tesseract --provider openai
 
-# E6 — uji ketahanan berkas (tanpa LLM)
+# E4b — pendekatan: OCR→LLM teks vs LLM multimodal langsung (butuh model vision)
+cargo run -p eval -- compare --inputs teks,gambar --provider openai --model gpt-4o
+
+# E5 — khasiat validasi: V1–V8 aktif vs dimatikan
+cargo run -p eval -- compare --validate on,off --provider openai
+
+# E6 — kalibrasi ambang keyakinan (presisi auto-accept)
+cargo run -p eval -- calibrate --provider openai --model gpt-4o-mini
+
+# E6b — uji ketahanan berkas (tanpa LLM)
 cargo run -p eval -- robustness
 
 # Ringkasan semua percobaan yang pernah dijalankan
@@ -68,7 +84,37 @@ cargo run -p eval -- experiments
 ```
 
 Perilaku lama tetap berlaku: `cargo run -p eval -- --provider mock` (tanpa subperintah)
-menjalankan E1 dan menulis `eval/report.md` seperti sebelumnya.
+menjalankan baseline E0 dan menulis `eval/report.md` seperti sebelumnya.
+
+### 1.2a Sumber teks — jangan dicampur
+
+Angka F1 hanya bermakna bila sumber teksnya disebut. `--ocr` (global) memilih satu untuk
+seluruh percobaan, sedangkan `compare --texts a,b` menyapu beberapa sekaligus:
+
+| Nilai | Yang terjadi | Untuk apa |
+|---|---|---|
+| `synthetic` | teks dibangun dari ground truth | batas atas kualitas LLM; **tidak** mengukur OCR |
+| `auto` (default) | `source.txt` bila ada, selain itu sintetis | menjalankan dataset tanpa Tesseract |
+| `tesseract` | PDF digital → `pdftotext`; pindaian → `pdftoppm` → Tesseract | jalur sistem sebenarnya |
+| `tesseract-pre` | sama, ditambah grayscale → regang kontras → deskew → Otsu | pembanding E1 |
+
+Laporan mencantumkan **asal teks per dokumen**, jumlah sampel CER/WER, dan rata-rata
+kemiringan yang dikoreksi. Tanpa itu, "F1 0,95" bisa berasal dari ground truth yang dibaca
+ulang — kesalahan yang tidak akan lolos saat sidang.
+
+Jalur **multimodal** (`--input gambar`) tidak memakai OCR sama sekali; gambarnya dikirim
+langsung ke model vision (OpenAI `image_url`, Gemini `inline_data`). Karena tidak ada langkah
+OCR yang bisa dinilai, laporan untuk jalur ini **tidak** memuat CER/WER — mencatat 0 akan
+tampak seperti OCR sempurna. Provider yang tidak mendukung vision menolak dengan pesan
+eksplisit, bukan menjawab dari teks kosong.
+
+### 1.2b Kalibrasi harus satu jalur dengan produksi
+
+`eval calibrate` memakai `po_core::confidence::score_document_fields` — fungsi yang **sama**
+dengan `pipeline::analyze_output`. Sebelumnya biner `eval` punya aturan sendiri ("ada
+`total_amount` → auto-accept"), sehingga tabel kalibrasi mengukur aturan yang tidak pernah
+dipakai sistem. Kesalahan seperti ini tidak terlihat dari angka: presisi 100% bisa benar di
+laporan dan salah tentang sistem.
 
 ### 1.3 Tafsir otomatis (agar tidak salah menyimpulkan)
 
@@ -80,7 +126,9 @@ penulis. Peringatan yang mungkin muncul:
 | Ada baris memakai `mock`/`fixture` | angka ini baseline pembanding, **bukan** hasil LLM |
 | F1 = 1.000 | periksa apakah hanya PDF digital yang dievaluasi (mengukur parser, bukan OCR) |
 | Semua baris F1 identik | variabel yang diubah tidak berpengaruh, atau provider mengabaikan parameter |
-| Ada auto-accept yang salah | temuan inti E5: naikkan ambang atau perbaiki validasi |
+| Ada auto-accept yang salah | temuan inti E6: naikkan ambang atau perbaiki validasi |
+| Ada baris `skipped` | percobaan tidak berjalan (mis. tanpa Tesseract); sel kosong tetap dilaporkan |
+| Ada temuan kritis lolos | validasi dimatikan (kondisi kontrol E5), bukan konfigurasi produksi |
 
 Peringatan lingkungan juga otomatis: bila Tesseract tidak ada, hasil hanya mencerminkan PDF
 digital — dan itu ditulis di laporan, bukan disembunyikan.
@@ -89,14 +137,17 @@ digital — dan itu ditulis di laporan, bukan disembunyikan.
 
 - E2/E3 **tidak bermakna** dengan `mock`: keluaran mock deterministik dan tidak membaca
   prompt. Harness menandainya sebagai peringatan, bukan menganggapnya hasil.
-- E4 hanya menguji pengaruh teks masukan bila `source.txt` tersedia atau Tesseract ada.
-  Bila keduanya tidak ada, baris `ocr=on` dilewati **dengan alasan tertulis** di laporan.
+- E1/E4 menuntut Tesseract + Poppler. Bila tidak ada, barisnya ditandai `skipped`
+  **dengan alasan tertulis** di tabel — bukan dihapus diam-diam.
+- E5 **bukan** sekadar "F1 dengan/tanpa validasi". Validasi tidak memperbaiki nilai hasil
+  ekstraksi, sehingga F1 hampir tidak berubah; yang diukur adalah berapa temuan kritis yang
+  lolos ke penyimpanan ketika validasi dimatikan (`report.md` bagian *Khasiat Validasi*).
 - Semua angka tetap bergantung pada dataset. Dataset sintetis 54 dokumen tidak mewakili
   seluruh variasi PO nyata — ini batasan penelitian, bukan cacat alat.
 
 ---
 
-## 2. Uji ketahanan (E6)
+## 2. Uji ketahanan (E6b)
 
 ### 2.1 Prinsip
 

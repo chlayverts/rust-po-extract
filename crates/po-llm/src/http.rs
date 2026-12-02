@@ -107,6 +107,31 @@ impl OpenAiProvider {
             ]
         })
     }
+
+    /// Body untuk masukan gambar (E4).
+    ///
+    /// `response_format: json_object` dipertahankan agar keluaran tetap JSON — perbedaan
+    /// hasil E4 harus berasal dari **jenis masukan**, bukan dari bentuk jawaban yang berbeda.
+    /// `detail: "high"` dipakai karena PO berisi angka dengan huruf kecil; mode `low`
+    /// (512×512) akan menghapus digit yang justru menjadi inti pengukuran.
+    fn build_vision_body(&self, data_uri: &str) -> Value {
+        json!({
+            "model": self.model,
+            "temperature": self.options.temperature,
+            "max_tokens": self.options.max_tokens,
+            "response_format": { "type": "json_object" },
+            "messages": [
+                { "role": "system", "content": self.system_prompt() },
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "text", "text": self.user_prompt("") },
+                        { "type": "image_url", "image_url": { "url": data_uri, "detail": "high" } }
+                    ]
+                }
+            ]
+        })
+    }
 }
 
 #[async_trait]
@@ -121,6 +146,29 @@ impl LlmProvider for OpenAiProvider {
 
     async fn extract(&self, ocr_text: &str) -> Result<ExtractionOutput, LlmError> {
         let body = self.build_body(ocr_text);
+        self.send(body).await
+    }
+
+    async fn extract_image(&self, image: &[u8], mime: &str) -> Result<ExtractionOutput, LlmError> {
+        // MIME ditentukan dari **isi** berkas, bukan dari argumen/ekstensi: salah MIME
+        // membuat penyedia menolak permintaan dengan pesan yang membingungkan.
+        let sniffed = crate::multimodal::validate_image(image)
+            .map_err(|e| LlmError::BadRequest { status: 0, message: e })?;
+        if !mime.is_empty() && mime != sniffed {
+            tracing::warn!(mime, sniffed, "MIME dari pemanggil berbeda; memakai hasil deteksi isi");
+        }
+        let uri = crate::multimodal::data_uri(sniffed, image);
+        self.send(self.build_vision_body(&uri)).await
+    }
+}
+
+impl OpenAiProvider {
+    /// Kirim satu body ke penyedia, dengan percobaan ulang untuk 429/5xx.
+    ///
+    /// Dipisah dari `extract` supaya jalur teks dan jalur gambar memakai logika
+    /// retry/penanganan status yang **sama** — kalau berbeda, perbandingan E4 akan
+    /// mencampur pengaruh masukan dengan pengaruh kebijakan retry.
+    async fn send(&self, body: Value) -> Result<ExtractionOutput, LlmError> {
         let mut attempt = 0u32;
 
         loop {
@@ -284,6 +332,36 @@ impl GeminiProvider {
             }
         })
     }
+
+    /// Body Gemini untuk masukan gambar (E4). Bentuk `inline_data` dipakai karena gambar
+    /// dikirim bersama permintaan (tanpa upload terpisah / File API).
+    fn build_vision_body(&self, mime: &str, data: &str) -> Value {
+        let system = self
+            .prompt
+            .as_ref()
+            .map(|p| p.system.clone())
+            .unwrap_or_else(|| FALLBACK_SYSTEM.to_string());
+        let user = match &self.prompt {
+            Some(p) => p.render(""),
+            None => "Baca Purchase Order pada gambar berikut.".to_string(),
+        };
+
+        json!({
+            "systemInstruction": { "parts": [{ "text": system }] },
+            "contents": [{
+                "role": "user",
+                "parts": [
+                    { "text": user },
+                    { "inline_data": { "mime_type": mime, "data": data } }
+                ]
+            }],
+            "generationConfig": {
+                "temperature": self.options.temperature,
+                "maxOutputTokens": self.options.max_tokens,
+                "responseMimeType": "application/json"
+            }
+        })
+    }
 }
 
 #[async_trait]
@@ -350,6 +428,61 @@ impl LlmProvider for GeminiProvider {
             finish_reason,
         })
     }
+
+    async fn extract_image(&self, image: &[u8], _mime: &str) -> Result<ExtractionOutput, LlmError> {
+        let mime = crate::multimodal::validate_image(image)
+            .map_err(|e| LlmError::BadRequest { status: 0, message: e })?;
+        let body = self.build_vision_body(mime, &crate::multimodal::base64_encode(image));
+
+        let started = std::time::Instant::now();
+        let response = self
+            .client
+            .post(self.endpoint())
+            .header("x-goog-api-key", &self.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| LlmError::Network(e.to_string()))?;
+
+        let status = response.status().as_u16();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| LlmError::Network(e.to_string()))?;
+
+        match status {
+            200..=299 => {}
+            401 | 403 => return Err(LlmError::Auth),
+            429 => return Err(LlmError::RateLimited(429)),
+            _ => {
+                return Err(LlmError::BadRequest {
+                    status,
+                    message: truncate(&text, 300),
+                })
+            }
+        }
+
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadRequest {
+            status,
+            message: format!("jawaban bukan JSON: {e}"),
+        })?;
+
+        let content = parsed["candidates"][0]["content"]["parts"][0]["text"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or(LlmError::Empty)?;
+
+        Ok(ExtractionOutput {
+            raw: crate::strip_code_fence(content).to_string(),
+            model: self.model.clone(),
+            provider: "gemini".to_string(),
+            tokens_used: parsed["usageMetadata"]["totalTokenCount"].as_i64(),
+            latency_ms: started.elapsed().as_millis() as i64,
+            finish_reason: parsed["candidates"][0]["finishReason"]
+                .as_str()
+                .map(str::to_string),
+        })
+    }
 }
 
 fn truncate(s: &str, limit: usize) -> String {
@@ -408,6 +541,43 @@ mod tests {
         assert_eq!(out.tokens_used, Some(1234));
         assert_eq!(out.latency_ms, 42);
         assert!(!out.truncated());
+    }
+
+    #[test]
+    fn body_vision_memuat_gambar_dan_tetap_json() {
+        let uri = crate::multimodal::data_uri("image/png", b"foo");
+        let body = provider().build_vision_body(&uri);
+        // Bentuk jawaban harus tetap JSON: perbedaan E4 datang dari jenis masukan.
+        assert_eq!(body["response_format"]["type"], "json_object");
+        assert_eq!(body["messages"][1]["content"][1]["type"], "image_url");
+        assert!(body["messages"][1]["content"][1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("base64,Zm9v"));
+    }
+
+    #[test]
+    fn gemini_vision_memakai_inline_data() {
+        let p = GeminiProvider::new("key".into(), "gemini-2.0-flash", LlmOptions::default());
+        let body = p.build_vision_body("image/jpeg", "Zm9v");
+        assert_eq!(
+            body["contents"][0]["parts"][1]["inline_data"]["mime_type"],
+            "image/jpeg"
+        );
+        assert_eq!(body["generationConfig"]["responseMimeType"], "application/json");
+    }
+
+    #[test]
+    fn mock_tidak_mengaku_bisa_membaca_gambar() {
+        // Provider yang tidak mendukung vision harus menolak, bukan menjawab dari teks kosong.
+        // Diuji lewat runtime Tokio kecil agar tidak perlu menambah dependensi uji.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime uji");
+        let p = crate::mock::MockProvider::deterministic();
+        let r = rt.block_on(p.extract_image(b"\x89PNG", "image/png"));
+        assert!(matches!(r, Err(LlmError::Unsupported(_))));
     }
 
     #[test]

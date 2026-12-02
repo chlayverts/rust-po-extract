@@ -180,3 +180,103 @@ Format singkat:
   untuk berkas gambar; sorotan `bbox` belum ada (kolom tersedia, pipeline belum mengisi).
 - Selanjutnya: jalankan `cargo check`/`cargo test` di laptop, lalu E1–E6 dengan dataset
   asli/anonymized dan LLM sungguhan.
+
+## 2026-12-02 (lanjutan 5) — menutup cacat alat ukur sebelum menjalankan eksperimen
+
+Audit kesiapan D2–D6 menemukan tiga cacat yang membuat angka BAB 5 tidak dapat
+dipertanggungjawabkan. Ketiganya diperbaiki **sebelum** API key dipakai.
+
+### 0. Siklus crate `po-core ⇄ po-ocr` (akan menggagalkan `cargo check`)
+
+`po-core/Cargo.toml` mendeklarasikan `po-ocr` hanya untuk satu konstanta (`MIN_USABLE_CHARS`),
+padahal `po-ocr` sudah bergantung pada `po-core`. Itu **cyclic package dependency**: `cargo`
+berhenti sebelum satu tipe pun diperiksa. Perbaikan: konstanta pindah ke
+`po_core::robustness` (pemilik sebenarnya) dan di-reekspor `po_ocr::MIN_USABLE_CHARS`, jadi
+pemanggil lama tidak berubah. Diperiksa ulang dengan pemindai dependensi: **tidak ada siklus**
+di seluruh workspace.
+
+### 1. Kalibrasi mengukur aturan yang tidak dipakai sistem
+
+`eval` punya aturan keputusan sendiri ("`total_amount` ada → `AutoAccept`"), sedangkan
+pipeline memakai `score_field` + `document_score` + temuan validasi. Artinya tabel kalibrasi
+E6 menggambarkan aturan rekaan, bukan sistem — presisi 100% di laporan bisa benar sekaligus
+menyesatkan.
+
+- `score_document_fields` dipindah ke `po_core::confidence`; `pipeline::score_all` kini
+  hanya mendelegasikan. Satu implementasi, dua pemakai.
+- `eval` memakai `ValidationSummary::from_findings` + `score_document_fields` +
+  `document_score`; ambang `--auto-accept`/`--reject` divalidasi (terbalik → dinormalkan).
+- Dijaga oleh test: `keputusan_eval_memakai_aturan_yang_sama_dengan_pipeline`.
+
+### 2. Penomoran eksperimen tidak cocok dengan naskah
+
+Kode memakai E1 = baseline, E4 = preprocessing, E6 = robustness; `docs/06` memakai
+E1 = kualitas OCR, E4 = pendekatan, E6 = kalibrasi. Sekarang diselaraskan:
+
+| Kode | Isi | Perintah |
+|---|---|---|
+| E0 | baseline internal (tidak ada di `docs/06`) | `eval run` |
+| E1 | OCR mentah vs preprocessing (CER/WER) | `compare --texts tesseract,tesseract-pre` |
+| E2 | prompt v1 vs v2 | `compare --prompts v1,v2` |
+| E3 | model A vs B (+ token, biaya, latensi) | `compare --models a,b` |
+| E4 | sumber teks & jalur masukan (teks vs multimodal) | `compare --texts ...` / `--inputs teks,gambar` |
+| E5 | validasi V1–V8 aktif vs mati | `compare --validate on,off` |
+| E6 | kalibrasi ambang keyakinan | `calibrate` |
+| E6b | ketahanan berkas buruk | `robustness` |
+
+### 2b. `eval` memakai opsi induk setelah subperintah — akan ditolak clap
+
+Semua contoh di `docs/10` menulis `cargo run -p eval -- compare --provider openai ...`.
+Dengan `#[arg(global)]` yang belum dipasang, clap menolak `--provider` di posisi itu
+("unexpected argument") sehingga **tidak satu pun perintah eksperimen di dokumentasi bisa
+dijalankan**. Sekarang seluruh argumen induk bersifat `global` (boleh sebelum atau sesudah
+subperintah), dan daftar pada `compare` dinamai `--texts`/`--inputs` agar tidak bentrok
+dengan `--ocr`/`--input` global.
+
+### 3. E1/E4 belum punya jalur nyata
+
+`--ocr` sebelumnya hanya `let _ = ocr;`: teks selalu dari `source.txt` atau sintetis,
+sehingga E1 (kualitas OCR) tidak pernah mengukur OCR.
+
+- **`po-ocr::preprocess`** (baru, tanpa dependensi citra eksternal): dekode/encode PNG 8-bit
+  (filter 0–4, RGB/RGBA/gray), regang kontras persentil 1–99, estimasi kemiringan
+  (proyeksi horizontal, ±5°, langkah 0,25°), rotasi bilinear latar putih, ambang Otsu.
+  Dipakai **pipeline** (`preprocess_for_ocr`, gagal → citra mentah + peringatan) dan **eval**.
+- **`eval::okr`** (baru): jalur teks nyata — PDF digital `pdftotext`, pindaian
+  `pdftoppm`→Tesseract, preprocessing opsional; plus CER/WER (Levenshtein karakter & kata,
+  dinormalisasi, dibatasi 1.0) dan pelaporan **asal teks** per dokumen.
+- **Multimodal** (`po-llm::multimodal` + `LlmProvider::extract_image`): base64 tanpa
+  dependensi, validasi isi/MIME/batas 4 MB sebelum kirim, OpenAI `image_url`
+  (`detail: high`), Gemini `inline_data`. Provider tanpa vision menolak eksplisit.
+- **E5** kini mengukur yang diminta `docs/06`: temuan kritis dari validasi **penuh**
+  dibandingkan dengan yang **lolos** ke keputusan/penyimpanan. Mematikan validasi hanya
+  membuang pemakaian temuannya, bukan temuannya sendiri.
+
+### Yang belum terbukti (harus diuji di laptop)
+
+- `cargo check`/`cargo test` **belum dijalankan** — sandbox tanpa toolchain Rust.
+  Unit test bertambah menjadi **300** (grep `#[test]`; sebelumnya 245).
+- `inflate`/`unfilter` PNG di `po-ocr::preprocess` diverifikasi lewat **port Python 1:1**
+  terhadap `zlib` nyata (blok dynamic Huffman cocok byte-per-byte) dan lewat vektor uji
+  yang dihasilkan `zlib.compress`. Tetap harus dikompilasi: port Python tidak menangkap
+  kesalahan tipe/borrow.
+- Estimasi kemiringan juga diverifikasi lewat port Python: citra lurus → −0,5°,
+  dimiringkan 3° → terdeteksi −3,0°.
+- Siklus crate `po-core ⇄ po-ocr` dan penolakan opsi induk oleh clap diperiksa ulang secara
+  statis (pemindai dependensi + pembacaan aturan clap). Keduanya tidak bisa diverifikasi
+  tanpa kompilasi sungguhan.
+- `po-ocr::preprocess` belum dibandingkan dengan hasil Tesseract sungguhan: targetnya
+  koreksi kemiringan ±5° dan kontras rendah, bukan dokumen yang sangat rusak.
+- Jalur multimodal belum pernah memanggil API sungguhan (butuh model vision + biaya).
+- `eval compare --inputs` mengirim berkas **apa adanya**. Untuk dokumen PDF, berkas dikirim
+  utuh tanpa rasterisasi; model vision OpenAI hanya menerima PNG/JPEG/WebP sehingga
+  dokumen itu ditandai `skipped` (bukan dianggap 0). Untuk E4 yang lengkap, gunakan dataset
+  gambar (`scan`/`photo`) atau rasterkan PDF lebih dulu.
+
+### Selanjutnya
+
+1. `cargo check --workspace` → kirim galat pertama; lalu `cargo test --workspace`.
+2. `cargo run -p eval -- calibrate --provider mock --limit 5` (uji alur tanpa API key).
+3. Pasang `tesseract-ocr-ind` + `poppler-utils`, jalankan `make eval-ocr`.
+4. Dengan API key: `make eval-prompt`, `make eval-model`, `make eval-input`,
+   `make eval-validate`, `make eval-calibrate` — satu variabel per percobaan.

@@ -8,6 +8,8 @@
 //!    `tesseract`) dan implementasi uji ([`MockOcrEngine`], selalu tersedia).
 //! 3. **Penanganan PDF** ([`pdf`]) — PDF digital dibaca langsung (`pdftotext`), hanya
 //!    halaman yang benar-benar hasil scan yang dirasterisasi lalu di-OCR.
+//! 4. **Preprocessing citra** ([`preprocess`]) — grayscale, regang kontras, deskew, ambang
+//!    Otsu (tahap [4] `docs/02`). Tanpa dependensi pustaka citra eksternal.
 //!
 //! ## Mengapa Tesseract bersifat opsional
 //!
@@ -19,6 +21,7 @@
 
 pub mod mock;
 pub mod pdf;
+pub mod preprocess;
 
 #[cfg(feature = "tesseract")]
 pub mod tesseract;
@@ -86,7 +89,11 @@ impl OcrResult {
 }
 
 /// Ambang minimal panjang teks OCR agar dianggap layak diproses.
-pub const MIN_USABLE_CHARS: usize = 40;
+///
+/// Nilainya tinggal di `po_core::robustness` (lapisan paling bawah) lalu di-reekspor di sini
+/// agar pemanggil lama (`po_ocr::MIN_USABLE_CHARS`) tetap berjalan tanpa perubahan, sementara
+/// `po-core` tidak perlu bergantung pada `po-ocr` (yang akan menjadi siklus crate).
+pub use po_core::robustness::MIN_USABLE_CHARS;
 
 #[derive(Debug, thiserror::Error)]
 pub enum OcrError {

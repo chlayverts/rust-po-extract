@@ -17,7 +17,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::validate::Severity;
+use crate::money::Rupiah;
+use crate::schema::NormalizedPo;
+use crate::validate::{Finding, Severity};
 
 /// Bobot dan ambang keputusan.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -178,6 +180,130 @@ pub fn valid_signal(worst: Option<Severity>) -> f64 {
     }
 }
 
+/// Skor untuk **semua** field yang bermakna pada satu dokumen.
+///
+/// Ini satu-satunya implementasi; `po-app::pipeline` dan biner `eval` sama-sama memanggilnya.
+/// Alasan pemindahan: sebelumnya `eval` menentukan auto-accept dengan aturan sendiri
+/// (`total_amount` ada → auto-accept), sehingga eksperimen kalibrasi E6 mengukur aturan yang
+/// tidak pernah dipakai sistem. Angka kalibrasi yang diukur dari aturan berbeda tidak berarti.
+///
+/// Sinyal yang tersedia per field memang tidak setara, dan itu jujur:
+/// - `ocr` — satu nilai per dokumen (Tesseract memberi keyakinan per kata, bukan per field);
+/// - `valid` — dari temuan validasi yang menunjuk field tersebut;
+/// - `format` — 1.0 bila nilai terisi, 0.0 bila kosong (nilai yang dinormalisasi tetap 1.0
+///   karena normalisasi berhasil — kegagalan normalisasi muncul sebagai `None`);
+/// - `agree` — 0.5 tetap untuk semua field: belum ada pembanding independen.
+pub fn score_document_fields(
+    po: &NormalizedPo,
+    findings: &[Finding],
+    ocr_confidence: Option<f32>,
+    thresholds: Thresholds,
+) -> Vec<(String, FieldScore)> {
+    // Tanpa keyakinan OCR (mis. PDF digital atau mesin mock) dipakai 0.8: cukup untuk lolos
+    // bila validasi bersih, tetapi tidak cukup untuk mengklaim "sempurna".
+    let ocr = ocr_confidence.map(|c| c as f64).unwrap_or(0.8);
+
+    // Temuan terburuk untuk satu jalur field, termasuk turunannya (`items` mencakup `items[3]`).
+    let worst_for = |path: &str| -> Option<Severity> {
+        let mut worst: Option<Severity> = None;
+        for f in findings {
+            if f.field == path || f.field.starts_with(&format!("{path}.")) {
+                worst = Some(match worst {
+                    Some(prev) => prev.worst(f.severity),
+                    None => f.severity,
+                });
+            }
+        }
+        worst
+    };
+
+    fn make(
+        path: String,
+        present: bool,
+        ocr: f64,
+        worst: Option<Severity>,
+        thresholds: Thresholds,
+    ) -> (String, FieldScore) {
+        let signals = FieldSignals {
+            ocr,
+            valid: valid_signal(worst),
+            format: if present { 1.0 } else { 0.0 },
+            agree: 0.5,
+        };
+        let score = score_field(signals, thresholds);
+        (path, score)
+    }
+
+    let mut out: Vec<(String, FieldScore)> = Vec::new();
+
+    out.push(make("po_number".into(), po.po_number.is_some(), ocr, worst_for("po_number"), thresholds));
+    out.push(make("po_date".into(), po.po_date.is_some(), ocr, worst_for("po_date"), thresholds));
+    out.push(make(
+        "supplier.name".into(),
+        po.supplier.as_ref().map(|s| !s.name.is_empty()).unwrap_or(false),
+        ocr,
+        worst_for("supplier"),
+        thresholds,
+    ));
+    out.push(make(
+        "supplier.npwp".into(),
+        po.supplier.as_ref().and_then(|s| s.npwp.as_ref()).is_some(),
+        ocr,
+        worst_for("supplier.npwp"),
+        thresholds,
+    ));
+    out.push(make("subtotal".into(), po.subtotal.is_some(), ocr, worst_for("subtotal"), thresholds));
+    out.push(make("tax_amount".into(), po.tax_amount.is_some(), ocr, worst_for("tax_amount"), thresholds));
+    out.push(make(
+        "total_amount".into(),
+        po.total_amount.is_some(),
+        ocr,
+        worst_for("total_amount"),
+        thresholds,
+    ));
+    out.push(make(
+        "items.count".into(),
+        !po.items.is_empty(),
+        ocr,
+        worst_for("items"),
+        thresholds,
+    ));
+
+    for (idx, item) in po.items.iter().enumerate() {
+        let prefix = format!("items[{idx}]");
+        out.push(make(
+            format!("{prefix}.description"),
+            !item.description.is_empty(),
+            ocr,
+            worst_for(&prefix),
+            thresholds,
+        ));
+        out.push(make(
+            format!("{prefix}.qty"),
+            item.qty.is_some(),
+            ocr,
+            worst_for(&format!("{prefix}.qty")),
+            thresholds,
+        ));
+        out.push(make(
+            format!("{prefix}.unit_price"),
+            item.unit_price.is_some(),
+            ocr,
+            worst_for(&format!("{prefix}.unit_price")),
+            thresholds,
+        ));
+        out.push(make(
+            format!("{prefix}.line_total"),
+            item.line_total.is_some(),
+            ocr,
+            worst_for(&format!("{prefix}.line_total")),
+            thresholds,
+        ));
+    }
+
+    out
+}
+
 /// Skor keseluruhan dokumen: rata-rata tertimbang field kritis.
 ///
 /// Field kritis (bobot 3) adalah yang berdampak langsung pada uang dan identitas dokumen:
@@ -275,6 +401,80 @@ mod tests {
         };
         let r = score_field(s, Thresholds::default());
         assert!((0.0..=1.0).contains(&r.score));
+    }
+
+    #[test]
+    fn skor_dokumen_mencakup_field_kritis_dan_item() {
+        use crate::schema::NormalizedItem;
+
+        let mut po = NormalizedPo::default();
+        po.po_number = Some("PO/2026/00001".into());
+        po.total_amount = Some(Rupiah(1_000_000));
+        po.items.push(NormalizedItem {
+            line_no: 1,
+            description: "Kertas A4".into(),
+            qty: Some(2.0),
+            unit: Some("rim".into()),
+            unit_price: Some(Rupiah(500_000)),
+            line_total: Some(Rupiah(1_000_000)),
+        });
+
+        let thresholds = Thresholds::default();
+        let scores = score_document_fields(&po, &[], Some(1.0), thresholds);
+        let paths: Vec<&str> = scores.iter().map(|(p, _)| p.as_str()).collect();
+
+        // Field yang wajib ada, termasuk field item yang dinamis.
+        for wajib in [
+            "po_number",
+            "po_date",
+            "subtotal",
+            "total_amount",
+            "items.count",
+            "items[0].qty",
+            "items[0].unit_price",
+            "items[0].line_total",
+        ] {
+            assert!(paths.contains(&wajib), "field {wajib} hilang dari skor");
+        }
+
+        // Field yang kosong harus mendapat skor lebih rendah daripada yang terisi.
+        let ambil = |name: &str| {
+            scores
+                .iter()
+                .find(|(p, _)| p == name)
+                .map(|(_, s)| s.score)
+                .unwrap_or(0.0)
+        };
+        assert!(ambil("po_number") > ambil("po_date"));
+    }
+
+    #[test]
+    fn temuan_kritis_menurunkan_skor_field_terkait() {
+        let mut po = NormalizedPo::default();
+        po.total_amount = Some(Rupiah(1_000_000));
+        let thresholds = Thresholds::default();
+
+        let tanpa = score_document_fields(&po, &[], Some(1.0), thresholds);
+        // `code` bertipe `&'static str` — bukan String.
+        let finding = Finding {
+            code: "V5",
+            field: "total_amount".into(),
+            severity: Severity::Critical,
+            message: "total tidak konsisten".into(),
+        };
+        let dengan = score_document_fields(&po, &[finding], Some(1.0), thresholds);
+
+        let skor = |v: &[(String, FieldScore)], name: &str| {
+            v.iter().find(|(p, _)| p == name).map(|(_, s)| s.score).unwrap_or(0.0)
+        };
+        assert!(skor(&dengan, "total_amount") < skor(&tanpa, "total_amount"));
+        // Keputusan per field juga harus ikut turun, bukan hanya angkanya.
+        let d = dengan
+            .iter()
+            .find(|(p, _)| p == "total_amount")
+            .map(|(_, s)| s.decision)
+            .unwrap();
+        assert_eq!(d, Decision::Reject);
     }
 
     #[test]

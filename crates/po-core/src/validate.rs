@@ -28,6 +28,27 @@ impl Severity {
     pub fn is_critical(self) -> bool {
         matches!(self, Severity::Critical)
     }
+
+    /// Tingkat yang lebih berat di antara dua temuan.
+    ///
+    /// Dipakai saat satu jalur field punya beberapa temuan (mis. `items[2]` kena V4 sebagai
+    /// peringatan dan V5 sebagai kritis): yang menentukan skor adalah yang **terburuk**,
+    /// bukan yang terakhir diperiksa.
+    pub fn worst(self, other: Self) -> Self {
+        if other.is_critical() || self.is_critical() {
+            Severity::Critical
+        } else {
+            Severity::Warning
+        }
+    }
+
+    /// Urutan keparahan untuk pengurutan laporan: kritis lebih dulu.
+    pub fn rank(self) -> u8 {
+        match self {
+            Severity::Critical => 2,
+            Severity::Warning => 1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -507,6 +528,22 @@ mod tests {
         let c = ctx().with_existing_po_number(Some("PO/2026/99999".into()));
         let f = validate(&po, &c);
         assert!(!f.iter().any(|x| x.code == "V8"));
+    }
+
+    #[test]
+    fn worst_memilih_tingkat_terberat() {
+        // Dua temuan pada jalur field yang sama: skor harus memakai yang terburuk,
+        // bukan yang terakhir diproses.
+        assert_eq!(
+            Severity::Warning.worst(Severity::Critical),
+            Severity::Critical
+        );
+        assert_eq!(
+            Severity::Critical.worst(Severity::Warning),
+            Severity::Critical
+        );
+        assert_eq!(Severity::Warning.worst(Severity::Warning), Severity::Warning);
+        assert!(Severity::Critical.rank() > Severity::Warning.rank());
     }
 
     #[test]
