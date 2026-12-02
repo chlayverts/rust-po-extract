@@ -85,6 +85,12 @@ jobs:
           grep -E "^(---- .* stdout ----|thread .* panicked|assertion|.* left:|.* right:)" \
             /tmp/cargo-test.log | head -60 \
             | while IFS= read -r l; do echo "::error::${l}"; done || true
+          # Cadangan: bila pola di atas tidak menangkap apa pun (mis. gagal saat link),
+          # 25 baris terakhir log tetap dianotasi agar penyebabnya tidak hilang.
+          if ! grep -qE "^(test .* FAILED|---- .* stdout ----)" /tmp/cargo-test.log; then
+            tail -n 25 /tmp/cargo-test.log \
+              | while IFS= read -r l; do echo "::error::cargo test: ${l}"; done
+          fi
 
       # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
       # `macros` dari dev-dependencies. Kegagalan di sini berarti dev-deps kurang.
