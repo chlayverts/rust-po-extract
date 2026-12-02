@@ -184,14 +184,21 @@ pub fn check_page_count(pages: Option<u32>) -> Precheck {
     }
 }
 
-/// Pesan saran saat teks OCR terlalu pendek (ambang `po_ocr::MIN_USABLE_CHARS`).
+/// Ambang minimal panjang teks OCR agar dianggap layak diproses.
+///
+/// Didefinisikan di sini — bukan di `po-ocr` — karena tiga lapisan membutuhkannya
+/// (pemeriksaan awal, pipeline, laporan evaluasi), sedangkan `po-core` adalah lapisan
+/// paling bawah dan tidak boleh bergantung pada `po-ocr`.
+pub const MIN_USABLE_CHARS: usize = 40;
+
+/// Pesan saran saat teks OCR terlalu pendek (ambang [`MIN_USABLE_CHARS`]).
 ///
 /// Dipisahkan dari pipeline agar pesan yang dilihat operator seragam di CLI dan web.
 pub fn short_text_advice(chars: usize) -> String {
     format!(
         "Hanya {chars} karakter terbaca (minimal {}). Saran: pindai ulang 300 dpi, \
          luruskan dokumen, atau pastikan berkas bukan hasil foto buram.",
-        po_ocr::MIN_USABLE_CHARS
+        MIN_USABLE_CHARS
     )
 }
 
@@ -289,7 +296,7 @@ mod tests {
     fn saran_teks_pendek_menyebut_ambang_dan_langkah() {
         let s = short_text_advice(12);
         assert!(s.contains("12 karakter"));
-        assert!(s.contains(&po_ocr::MIN_USABLE_CHARS.to_string()));
+        assert!(s.contains(&MIN_USABLE_CHARS.to_string()));
         assert!(s.contains("300 dpi"));
     }
 

@@ -1,4 +1,8 @@
-//! Harness eksperimen **E1–E6** (D2) — satu perintah untuk seluruh bab 5.
+//! Harness eksperimen **E0–E6** (D2) — satu perintah untuk seluruh bab 5.
+//!
+//! Penomoran mengikuti `docs/06` §2. Sebelumnya kode ini memakai E1 untuk baseline dan
+//! E4 untuk preprocessing, sehingga tabel di kode tidak cocok dengan tabel di naskah —
+//! jenis kesalahan yang paling sulit dilacak saat menulis BAB 5.
 //!
 //! ## Mengapa harness, bukan lima skrip terpisah
 //!
@@ -13,19 +17,23 @@
 //!
 //! | Kode | Pertanyaan penelitian | Cara menjalankan |
 //! |---|---|---|
-//! | E1 | Akurasi keseluruhan (baseline) | `eval run --provider mock` |
+//! | E0 | akurasi dasar (pembanding internal, tidak masuk `docs/06`) | `eval run` |
+//! | E1 | kualitas OCR: mentah vs preprocessing (CER/WER) | `eval compare --texts tesseract,tesseract-pre` |
 //! | E2 | prompt v1 vs v2 | `eval compare --provider openai --prompts v1,v2` |
-//! | E3 | model A vs model B | `eval compare --provider openai --models a,b` |
-//! | E4 | dengan/tanpa preprocessing | `eval compare --ocr off,on` |
-//! | E5 | kalibrasi ambang keyakinan | `eval calibrate` |
-//! | E6 | ketahanan berkas buruk | `eval robustness` |
+//! | E3 | model A vs model B (F1, token, biaya) | `eval compare --provider openai --models a,b` |
+//! | E4 | sumber teks (sintetis vs OCR) & jalur masukan (teks vs multimodal) | `eval compare --texts synthetic,tesseract` atau `--inputs teks,gambar` |
+//! | E5 | validasi V1–V8 aktif vs dimatikan | `eval compare --validate on,off` |
+//! | E6 | kalibrasi ambang keyakinan | `eval calibrate` |
+//! | E6b | ketahanan berkas buruk | `eval robustness` |
 //!
 //! ## Kejujuran yang dijaga
 //!
 //! - E2/E3 hanya bermakna bila memakai provider sungguhan; dengan `mock` hasilnya
 //!   **identik** dan harness menuliskan peringatan itu di laporan.
-//! - E4 menuntut Tesseract; bila tidak ada, eksperimen ditandai `skipped` beserta alasannya
-//!   — bukan dilewati diam-diam.
+//! - E1/E4 menuntut Tesseract; bila tidak ada, eksperimen ditandai `skipped` beserta
+//!   alasannya — bukan dilewati diam-diam.
+//! - E5 tidak boleh dilaporkan hanya sebagai "F1 turun". Yang diukur adalah berapa kesalahan
+//!   aritmatika yang lolos ke tahap simpan ketika validasi dimatikan.
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +42,7 @@ use serde::{Deserialize, Serialize};
 /// Konfigurasi satu percobaan (satu baris tabel BAB 5).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunConfig {
-    /// Kode eksperimen (`E1`…`E6`).
+    /// Kode eksperimen (`E0`…`E6`, `E6b`).
     pub code: String,
     /// Label singkat untuk tabel, mis. `prompt=v2, model=gpt-4o-mini`.
     pub label: String,
@@ -77,12 +85,33 @@ pub struct RunResult {
     pub documents_exact: usize,
     /// F1 mikro atas seluruh field.
     pub f1_micro: f64,
-    /// Presisi auto-accept — metrik inti E5.
+    /// Presisi auto-accept — metrik inti E6 (kalibrasi).
     pub auto_accept_precision: Option<f64>,
     pub auto_accept_total: usize,
     pub auto_accept_wrong: usize,
     pub fields_correct: usize,
     pub fields_total: usize,
+    /// Total token yang dilaporkan provider (0 bila provider tidak melaporkan).
+    #[serde(default)]
+    pub tokens_used: i64,
+    /// Rata-rata latensi panggilan LLM per dokumen (ms).
+    #[serde(default)]
+    pub mean_latency_ms: f64,
+    /// Rata-rata CER teks masukan (E1). `None` bila tidak diukur.
+    #[serde(default)]
+    pub mean_cer: Option<f64>,
+    /// Rata-rata WER teks masukan (E1).
+    #[serde(default)]
+    pub mean_wer: Option<f64>,
+    /// Asal teks masukan (`text-layer`/`tesseract`/`synthetic`), dipisah koma bila campur.
+    #[serde(default)]
+    pub ocr_source: Option<String>,
+    /// E5 — temuan kritis yang seharusnya muncul (dari validasi penuh).
+    #[serde(default)]
+    pub blocking_total: usize,
+    /// E5 — temuan kritis yang dibiarkan lolos ke penyimpanan.
+    #[serde(default)]
+    pub blocking_leaked: usize,
     /// Catatan penting yang harus muncul di laporan (mis. "provider mock").
     pub notes: Vec<String>,
 }
@@ -185,9 +214,41 @@ fn which(bin: &str) -> bool {
 
 /// Baris tabel perbandingan untuk laporan Markdown.
 pub fn comparison_table(rows: &[RunResult]) -> String {
+    // Kolom biaya/latensi hanya muncul bila ada token yang dilaporkan — pada provider
+    // `mock` kolom kosong hanya menambah lebar tabel tanpa isi.
+    let ada_token = rows.iter().any(|r| r.tokens_used > 0);
+    // Kolom teks muncul bila ada percobaan yang mengukur CER atau menyebut sumber teks —
+    // tanpa kolom ini, tabel E1 tidak bisa membedakan "OCR bagus" dari "teks sintetis".
+    let ada_teks = rows
+        .iter()
+        .any(|r| r.mean_cer.is_some() || r.ocr_source.is_some());
+    // Kolom E5 hanya muncul bila ada temuan kritis — pada data yang bersih kolom ini
+    // seluruhnya "0/0" dan tidak memberi informasi apa pun.
+    let ada_e5 = rows.iter().any(|r| r.blocking_total > 0);
+
     let mut out = String::new();
-    out.push_str("| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept |\n");
-    out.push_str("|---|---:|---:|---:|---:|\n");
+    out.push_str("| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept |");
+    if ada_teks {
+        out.push_str(" Asal teks | CER | WER |");
+    }
+    if ada_e5 {
+        out.push_str(" Kritis tertahan |");
+    }
+    if ada_token {
+        out.push_str(" Token | ms/dok |");
+    }
+    out.push('\n');
+    out.push_str("|---|---:|---:|---:|---:|");
+    if ada_teks {
+        out.push_str("---|---:|---:|");
+    }
+    if ada_e5 {
+        out.push_str("---:|");
+    }
+    if ada_token {
+        out.push_str("---:|---:|");
+    }
+    out.push('\n');
     for r in rows {
         let label = r
             .config
@@ -199,13 +260,40 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
             .map(|p| format!("{p:.3}"))
             .unwrap_or_else(|| "—".into());
         out.push_str(&format!(
-            "| {} | {} | {:.1}% | {:.3} | {} |\n",
+            "| {} | {} | {:.1}% | {:.3} | {} |",
             label,
             r.documents,
             r.exact_rate() * 100.0,
             r.f1_micro,
             prec
         ));
+        if ada_teks {
+            out.push_str(&format!(
+                " {} | {} | {} |",
+                r.ocr_source.as_deref().unwrap_or("—"),
+                r.mean_cer.map(|c| format!("{c:.3}")).unwrap_or_else(|| "—".into()),
+                r.mean_wer.map(|w| format!("{w:.3}")).unwrap_or_else(|| "—".into())
+            ));
+        }
+        if ada_e5 {
+            // Persentase, bukan "0 dari N": pembaca tabel perlu tahu apakah validasi
+            // benar-benar menahan kesalahan pada percobaan ini.
+            let label = if r.blocking_total == 0 {
+                "— (tidak ada)".to_string()
+            } else {
+                format!(
+                    "{:.0}% ({}/{})",
+                    (1.0 - r.blocking_leaked as f64 / r.blocking_total as f64) * 100.0,
+                    r.blocking_total.saturating_sub(r.blocking_leaked),
+                    r.blocking_total
+                )
+            };
+            out.push_str(&format!(" {label} |"));
+        }
+        if ada_token {
+            out.push_str(&format!(" {} | {:.0} |", r.tokens_used, r.mean_latency_ms));
+        }
+        out.push('\n');
     }
     out
 }
@@ -240,18 +328,55 @@ pub fn interpret(rows: &[RunResult]) -> Vec<String> {
         );
     }
 
-    if rows.len() >= 2 {
-        let f1s: Vec<f64> = rows.iter().map(|r| r.f1_micro).collect();
-        let semua_sama = f1s.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9);
-        if semua_sama {
-            notes.push(
-                "Seluruh percobaan menghasilkan F1 identik. Pada mode mock/fixture ini normal \
-                 (keluaran deterministik); bila terjadi pada provider sungguhan, berarti \
-                 variabel yang diubah tidak berpengaruh — periksa apakah parameter benar-benar \
-                 diteruskan ke provider."
-                    .to_string(),
-            );
-        }
+    let dilewati: Vec<&RunResult> = rows
+        .iter()
+        .filter(|r| r.config.as_ref().map(|c| c.mode == "skipped").unwrap_or(false))
+        .collect();
+    if !dilewati.is_empty() {
+        notes.push(format!(
+            "{} percobaan dilewati (baris bertanda `skipped`), umumnya karena Tesseract tidak \
+             terpasang. Sel kosong itu harus tetap dilaporkan di BAB 5 — bukan dihapus dari tabel.",
+            dilewati.len()
+        ));
+    }
+
+    // Baris yang dilewati tidak boleh ikut perbandingan "semua F1 identik".
+    let f1s: Vec<f64> = rows
+        .iter()
+        .filter(|r| r.config.as_ref().map(|c| c.mode != "skipped").unwrap_or(true))
+        .map(|r| r.f1_micro)
+        .collect();
+    if f1s.len() >= 2 && f1s.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9) {
+        notes.push(
+            "Seluruh percobaan menghasilkan F1 identik. Pada mode mock/fixture ini normal \
+             (keluaran deterministik); bila terjadi pada provider sungguhan, berarti variabel \
+             yang diubah tidak berpengaruh — periksa apakah parameter benar-benar diteruskan \
+             ke provider."
+                .to_string(),
+        );
+    }
+
+    // E5: validasi dimatikan → kesalahan kritis tersimpan. Ini temuan, bukan sekadar data.
+    if rows.iter().any(|r| r.blocking_leaked > 0) {
+        notes.push(
+            "Ada percobaan dengan **validasi dimatikan**: temuan kritis lolos ke penyimpanan. \
+             Itulah angka yang diminta `docs/06` untuk E5 — laporkan sebagai jumlah kesalahan \
+             aritmatika yang tersimpan tanpa validasi, bukan sebagai penurunan F1."
+                .to_string(),
+        );
+    }
+    if rows.iter().any(|r| {
+        r.ocr_source
+            .as_deref()
+            .map(|s| s.contains("synthetic"))
+            .unwrap_or(false)
+    }) {
+        notes.push(
+            "Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah \
+             batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini \
+             tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR."
+                .to_string(),
+        );
     }
 
     if rows.iter().any(|r| r.auto_accept_total > 0 && r.auto_accept_wrong > 0) {
@@ -371,6 +496,8 @@ mod tests {
             auto_accept_wrong: wrong,
             fields_correct: 40,
             fields_total: 45,
+            tokens_used: 12_000,
+            mean_latency_ms: 1450.0,
             notes: Vec::new(),
         }
     }

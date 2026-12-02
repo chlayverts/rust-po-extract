@@ -179,17 +179,19 @@ antara dua implementasi berguna — bahan BAB 4.
 
 ---
 
-## 6. Yang Belum Ada (Fase C–D)
+## 6. Status & Yang Belum Ada (Fase C–D)
 
 | Bagian | Status | Rencana |
 |---|---|---|
 | `po-ocr` Tesseract | ✅ kode, **belum diuji** (butuh libtesseract) | jalankan E1 di laptop: CER/WER mentah vs +preprocessing |
+| `po-ocr::preprocess` | ✅ kode (deskew ±5°, kontras, Otsu), diuji unit; **belum diuji pada pindaian nyata** | bandingkan dengan `eval compare --texts tesseract,tesseract-pre` |
 | `po-llm` OpenAI/Gemini/Groq | ✅ kode, **belum diuji** (butuh API key) | jalankan E2/E3 saat key tersedia |
+| `po-llm` multimodal (E4) | ✅ kode (`extract_image`, base64, batas 4 MB), **belum diuji** | `eval compare --inputs teks,gambar` dengan model vision |
 | Pipeline + DB | ✅ | — |
-| Biner `eval` | ✅ | jalankan untuk E4/E6 |
-| Web (Axum + Leptos) | ⬜ | Fase C: upload, daftar PO, **halaman review** (inti human-in-the-loop) |
-| Auth & RBAC | ⬜ | Fase C |
-| Uji SUS | ⬜ | Fase D |
+| Biner `eval` | ✅ | E0–E6b: lihat `docs/10` §1.2 |
+| Web (Axum + Leptos) | ✅ | Fase C selesai: upload, daftar PO, halaman review |
+| Auth & RBAC | ✅ | Fase C (`po-auth`, sesi cookie) |
+| Uji SUS | ⬜ | Fase D — butuh responden |
 
 ---
 

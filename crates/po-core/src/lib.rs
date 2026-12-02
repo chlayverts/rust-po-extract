@@ -33,7 +33,10 @@ pub mod schema;
 pub mod supplier_match;
 pub mod validate;
 
-pub use confidence::{score_field, Decision, FieldSignals, Thresholds};
+pub use confidence::{
+    document_score, score_document_fields, score_field, Decision, FieldScore, FieldSignals,
+    Thresholds,
+};
 pub use money::{parse_qty, parse_rupiah, Rupiah};
 pub use schema::{BuyerRaw, ItemRaw, NormalizedPo, NormalizedSupplier, RawExtraction, RawSupplier};
 pub use validate::{Finding, Severity, ValidationContext};

@@ -129,6 +129,29 @@ pub struct Report {
     /// Berapa kali sistem memberi auto-accept padahal ada kesalahan.
     pub auto_accept_but_wrong: u64,
     pub auto_accept_total: u64,
+    /// --- Kualitas teks masukan (E1) ---
+    /// Jumlah dokumen yang teks masukannya diukur CER/WER-nya.
+    pub ocr_samples: u64,
+    pub cer_sum: f64,
+    pub wer_sum: f64,
+    /// Asal teks masukan → jumlah dokumen (`text-layer`, `tesseract`, `synthetic`, ...).
+    /// Wajib dilaporkan: F1 tidak bisa dibandingkan antar-percobaan bila sumber teksnya beda.
+    pub ocr_sources: BTreeMap<String, u64>,
+    /// Rata-rata kemiringan yang dikoreksi (derajat), bila preprocessing aktif.
+    pub skew_sum: f64,
+    pub skew_n: u64,
+    /// --- Khasiat validasi (E5) ---
+    /// Temuan kritis yang **seharusnya** muncul (dihitung dari validasi penuh).
+    pub kritis_total: u64,
+    /// Dokumen yang punya minimal satu temuan kritis.
+    pub dokumen_dengan_kritis: u64,
+    /// Temuan kritis yang **dibiarkan lolos** ke penyimpanan (0 bila validasi aktif).
+    pub kritis_lolos: u64,
+    /// Dokumen yang kesalahan aritmatikanya akan tersimpan tanpa validasi.
+    pub dokumen_kritis_lolos: u64,
+    /// Dokumen yang dilewati (berkas tidak terbaca / provider menolak). Dilaporkan agar
+    /// penyebut metrik tidak tampak lebih besar daripada jumlah dokumen yang benar-benar diuji.
+    pub skipped: u64,
 }
 
 impl Report {
@@ -147,6 +170,44 @@ impl Report {
             kb.cmp(&ka).then_with(|| a.field.cmp(&b.field))
         });
         v
+    }
+
+    /// Rata-rata CER (0.0 bila tidak ada sampel).
+    pub fn mean_cer(&self) -> f64 {
+        if self.ocr_samples == 0 {
+            0.0
+        } else {
+            self.cer_sum / self.ocr_samples as f64
+        }
+    }
+
+    /// Rata-rata WER (0.0 bila tidak ada sampel).
+    pub fn mean_wer(&self) -> f64 {
+        if self.ocr_samples == 0 {
+            0.0
+        } else {
+            self.wer_sum / self.ocr_samples as f64
+        }
+    }
+
+    /// Rata-rata kemiringan yang dikoreksi. `None` bila preprocessing tidak dijalankan —
+    /// nol derajat berarti "tidak miring", bukan "tidak diukur".
+    pub fn mean_skew(&self) -> Option<f64> {
+        if self.skew_n == 0 {
+            None
+        } else {
+            Some(self.skew_sum / self.skew_n as f64)
+        }
+    }
+
+    /// Persentase temuan kritis yang tertahan validasi. `None` bila tidak ada temuan kritis
+    /// sama sekali — artinya "tidak ada yang perlu ditahan", bukan "validasi sempurna".
+    pub fn blocking_rate(&self) -> Option<f64> {
+        if self.kritis_total == 0 {
+            None
+        } else {
+            Some(1.0 - self.kritis_lolos as f64 / self.kritis_total as f64)
+        }
     }
 
     /// Rata-rata F1 tertimbang jumlah pengamatan (gambaran keseluruhan).

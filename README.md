@@ -19,7 +19,7 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
 | Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
 | Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
-| Harness eksperimen E1–E6 + manifest + tafsir otomatis | ✅ kode |
+| Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode, belum dikompilasi |
 | Uji ketahanan berkas (E6) + pratinjau dokumen + antrean unggahan | ✅ kode |
 | Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode selesai — belum dikompilasi di sandbox |
 | Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap |
@@ -62,7 +62,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | Setup dari nol, struktur database, verifikasi |
 | [`docs/08-pipeline-ekstraksi.md`](docs/08-pipeline-ekstraksi.md) | Pipeline OCR→LLM→validasi, `extract`/`doctor`, `eval`, hasil pratinjau |
 | [`docs/09-web-dan-ulasan.md`](docs/09-web-dan-ulasan.md) | Lapisan web, auth & RBAC, halaman review human-in-the-loop, batas keamanan |
-| [`docs/10-eksperimen-dan-pratinjau.md`](docs/10-eksperimen-dan-pratinjau.md) | Harness E1–E6, manifest percobaan, uji ketahanan, pratinjau dokumen, antrean unggahan |
+| [`docs/10-eksperimen-dan-pratinjau.md`](docs/10-eksperimen-dan-pratinjau.md) | Harness E0–E6b, manifest percobaan, uji ketahanan, pratinjau dokumen, antrean unggahan |
 | [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
 | [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
 | [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |
