@@ -25,6 +25,7 @@ help:
 	@echo "    make test             cargo test --workspace"
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
 	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
+	@echo "    make ci               dorong ke GitHub lalu tunggu hasiL rust-ci (butuh gh + toolchain? tidak)"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"

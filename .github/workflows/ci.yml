@@ -1,0 +1,118 @@
+name: rust-ci
+
+# Tujuan workflow ini sempit dan jujur: **membuktikan bahwa workspace dapat dikompilasi
+# dan seluruh test lulus** pada mesin yang punya toolchain Rust asli. Sandbox pengembangan
+# hanya bisa memeriksa sintaks secara statis, sehingga tanpa CI ini tidak ada satu pun
+# bukti bahwa kode benar-benar build.
+#
+# Dipisah dari `make verify-all`: bagian itu tetap berjalan tanpa Rust (dataset, DB,
+# pratinjau web) dan tidak boleh menunggu runner.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Peringatan **tidak** dijadikan galat di job pertama: tujuannya membuktikan kode dapat
+  # dikompilasi. Kalau `-D warnings` dipasang di sini, satu `unused_import` akan menutupi
+  # galat tipe yang sesungguhnya. Peringatan tetap terlihat di log.
+
+jobs:
+  # Job ini yang menjawab pertanyaan "apakah kode ini benar-benar build?".
+  build-test:
+    name: build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
+      # memasang komponen yang tercantum di sana.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Versi toolchain
+        run: cargo --version && rustc --version
+
+      # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
+      # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
+      # Bila job ini gagal karena biner itu hilang, berarti ada test yang lupa memeriksa.
+      - name: cargo check (semua target, termasuk test)
+        run: cargo check --workspace --all-targets
+
+      - name: cargo test (semua crate)
+        run: cargo test --workspace
+
+      # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
+      # `macros` dari dev-dependencies. Kegagalan di sini berarti dev-deps kurang.
+      - name: cargo test per crate (memastikan dev-dependencies cukup)
+        run: |
+          for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
+            echo "::group::cargo test -p $p"
+            cargo test -p "$p"
+            echo "::endgroup::"
+          done
+
+      - name: cargo run -p eval -- run (provider mock)
+        run: cargo run -p eval -- run --provider mock --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- compare --texts synthetic
+        run: cargo run -p eval -- compare --texts synthetic,auto --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- calibrate (provider mock)
+        run: cargo run -p eval -- calibrate --provider mock --limit 5 --out /tmp/eval-ci
+
+      - name: Unggah laporan evaluasi
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: /tmp/eval-ci
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Format & lint bersifat *penasihat* sampai seluruh kode bersih: kegagalan di sini
+  # tidak memblokir, tetapi hasilnya tetap tampil agar bisa diperbaiki bertahap.
+  lint:
+    name: fmt + clippy (penasihat)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt --check
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets
+
+  # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
+  # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
+  python-checks:
+    name: make verify-all (tanpa Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: verify-all
+        run: make verify-all
