@@ -52,10 +52,13 @@ jobs:
       # `--message-format=json` + annotate_errors.py: galat muncul sebagai **anotasi** pada
       # baris kode (terbaca lewat API & halaman commit). Log mentah job GitHub disimpan di
       # blob storage yang tidak selalu dapat diunduh, sehingga anotasi inilah yang praktis.
+      # stderr disimpan (bukan dibuang): galat yang **bukan** dari compiler — mis. build
+      # script yang gagal atau dependency yang tidak bisa di-resolve — hanya muncul di sana,
+      # sedangkan JSON hanya membawa diagnostik compiler.
       - name: cargo check (semua target, termasuk test)
         run: |
           set -o pipefail
-          cargo check --workspace --all-targets --message-format=json 2>/dev/null \
+          cargo check --workspace --all-targets --message-format=json 2> /tmp/cargo-check.err \
             | tee /tmp/cargo-check.json \
             | python3 tools/ci/annotate_errors.py --max 20
 
@@ -83,6 +86,17 @@ jobs:
 
       # Log dibatasi: log crate bisa ribuan baris, dan yang dibutuhkan hanya lokasi galat.
       # Isi lengkap tetap ada di halaman run GitHub.
+      # Bila JSON tidak memuat galat compiler, penyebabnya ada di stderr: baris terakhir
+      # stderr dijadikan anotasi supaya tidak perlu membuka log (yang bisa tak terunduh).
+      - name: Anotasi stderr bila JSON kosong
+        if: failure()
+        run: |
+          if ! grep -q '"level":"error"' /tmp/cargo-check.err /tmp/cargo-check.json 2>/dev/null; then
+            tail -n 12 /tmp/cargo-check.err 2>/dev/null | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error::cargo stderr: $l"
+            done
+          fi
+
       - name: Ringkas galat di job summary
         if: failure()
         run: |
@@ -90,6 +104,8 @@ jobs:
             echo "### Galat kompilasi"
             echo '```'
             python3 tools/ci/annotate_errors.py --plain --max 15 < /tmp/cargo-check.json || true
+            echo '--- stderr ---'
+            tail -n 20 /tmp/cargo-check.err || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
