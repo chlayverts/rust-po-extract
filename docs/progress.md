@@ -365,7 +365,11 @@ Perbaikan lain:
   manifest terbaca — sebelumnya tabel hanya tercetak ke layar dan hilang saat terminal
   ditutup, padahal itu bahan "batasan penelitian" di BAB 5.
 
-Jumlah test sekarang **302** (`#[test]` 283 + `#[tokio::test]` 19; sebelumnya 300).
+Jumlah test sekarang **303** (`#[test]` 284 + `#[tokio::test]` 19; sebelumnya 300).
+
+Manifest lama tetap terbaca: `RunResult.skipped` dan `Manifest.warnings` diberi
+`#[serde(default)]`, dengan test `manifest_lama_tanpa_field_baru_tetap_terbaca` — tanpa ini,
+riwayat percobaan yang sudah ada akan dianggap "manifest tidak terbaca".
 
 **Masih belum dikompilasi.** Urutan yang disarankan saat ada toolchain:
 `cargo check --workspace` → `cargo test --workspace` → `cargo test -p po-llm` (memastikan
