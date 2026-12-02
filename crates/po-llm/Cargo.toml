@@ -21,3 +21,6 @@ tokio = { version = "1", features = ["time", "rt"] }
 # produksi tidak ikut menarik tokio-macros — tanpa ini `cargo test -p po-llm` sendirian
 # gagal, dan baru ketahuan saat menjalankan crate satu per satu.
 tokio = { version = "1", features = ["macros", "rt"] }
+# Test memakai `chrono::NaiveDate` untuk tanggal acuan aturan V2. Dev-dependency diperlukan
+# karena `chrono` bukan dependency produksi crate ini.
+chrono.workspace = true
