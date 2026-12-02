@@ -143,10 +143,11 @@ async fn text_from_pdf(
 /// OCR satu gambar dengan biner `tesseract`, memakai parameter yang sama dengan
 /// `po-ocr::tesseract` (bahasa `ind+eng`, `psm 6`) agar hasil eval sebanding dengan sistem.
 fn ocr_image(path: &Path) -> anyhow::Result<String> {
-    let command = std::process::Command::new("tesseract");
+    let mut command = std::process::Command::new("tesseract");
 
     let out_base = path.with_extension("ocr");
     // `Path` & `PathBuf` sama-sama `AsRef<OsStr>`, jadi bisa diberikan langsung.
+    // `arg` meminjam `&mut self`, karena itu `command` harus `mut`.
     let output = command
         .arg(path)
         .arg(&out_base)

@@ -200,11 +200,12 @@ fn which(bin: &str) -> bool {
     let Ok(path) = std::env::var("PATH") else {
         return false;
     };
+    // String PATHEXT harus hidup selama `exts` dipakai: `split(';')` meminjam buffer
+    // sementara. Sebelumnya nilai sementara itu dibuang di akhir ekspresi `if` dan
+    // peminjaman `exts` menjadi menggantung (build gagal).
+    let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT".to_string());
     let exts: Vec<&str> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".to_string())
-            .split(';')
-            .collect()
+        pathext.split(';').collect()
     } else {
         vec![""]
     };
