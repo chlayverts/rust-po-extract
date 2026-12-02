@@ -510,7 +510,8 @@ mod tests {
             ("total_amount", rendah.clone()),
             ("notes", tinggi.clone()),
         ]);
-        let d2 = document_score(&[("total_amount", tinggi.clone()), ("notes", rendah.clone())]);
+        let mut d2 =
+            document_score(&[("total_amount", tinggi.clone()), ("notes", rendah.clone())]);
         assert!(d2 > d1);
 
         // dua field sama-sama non-kritis: skor berada di antaranya
