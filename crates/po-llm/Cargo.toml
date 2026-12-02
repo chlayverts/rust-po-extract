@@ -13,6 +13,11 @@ thiserror.workspace = true
 tracing.workspace = true
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-# `rt` + `macros` dipakai test: `extract_image` default diuji lewat runtime Tokio kecil,
-# tanpa menambah dependensi uji tersendiri.
+# `time` dipakai produksi (backoff retry); `rt` dipakai test yang membangun runtime kecil.
 tokio = { version = "1", features = ["time", "rt"] }
+
+[dev-dependencies]
+# `#[tokio::test]` (mock.rs) butuh `macros`. Ditaruh di dev-dependencies agar pustaka
+# produksi tidak ikut menarik tokio-macros — tanpa ini `cargo test -p po-llm` sendirian
+# gagal, dan baru ketahuan saat menjalankan crate satu per satu.
+tokio = { version = "1", features = ["macros", "rt"] }

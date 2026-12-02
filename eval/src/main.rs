@@ -368,6 +368,12 @@ async fn cmd_compare(
                     }
                 }
 
+                // `--texts` yang salah eja harus berhenti di sini, bukan menghasilkan
+                // "seluruh dokumen dilewati" yang tampak seperti masalah dataset.
+                if ocr != "default" {
+                    cek_mode_teks(ocr)?;
+                }
+
                 let mut c = cli_salinan(cli);
                 c.model = if model.is_empty() { None } else { Some(model.clone()) };
                 c.prompt = prompt.clone();
@@ -572,17 +578,19 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             &scores.iter().map(|(p, s)| (p.as_str(), s.clone())).collect::<Vec<_>>(),
         );
 
-        // "Benar" = tidak ada field kritis yang salah terhadap ground truth.
-        let ada_temuan_kritis = findings
-            .iter()
-            .any(|f| f.severity == po_core::Severity::Critical);
+        // `benar` = keputusan auto-accept pada ambang ini menghasilkan PO yang *nilainya*
+        // tepat di field kritis. Sebelumnya di sini dipakai syarat "tidak ada temuan
+        // kritis", yang membuat setiap PO dengan temuan validasi dihitung salah — termasuk
+        // yang hanya kelebihan spasi pada nama supplier. Akibatnya presisi auto-accept E6
+        // tidak sebanding dengan F1 pada tabel yang sama, dan ambang optimal bisa salah.
+        // Temuan kritis tetap relevan, tetapi tempatnya di E5 (kebocoran), bukan di sini.
         let fields = compare_documents(&predicted, &gt, cli.tolerance);
         let kritis_salah = fields.iter().any(|(field, _, _, outcome)| {
             *outcome != Outcome::TruePositive
                 && *outcome != Outcome::TrueNegative
                 && po_core::confidence::is_critical_field(field)
         });
-        let benar = !kritis_salah && !ada_temuan_kritis;
+        let benar = !kritis_salah;
 
         data.push((overall, benar));
         println!("  {} skor {:.3} · {}", doc.id, overall, if benar { "benar" } else { "ADA SELISIH" });
@@ -934,6 +942,7 @@ fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
         config: Some(cfg.clone()),
         documents: report.documents as usize,
         documents_exact: report.documents_exact as usize,
+        skipped: report.skipped as usize,
         f1_micro: report.micro_f1(),
         auto_accept_precision: if report.auto_accept_total == 0 {
             None
@@ -1371,6 +1380,16 @@ fn read_category(dir: &Path) -> Option<String> {
 fn ocr_scratch(cli: &Cli) -> PathBuf {
     let dir = cli.out.join(".ocr-work");
     dir
+}
+
+/// Periksa nilai `--texts` sebelum percobaan dimulai.
+fn cek_mode_teks(mode: &str) -> Result<()> {
+    const TEXTS: [&str; 4] = ["auto", "synthetic", "tesseract", "tesseract-pre"];
+    if TEXTS.contains(&mode) {
+        Ok(())
+    } else {
+        anyhow::bail!("--texts '{mode}' tidak dikenal (pilihan: {})", TEXTS.join(" | "))
+    }
 }
 
 /// Pilih teks masukan sesuai `--ocr` (E1/E4).
@@ -1985,6 +2004,20 @@ mod tests {
         // Tanpa temuan (kondisi kontrol), tidak ada yang memblokir → semua lolos.
         let mati = ValidationSummary::from_findings(&[]);
         assert!(!mati.is_blocking());
+    }
+
+    #[test]
+    fn mode_teks_tak_dikenal_ditolak_di_awal() {
+        // Salah eja seperti `--texts tesseract-pre,` (koma di akhir menghasilkan entri
+        // kosong) sebelumnya hanya terlihat sebagai "semua dokumen dilewati" — gejalanya
+        // sama dengan Tesseract yang tidak terpasang, padahal penyebabnya lain.
+        assert!(cek_mode_teks("synthetic").is_ok());
+        assert!(cek_mode_teks("tesseract-pre").is_ok());
+        for salah in ["", "Synthetic", "ocr", "tesseract_pre"] {
+            let e = cek_mode_teks(salah).unwrap_err().to_string();
+            assert!(e.contains("--texts"), "pesan harus menyebut opsi: {e}");
+            assert!(e.contains("tesseract-pre"), "pesan harus menyebut pilihan: {e}");
+        }
     }
 
     #[test]

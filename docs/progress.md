@@ -321,3 +321,45 @@ sehingga E1 (kualitas OCR) tidak pernah mengukur OCR.
     `\t$(butuh_openai)` (tab + ekspansi), sehingga tiap baris tetap menjadi baris resep.
 - Selanjutnya: isi `eval/d4/sus.csv` & `waktu.csv` dengan responden nyata, jalankan
   `make d4-sus`/`d4-waktu`; setelah ada `comparison.md` sungguhan, `make d4-grafik`.
+
+## 2026-12-02 (lanjutan 7) — audit sebelum `cargo check` (belum bisa dikompilasi)
+
+Sandbox tetap tanpa Rust, jadi yang bisa dilakukan adalah audit statis. Empat cacat
+ditemukan dan diperbaiki **sebelum** pengguna menjalankan `cargo test`:
+
+1. **Uji E6 menghukum PO yang sebenarnya benar.** `cmd_calibrate` menandai dokumen "salah"
+   bila ada temuan validasi kritis *apa pun*, termasuk temuan yang tidak memengaruhi nilai
+   (mis. spasi berlebih pada nama supplier). Akibatnya presisi auto-accept E6 tidak bisa
+   dibandingkan dengan F1 pada tabel yang sama dan ambang optimal bisa bergeser.
+   Sekarang "benar" = nilai field kritis tepat terhadap ground truth; kebocoran temuan
+   kritis tetap diukur di E5 (`blocking_leaked`), tempatnya memang di sana.
+2. **`skipped` tidak sampai ke tabel.** `Report.skipped` sudah dihitung tetapi tidak
+   disalin ke `RunResult`, sehingga tabel perbandingan menampilkan "Dokumen 24" walau 4
+   dokumen dilewati. Sekarang ada field `RunResult::skipped` + kolom **Dilewati** yang
+   hanya muncul bila memang ada yang dilewati (kosong → "—", bukan "0"), plus test
+   `kolom_dilewati_hanya_muncul_saat_ada_yang_dilewati`.
+3. **Salah eja `--texts` tampak seperti masalah dataset.** Nilai tak dikenal baru terlihat
+   sebagai "semua dokumen dilewati" (gejala sama dengan Tesseract tak terpasang).
+   Ditambah `cek_mode_teks()` yang menolak di awal + test `mode_teks_tak_dikenal_ditolak_di_awal`.
+4. **`cargo test -p po-llm` sendirian akan gagal:** `#[tokio::test]` di `mock.rs` butuh
+   fitur `macros`, yang hanya datang dari crate lain di workspace. Ditambah
+   `[dev-dependencies] tokio = { features = ["macros","rt"] }`.
+
+Perbaikan lain:
+
+- `RunResult` di helper test memakai `..Default::default()` agar field baru tidak memaksa
+  menyunting setiap literal.
+- `interpret()` menambah tafsir bila ada dokumen terlewat (F1 dengan penyebut berbeda tidak
+  boleh dibandingkan), dan test memastikan jumlah sel tiap baris tabel sama dengan header —
+  kolom baru mudah membuat sel bergeser, dan tabel bergeser tetap "terlihat sah".
+- Parser `comparison.md` pada alat grafik kini **menolak** baris yang selnya tidak sejajar
+  (dulu dilewati diam-diam, sehingga grafik bisa dibuat dari sebagian baris).
+- `docs/06` §5 menyebut alat D4 yang sudah tersedia; §2 menambahkan catatan bahwa grafik
+  dibuat dari laporan Rust, bukan dihitung ulang.
+
+Jumlah test sekarang **302** (`#[test]` 283 + `#[tokio::test]` 19; sebelumnya 300).
+
+**Masih belum dikompilasi.** Urutan yang disarankan saat ada toolchain:
+`cargo check --workspace` → `cargo test --workspace` → `cargo test -p po-llm` (memastikan
+dev-dependencies cukup) → `cargo run -p eval -- run --provider mock` →
+`compare --texts synthetic` → `calibrate --provider mock --limit 5`.

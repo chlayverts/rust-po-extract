@@ -83,6 +83,11 @@ pub struct RunResult {
     pub config: Option<RunConfig>,
     pub documents: usize,
     pub documents_exact: usize,
+    /// Dokumen yang tidak ikut dievaluasi (berkas tak terbaca, citra ditolak, provider
+    /// gagal). Wajib ikut dilaporkan: F1 dari 20 dokumen berbeda maknanya dengan F1 dari
+    /// 24 dokumen, dan pembaca tabel tidak bisa tahu tanpa kolom ini.
+    #[serde(default)]
+    pub skipped: usize,
     /// F1 mikro atas seluruh field.
     pub f1_micro: f64,
     /// Presisi auto-accept — metrik inti E6 (kalibrasi).
@@ -225,9 +230,17 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
     // Kolom E5 hanya muncul bila ada temuan kritis — pada data yang bersih kolom ini
     // seluruhnya "0/0" dan tidak memberi informasi apa pun.
     let ada_e5 = rows.iter().any(|r| r.blocking_total > 0);
+    // Kolom "dilewati" hanya muncul bila ada dokumen yang benar-benar terlewat.
+    let ada_lewati = rows.iter().any(|r| r.skipped > 0);
 
     let mut out = String::new();
     out.push_str("| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept |");
+    // Urutan kolom opsional di sini **harus** sama dengan urutan penyisipan nilai di bawah
+    // (Dilewati → Asal teks/CER/WER → Kritis → Token). Bila berbeda, sel bergeser satu
+    // kolom dan tabel tetap "terlihat sah" — kesalahan yang mustahil terlihat tanpa dicocokkan.
+    if ada_lewati {
+        out.push_str(" Dilewati |");
+    }
     if ada_teks {
         out.push_str(" Asal teks | CER | WER |");
     }
@@ -239,6 +252,9 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
     }
     out.push('\n');
     out.push_str("|---|---:|---:|---:|---:|");
+    if ada_lewati {
+        out.push_str("---:|");
+    }
     if ada_teks {
         out.push_str("---|---:|---:|");
     }
@@ -267,6 +283,14 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
             r.f1_micro,
             prec
         ));
+        if ada_lewati {
+            // Kosong bila tidak ada, bukan "0": nol dan "tidak diukur" berbeda makna.
+            if r.skipped == 0 {
+                out.push_str(" — |");
+            } else {
+                out.push_str(&format!(" {} |", r.skipped));
+            }
+        }
         if ada_teks {
             out.push_str(&format!(
                 " {} | {} | {} |",
@@ -337,6 +361,19 @@ pub fn interpret(rows: &[RunResult]) -> Vec<String> {
             "{} percobaan dilewati (baris bertanda `skipped`), umumnya karena Tesseract tidak \
              terpasang. Sel kosong itu harus tetap dilaporkan di BAB 5 — bukan dihapus dari tabel.",
             dilewati.len()
+        ));
+    }
+
+    // Dokumen yang terlewat di tengah percobaan (berkas tak terbaca, citra ditolak provider,
+    // PDF terenkripsi) mengubah penyebut F1. Tanpa catatan ini, pembaca membandingkan F1
+    // dari 20 dokumen dengan F1 dari 24 dokumen seolah setara.
+    let terlewat: usize = rows.iter().map(|r| r.skipped).sum();
+    if terlewat > 0 {
+        notes.push(format!(
+            "{terlewat} dokumen tidak ikut dievaluasi (kolom `Dilewati`). Bandingkan F1 hanya \
+             antar-baris dengan jumlah dokumen yang sama, dan sebutkan alasannya di BAB 5; \
+             dokumen yang gagal diproses adalah temuan ketahanan, bukan alasan menghapusnya \
+             dari laporan."
         ));
     }
 
@@ -499,6 +536,7 @@ mod tests {
             tokens_used: 12_000,
             mean_latency_ms: 1450.0,
             notes: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -511,6 +549,39 @@ mod tests {
         assert!(!s.contains(','));
         assert!(!s.contains('='));
         assert!(s.is_ascii());
+    }
+
+    #[test]
+    fn kolom_dilewati_hanya_muncul_saat_ada_yang_dilewati() {
+        // Tanpa dokumen terlewat, kolom "Dilewati" hanya menambah lebar tabel.
+        let bersih = comparison_table(&[hasil("a", 0.9, 5, 0)]);
+        assert!(!bersih.contains("Dilewati"), "kolom harus absen: {bersih}");
+
+        // Dengan dokumen terlewat, jumlahnya wajib tampil — F1 dari 20 dokumen tidak sama
+        // artinya dengan F1 dari 24 dokumen.
+        let mut ada = hasil("b", 0.8, 5, 1);
+        ada.skipped = 4;
+        let tabel = comparison_table(&[ada]);
+        assert!(tabel.contains("Dilewati"), "kolom harus ada: {tabel}");
+        assert!(tabel.contains("| 4 |"), "jumlah 4 harus tampil: {tabel}");
+
+        // Jumlah sel per baris harus sama dengan jumlah kolom header: kolom baru mudah
+        // membuat sel bergeser, dan tabel bergeser tetap "terlihat sah".
+        let baris: Vec<&str> = tabel.lines().filter(|l| l.starts_with("| ")).collect();
+        let kolom = baris[0].matches('|').count();
+        for b in &baris {
+            assert_eq!(b.matches('|').count(), kolom, "sel tidak sejajar: {b}");
+        }
+        // Dokumen terlewat wajib disebut di tafsir, bukan hanya di tabel.
+        assert!(
+            interpret(&[hasil("a", 0.9, 5, 0)]).is_empty(),
+            "tanpa dokumen terlewat tidak boleh ada tafsir soal dilewati"
+        );
+        let mut tafsir_rows = hasil("b", 0.8, 5, 1);
+        tafsir_rows.skipped = 4;
+        assert!(interpret(&[tafsir_rows])
+            .iter()
+            .any(|n| n.contains("tidak ikut dievaluasi")));
     }
 
     #[test]

@@ -54,6 +54,12 @@ Dua kode tambahan yang **tidak** ada di tabel atas: `E0` (baseline internal bine
 pembanding, bukan pertanyaan penelitian) dan `E6b` (`eval robustness`, uji berkas buruk).
 Keduanya harus disebut apa adanya di naskah agar penomoran tidak membingungkan penguji.
 
+Untuk D4 (uji pengguna) alat ukurnya terpisah dari biner `eval`, karena datanya berasal
+dari manusia: `make d4-sus` (skor SUS + CI 95%) dan `make d4-waktu` (manual vs sistem,
+Wilcoxon berpasangan). Kolom "Percobaan" pada tabel `comparison.md` juga dapat dijadikan
+grafik dengan `make d4-grafik` — grafik dibuat **dari** laporan Rust, bukan dihitung ulang,
+supaya gambar dan tabel di naskah tidak mungkin berbeda.
+
 ## 3. Metrik
 
 Per field (bukan hanya per dokumen):
@@ -104,6 +110,11 @@ Contoh narasi kuat: *"Setelah penambahan aturan pengambilan total, E-AGG turun d
   Sajikan tabel rata-rata detik per PO + persentase penghematan.
 - **Tingkat koreksi**: rata-rata jumlah field yang diubah operator per PO → indikator kualitas
   sekaligus bukti nilai *human-in-the-loop*.
+
+**Alatnya sudah ada:** `tools/eval/d4_pengguna.py` (target `make d4-contoh`, `d4-sus`,
+`d4-waktu`). Templat CSV, skor Brooke, uji Wilcoxon berpasangan, dan kuesioner SUS Bahasa
+Indonesia siap cetak. Rincian rumus & batasnya: `docs/10` §3. Yang belum ada hanyalah
+**data respondennya** — angka tidak dibuat-buat oleh skrip.
 
 ## 6. Uji Ketahanan (robustness)
 
