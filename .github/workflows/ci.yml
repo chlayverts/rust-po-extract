@@ -65,7 +65,9 @@ jobs:
       - name: cargo test (semua crate)
         run: |
           set -o pipefail
-          cargo test --workspace 2>&1 | tee /tmp/cargo-test.log \
+          # `--no-fail-fast`: satu crate yang gagal tidak menyembunyikan kegagalan crate lain,
+          # sehingga satu putaran CI bisa memunculkan semua masalah sekaligus.
+          cargo test --workspace --no-fail-fast 2>&1 | tee /tmp/cargo-test.log \
             | python3 tools/ci/annotate_errors.py --tests --max 20
 
       # Dua jalur keluaran: anotasi (tampil di PR/commit) dan job summary (tampil di
@@ -88,7 +90,11 @@ jobs:
           # Cadangan: bila pola di atas tidak menangkap apa pun (mis. gagal saat link),
           # 25 baris terakhir log tetap dianotasi agar penyebabnya tidak hilang.
           if ! grep -qE "^(test .* FAILED|---- .* stdout ----)" /tmp/cargo-test.log; then
-            tail -n 25 /tmp/cargo-test.log \
+            # Termasuk kegagalan yang bukan asersi: proses test abort/stack overflow,
+            # panic saat inisialisasi, atau galat runner.
+            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log \
+              | grep -n -E "^(error|failures:|thread )|panicked|SIGSEGV|stack overflow" \
+              | head -30 \
               | while IFS= read -r l; do echo "::error::cargo test: ${l}"; done
           fi
 
