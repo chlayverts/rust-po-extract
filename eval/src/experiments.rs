@@ -1,0 +1,504 @@
+//! Harness eksperimen **E1–E6** (D2) — satu perintah untuk seluruh bab 5.
+//!
+//! ## Mengapa harness, bukan lima skrip terpisah
+//!
+//! Eksperimen skripsi mudah menjadi tidak dapat dibandingkan: setiap kali dijalankan,
+//! parameter (prompt, model, preprocessing) bisa berbeda tanpa tercatat. Akibatnya tabel
+//! BAB 5 tidak dapat dipertanggungjawabkan.
+//!
+//! Modul ini memaksa setiap percobaan menyimpan **manifest**: waktu, versi prompt, model,
+//! jumlah dokumen, dan kondisi lingkungan (Tesseract ada/tidak). Manifest ditulis ke
+//! `eval/experiments/<kode>-<timestamp>/manifest.json` bersama `report.md`, `metrics.csv`,
+//! dan `details.csv`, sehingga tabel di skripsi dapat dilacak kembali ke berkasnya.
+//!
+//! | Kode | Pertanyaan penelitian | Cara menjalankan |
+//! |---|---|---|
+//! | E1 | Akurasi keseluruhan (baseline) | `eval run --provider mock` |
+//! | E2 | prompt v1 vs v2 | `eval compare --provider openai --prompts v1,v2` |
+//! | E3 | model A vs model B | `eval compare --provider openai --models a,b` |
+//! | E4 | dengan/tanpa preprocessing | `eval compare --ocr off,on` |
+//! | E5 | kalibrasi ambang keyakinan | `eval calibrate` |
+//! | E6 | ketahanan berkas buruk | `eval robustness` |
+//!
+//! ## Kejujuran yang dijaga
+//!
+//! - E2/E3 hanya bermakna bila memakai provider sungguhan; dengan `mock` hasilnya
+//!   **identik** dan harness menuliskan peringatan itu di laporan.
+//! - E4 menuntut Tesseract; bila tidak ada, eksperimen ditandai `skipped` beserta alasannya
+//!   — bukan dilewati diam-diam.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Konfigurasi satu percobaan (satu baris tabel BAB 5).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunConfig {
+    /// Kode eksperimen (`E1`…`E6`).
+    pub code: String,
+    /// Label singkat untuk tabel, mis. `prompt=v2, model=gpt-4o-mini`.
+    pub label: String,
+    pub provider: String,
+    pub model: String,
+    pub prompt: String,
+    pub ocr: String,
+    /// `mock` | `fixture` | `real` — menentukan cara keluaran LLM diperoleh.
+    pub mode: String,
+}
+
+impl RunConfig {
+    /// Nama folder aman untuk label (tanpa spasi/slash).
+    pub fn slug(&self) -> String {
+        let bersih: String = self
+            .label
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let rapat = bersih
+            .split('-')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        format!("{}-{}", self.code.to_lowercase(), rapat)
+    }
+}
+
+/// Hasil ringkas satu percobaan — inilah yang dibandingkan.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RunResult {
+    pub config: Option<RunConfig>,
+    pub documents: usize,
+    pub documents_exact: usize,
+    /// F1 mikro atas seluruh field.
+    pub f1_micro: f64,
+    /// Presisi auto-accept — metrik inti E5.
+    pub auto_accept_precision: Option<f64>,
+    pub auto_accept_total: usize,
+    pub auto_accept_wrong: usize,
+    pub fields_correct: usize,
+    pub fields_total: usize,
+    /// Catatan penting yang harus muncul di laporan (mis. "provider mock").
+    pub notes: Vec<String>,
+}
+
+impl RunResult {
+    /// Persentase dokumen yang seluruh field-nya tepat.
+    pub fn exact_rate(&self) -> f64 {
+        if self.documents == 0 {
+            0.0
+        } else {
+            self.documents_exact as f64 / self.documents as f64
+        }
+    }
+}
+
+/// Manifest lengkap: konfigurasi + kondisi lingkungan + hasil.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    pub code: String,
+    pub label: String,
+    pub started_at: String,
+    pub finished_at: String,
+    pub dataset: String,
+    pub documents: usize,
+    pub config: RunConfig,
+    /// Kondisi lingkungan yang mempengaruhi hasil dan wajib dicatat di BAB 4.
+    pub environment: Environment,
+    pub result: RunResult,
+    pub warnings: Vec<String>,
+}
+
+/// Kondisi lingkungan saat percobaan dijalankan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Environment {
+    pub os: String,
+    pub tesseract_available: bool,
+    pub poppler_available: bool,
+    /// Versi prompt yang benar-benar dimuat (bukan yang diminta).
+    pub prompt_version: String,
+    pub app_version: String,
+}
+
+impl Environment {
+    /// Deteksi lingkungan. Semua pemeriksaan bersifat "tidak ada = false", bukan galat:
+    /// eksperimen harus tetap dapat dijalankan tanpa Tesseract (mode mock).
+    pub async fn detect(prompt_version: &str) -> Environment {
+        Environment {
+            os: std::env::consts::OS.to_string(),
+            // Keberadaan biner diperiksa lewat PATH, tanpa menjalankannya (cepat & aman).
+            tesseract_available: which("tesseract"),
+            poppler_available: which("pdftoppm"),
+            prompt_version: prompt_version.to_string(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+        }
+    }
+
+    /// Peringatan yang wajib muncul bila lingkungan tidak mendukung klaim hasil.
+    pub fn warnings(&self, mode: &str) -> Vec<String> {
+        let mut w = Vec::new();
+        if mode == "real" && !self.tesseract_available {
+            w.push(
+                "Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil \
+                 hanya mencerminkan PDF digital."
+                    .to_string(),
+            );
+        }
+        if !self.poppler_available {
+            w.push(
+                "Poppler (pdftoppm) tidak terdeteksi: PDF hasil pindai tidak dapat dirasterisasi."
+                    .to_string(),
+            );
+        }
+        w
+    }
+}
+
+fn which(bin: &str) -> bool {
+    let Ok(path) = std::env::var("PATH") else {
+        return false;
+    };
+    let exts: Vec<&str> = if cfg!(windows) {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".to_string())
+            .split(';')
+            .collect()
+    } else {
+        vec![""]
+    };
+    std::env::split_paths(&path).any(|dir| {
+        exts.iter().any(|ext| {
+            let p = if ext.is_empty() {
+                dir.join(bin)
+            } else {
+                dir.join(format!("{bin}{ext}"))
+            };
+            p.is_file()
+        })
+    })
+}
+
+/// Baris tabel perbandingan untuk laporan Markdown.
+pub fn comparison_table(rows: &[RunResult]) -> String {
+    let mut out = String::new();
+    out.push_str("| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept |\n");
+    out.push_str("|---|---:|---:|---:|---:|\n");
+    for r in rows {
+        let label = r
+            .config
+            .as_ref()
+            .map(|c| c.label.clone())
+            .unwrap_or_else(|| "(tanpa label)".into());
+        let prec = r
+            .auto_accept_precision
+            .map(|p| format!("{p:.3}"))
+            .unwrap_or_else(|| "—".into());
+        out.push_str(&format!(
+            "| {} | {} | {:.1}% | {:.3} | {} |\n",
+            label,
+            r.documents,
+            r.exact_rate() * 100.0,
+            r.f1_micro,
+            prec
+        ));
+    }
+    out
+}
+
+/// Tafsir otomatis: kalimat yang harus dibaca sebelum menyimpulkan.
+///
+/// Ditulis sebagai fungsi (bukan komentar di laporan) agar peringatan yang sama muncul
+/// di setiap percobaan — termasuk ketika hasilnya terlihat "terlalu bagus".
+pub fn interpret(rows: &[RunResult]) -> Vec<String> {
+    let mut notes = Vec::new();
+
+    if rows.iter().any(|r| {
+        r.config
+            .as_ref()
+            .map(|c| c.provider == "mock" || c.mode == "fixture")
+            .unwrap_or(false)
+    }) {
+        notes.push(
+            "Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini \
+             adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian \
+             di tabel BAB 5."
+                .to_string(),
+        );
+    }
+
+    if rows.iter().any(|r| r.f1_micro >= 0.999 && r.documents > 0) {
+        notes.push(
+            "Ada percobaan dengan F1 = 1.000. Periksa apakah dataset yang dievaluasi hanya \
+             PDF digital (teks lapisan digital, tanpa OCR): bila ya, angka ini mengukur \
+             kemampuan parser, bukan ketahanan OCR."
+                .to_string(),
+        );
+    }
+
+    if rows.len() >= 2 {
+        let f1s: Vec<f64> = rows.iter().map(|r| r.f1_micro).collect();
+        let semua_sama = f1s.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9);
+        if semua_sama {
+            notes.push(
+                "Seluruh percobaan menghasilkan F1 identik. Pada mode mock/fixture ini normal \
+                 (keluaran deterministik); bila terjadi pada provider sungguhan, berarti \
+                 variabel yang diubah tidak berpengaruh — periksa apakah parameter benar-benar \
+                 diteruskan ke provider."
+                    .to_string(),
+            );
+        }
+    }
+
+    if rows.iter().any(|r| r.auto_accept_total > 0 && r.auto_accept_wrong > 0) {
+        notes.push(
+            "Ada PO yang diterima otomatis padahal field kritisnya salah. Ini temuan terpenting \
+             untuk E5: naikkan ambang `auto_accept` atau perbaiki aturan validasi."
+                .to_string(),
+        );
+    }
+
+    notes
+}
+
+/// Folder keluaran satu percobaan.
+pub fn run_dir(base: &Path, config: &RunConfig) -> PathBuf {
+    base.join("experiments").join(config.slug())
+}
+
+/// Tulis manifest + laporan perbandingan.
+pub fn write_outputs(
+    dir: &Path,
+    manifest: &Manifest,
+    rows: &[RunResult],
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+
+    let json = serde_json::to_string_pretty(manifest)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    std::fs::write(dir.join("manifest.json"), json)?;
+
+    let mut md = String::new();
+    md.push_str(&format!("# Percobaan {} — {}\n\n", manifest.code, manifest.label));
+    md.push_str(&format!(
+        "Dijalankan: {} → {}\n\n",
+        manifest.started_at, manifest.finished_at
+    ));
+    md.push_str(&format!(
+        "Dataset: `{}` ({} dokumen)\n\n",
+        manifest.dataset, manifest.documents
+    ));
+    md.push_str("## Konfigurasi\n\n| Parameter | Nilai |\n|---|---|\n");
+    md.push_str(&format!("| Provider | `{}` |\n", manifest.config.provider));
+    md.push_str(&format!("| Model | `{}` |\n", manifest.config.model));
+    md.push_str(&format!("| Prompt | `{}` |\n", manifest.config.prompt));
+    md.push_str(&format!("| OCR | `{}` |\n", manifest.config.ocr));
+    md.push_str(&format!("| Mode | `{}` |\n\n", manifest.config.mode));
+
+    md.push_str("## Lingkungan\n\n");
+    md.push_str(&format!("- OS: `{}`\n", manifest.environment.os));
+    md.push_str(&format!(
+        "- Tesseract: {}\n",
+        if manifest.environment.tesseract_available {
+            "tersedia"
+        } else {
+            "**tidak tersedia**"
+        }
+    ));
+    md.push_str(&format!(
+        "- Poppler: {}\n\n",
+        if manifest.environment.poppler_available {
+            "tersedia"
+        } else {
+            "**tidak tersedia**"
+        }
+    ));
+
+    if !manifest.warnings.is_empty() {
+        md.push_str("## Peringatan\n\n");
+        for w in &manifest.warnings {
+            md.push_str(&format!("- ⚠ {w}\n"));
+        }
+        md.push('\n');
+    }
+
+    md.push_str("## Hasil\n\n");
+    md.push_str(&comparison_table(rows));
+
+    let tafsir = interpret(rows);
+    if !tafsir.is_empty() {
+        md.push_str("\n## Tafsir wajib\n\n");
+        for t in &tafsir {
+            md.push_str(&format!("- {t}\n"));
+        }
+    }
+
+    std::fs::write(dir.join("report.md"), md)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(label: &str, provider: &str, mode: &str) -> RunConfig {
+        RunConfig {
+            code: "E1".into(),
+            label: label.into(),
+            provider: provider.into(),
+            model: "m".into(),
+            prompt: "v2".into(),
+            ocr: "mock".into(),
+            mode: mode.into(),
+        }
+    }
+
+    fn hasil(label: &str, f1: f64, total: usize, wrong: usize) -> RunResult {
+        RunResult {
+            config: Some(cfg(label, "openai", "real")),
+            documents: 10,
+            documents_exact: 8,
+            f1_micro: f1,
+            auto_accept_precision: if total == 0 {
+                None
+            } else {
+                Some((total - wrong) as f64 / total as f64)
+            },
+            auto_accept_total: total,
+            auto_accept_wrong: wrong,
+            fields_correct: 40,
+            fields_total: 45,
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn slug_aman_untuk_nama_folder() {
+        let c = cfg("prompt=v2, model=gpt-4o mini", "openai", "real");
+        let s = c.slug();
+        assert!(s.starts_with("e1-"));
+        assert!(!s.contains(' '));
+        assert!(!s.contains(','));
+        assert!(!s.contains('='));
+        assert!(s.is_ascii());
+    }
+
+    #[test]
+    fn exact_rate_menghindari_pembagian_nol() {
+        let mut r = hasil("x", 0.5, 0, 0);
+        r.documents = 0;
+        r.documents_exact = 0;
+        assert_eq!(r.exact_rate(), 0.0);
+    }
+
+    #[test]
+    fn tabel_perbandingan_memuat_semua_baris() {
+        let rows = vec![hasil("prompt=v1", 0.8, 5, 1), hasil("prompt=v2", 0.9, 5, 0)];
+        let t = comparison_table(&rows);
+        assert!(t.contains("prompt=v1"));
+        assert!(t.contains("prompt=v2"));
+        assert!(t.contains("0.800"));
+        assert!(t.contains("0.900"));
+        // presisi auto-accept: 4/5 = 0.800
+        assert!(t.contains("0.800"));
+    }
+
+    #[test]
+    fn tafsir_menandai_provider_mock() {
+        let mut r = hasil("baseline", 0.8, 0, 0);
+        r.config = Some(cfg("baseline", "mock", "fixture"));
+        let notes = interpret(&[r]);
+        assert!(notes.iter().any(|n| n.contains("mock")));
+    }
+
+    #[test]
+    fn tafsir_menandai_f1_sempurna() {
+        let notes = interpret(&[hasil("a", 1.0, 0, 0)]);
+        assert!(
+            notes.iter().any(|n| n.contains("F1 = 1.000")),
+            "F1 sempurna harus diberi peringatan tafsir"
+        );
+    }
+
+    #[test]
+    fn tafsir_menandai_hasil_identik() {
+        let notes = interpret(&[hasil("a", 0.9, 0, 0), hasil("b", 0.9, 0, 0)]);
+        assert!(notes.iter().any(|n| n.contains("identik")));
+    }
+
+    #[test]
+    fn tafsir_menandai_auto_accept_salah() {
+        let notes = interpret(&[hasil("a", 0.9, 10, 2)]);
+        assert!(
+            notes.iter().any(|n| n.contains("diterima otomatis")),
+            "salah terima otomatis harus disorot"
+        );
+    }
+
+    #[test]
+    fn tidak_ada_tafsir_palsu_saat_semua_baik() {
+        let notes = interpret(&[hasil("a", 0.87, 10, 0)]);
+        assert!(notes.is_empty(), "jangan menakut-nakuti tanpa alasan: {notes:?}");
+    }
+
+    #[test]
+    fn peringatan_lingkungan_tanpa_tesseract() {
+        let env = Environment {
+            os: "linux".into(),
+            tesseract_available: false,
+            poppler_available: false,
+            prompt_version: "v2".into(),
+            app_version: "0.1.0".into(),
+        };
+        let w = env.warnings("real");
+        assert_eq!(w.len(), 2);
+        assert!(w[0].contains("Tesseract"));
+        // Mode mock tidak butuh Tesseract: jangan beri peringatan menyesatkan.
+        assert_eq!(env.warnings("mock").len(), 1);
+    }
+
+    #[test]
+    fn manifest_ditulis_lengkap() {
+        let dir = std::env::temp_dir().join(format!("po-eval-manifest-{}", std::process::id()));
+        let rows = vec![hasil("prompt=v2", 0.9, 5, 0)];
+        let manifest = Manifest {
+            code: "E2".into(),
+            label: "prompt=v2".into(),
+            started_at: "2026-12-02T10:00:00".into(),
+            finished_at: "2026-12-02T10:00:05".into(),
+            dataset: "data/synthetic/documents".into(),
+            documents: 10,
+            config: cfg("prompt=v2", "openai", "real"),
+            environment: Environment {
+                os: "linux".into(),
+                tesseract_available: true,
+                poppler_available: true,
+                prompt_version: "v2".into(),
+                app_version: "0.1.0".into(),
+            },
+            result: rows[0].clone(),
+            warnings: vec!["contoh peringatan".into()],
+        };
+        write_outputs(&dir, &manifest, &rows).unwrap();
+
+        let json = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        assert!(json.contains("\"prompt\""));
+        assert!(json.contains("E2"));
+
+        let md = std::fs::read_to_string(dir.join("report.md")).unwrap();
+        assert!(md.contains("# Percobaan E2"));
+        assert!(md.contains("Tesseract: tersedia"));
+        assert!(md.contains("contoh peringatan"));
+        assert!(md.contains("| Percobaan |"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn which_tidak_menemukan_biner_palsu() {
+        assert!(!which("biner-yang-pasti-tidak-ada-xyz"));
+    }
+}

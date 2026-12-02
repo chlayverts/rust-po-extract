@@ -175,6 +175,53 @@ input[disabled] { background: #f2f4f7; color: var(--ink-soft); }
 }
 .row .flags { font-size: 11.5px; color: var(--warn); font-family: ui-monospace, monospace; }
 
+/* --- tata letak dua kolom halaman review: dokumen kiri, form kanan --- */
+.split {
+  display: grid;
+  grid-template-columns: minmax(300px, 44%) 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.docpanel {
+  position: sticky;
+  top: 74px;                 /* di bawah bilah atas yang sticky */
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 14px 14px;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+}
+.dochead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dochead h2 { font-size: 14px; margin: 0; }
+.docframe {
+  flex: 1;
+  min-height: 420px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f2f4f7;
+}
+.docframe.placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--ink-soft);
+}
+.docframe.placeholder p { margin: 4px 0; }
+.reviewpane { min-width: 0; }   /* mencegah input melebar keluar kolom */
+
+@media (max-width: 980px) {
+  .split { grid-template-columns: 1fr; }
+  .docpanel { position: static; max-height: none; }
+  .docframe { min-height: 340px; }
+}
+
 /* --- item review --- */
 .items { display: flex; flex-direction: column; gap: 6px; }
 .ihead, .irow {

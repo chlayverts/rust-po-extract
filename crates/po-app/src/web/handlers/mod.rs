@@ -4,6 +4,7 @@
 pub mod api;
 pub mod auth;
 pub mod dashboard;
+pub mod document;
 pub mod health;
 pub mod po_detail;
 pub mod po_list;

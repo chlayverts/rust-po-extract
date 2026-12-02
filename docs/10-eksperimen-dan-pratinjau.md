@@ -1,0 +1,278 @@
+# 10 — Eksperimen, Pratinjau Dokumen, dan Antrean (Fase D)
+
+Dokumen ini melengkapi `docs/09` (lapisan web) dan `docs/08` (pipeline). Isinya tiga hal
+yang dibutuhkan agar BAB 5 dapat ditulis dan dipertanggungjawabkan:
+
+1. **Harness eksperimen E1–E6** — satu perintah per pertanyaan penelitian, dengan manifest
+   yang membuat tabel BAB 5 dapat dilacak kembali ke berkasnya.
+2. **Uji ketahanan E6** — perilaku sistem pada berkas buruk, diuji sebagai *aturan* bukan
+   sebagai anekdot.
+3. **Pratinjau dokumen di halaman review** — gambar dokumen asli di samping form koreksi,
+   termasuk cara server merakit PDF-nya sendiri tanpa dependensi baru.
+
+Ditambah **antrean unggahan**, karena tanpa itu unggahan lewat web hanya menumpuk berkas.
+
+---
+
+## 1. Harness eksperimen
+
+### 1.1 Masalah yang dicegah
+
+Eksperimen skripsi paling sering kehilangan nilai karena tidak dapat direproduksi: hasil
+"F1 0,88" tercatat, tetapi tidak ada yang tahu prompt versi mana, model mana, dan apakah
+Tesseract aktif saat itu. Akibatnya penguji berhak mempertanyakan seluruh tabel.
+
+Harness ini memaksa setiap percobaan menyimpan **manifest**:
+
+```json
+{
+  "code": "E2",
+  "label": "prompt=v1, model=gpt-4o-mini, ocr=default",
+  "started_at": "2026-12-02T09:14:03+07:00",
+  "finished_at": "2026-12-02T09:16:41+07:00",
+  "dataset": "data/synthetic/documents",
+  "documents": 54,
+  "config": { "provider": "openai", "model": "gpt-4o-mini", "prompt": "v1", "ocr": "default", "mode": "real" },
+  "environment": { "os": "linux", "tesseract_available": true, "poppler_available": true },
+  "result": { "f1_micro": 0.871, "auto_accept_precision": 0.96, "...": "..." },
+  "warnings": ["..."]
+}
+```
+
+Manifest, `report.md`, `metrics.csv`, dan `details.csv` ditulis ke
+`eval/experiments/<kode>-<label>/`. Tabel BAB 5 tinggal menyebutkan folder itu.
+
+### 1.2 Perintah
+
+```bash
+# E1 — akurasi keseluruhan (baseline). Tanpa API key.
+cargo run -p eval -- run --provider mock
+
+# E1 dengan LLM sungguhan
+OPENAI_API_KEY=... cargo run -p eval -- run --provider openai --model gpt-4o-mini
+
+# E2 — prompt v1 vs v2 (butuh provider sungguhan; mock mengabaikan prompt)
+OPENAI_API_KEY=... cargo run -p eval -- compare --provider openai --prompts v1,v2
+
+# E3 — model A vs model B
+OPENAI_API_KEY=... cargo run -p eval -- compare --provider openai --models gpt-4o-mini,gpt-4o
+
+# E4 — preprocessing OCR: tanpa OCR vs dengan Tesseract
+cargo run -p eval -- compare --ocr off,on --provider openai
+
+# E6 — uji ketahanan berkas (tanpa LLM)
+cargo run -p eval -- robustness
+
+# Ringkasan semua percobaan yang pernah dijalankan
+cargo run -p eval -- experiments
+```
+
+Perilaku lama tetap berlaku: `cargo run -p eval -- --provider mock` (tanpa subperintah)
+menjalankan E1 dan menulis `eval/report.md` seperti sebelumnya.
+
+### 1.3 Tafsir otomatis (agar tidak salah menyimpulkan)
+
+Setiap laporan diberi bagian **"Tafsir wajib"** yang dihasilkan dari data, bukan dari niat
+penulis. Peringatan yang mungkin muncul:
+
+| Kondisi | Peringatan yang ditulis |
+|---|---|
+| Ada baris memakai `mock`/`fixture` | angka ini baseline pembanding, **bukan** hasil LLM |
+| F1 = 1.000 | periksa apakah hanya PDF digital yang dievaluasi (mengukur parser, bukan OCR) |
+| Semua baris F1 identik | variabel yang diubah tidak berpengaruh, atau provider mengabaikan parameter |
+| Ada auto-accept yang salah | temuan inti E5: naikkan ambang atau perbaiki validasi |
+
+Peringatan lingkungan juga otomatis: bila Tesseract tidak ada, hasil hanya mencerminkan PDF
+digital — dan itu ditulis di laporan, bukan disembunyikan.
+
+### 1.4 Batas yang jujur
+
+- E2/E3 **tidak bermakna** dengan `mock`: keluaran mock deterministik dan tidak membaca
+  prompt. Harness menandainya sebagai peringatan, bukan menganggapnya hasil.
+- E4 hanya menguji pengaruh teks masukan bila `source.txt` tersedia atau Tesseract ada.
+  Bila keduanya tidak ada, baris `ocr=on` dilewati **dengan alasan tertulis** di laporan.
+- Semua angka tetap bergantung pada dataset. Dataset sintetis 54 dokumen tidak mewakili
+  seluruh variasi PO nyata — ini batasan penelitian, bukan cacat alat.
+
+---
+
+## 2. Uji ketahanan (E6)
+
+### 2.1 Prinsip
+
+Sistem yang baik **menolak** berkas buruk dengan pesan yang dapat ditindaklanjuti, bukan
+"berhasil" mengekstraksi sampah. Karena itu setiap kasus punya kode stabil dan pesan yang
+menyebutkan langkah perbaikan.
+
+Implementasinya satu fungsi di `po-core::robustness` yang dipakai **tiga tempat**:
+
+| Pemakai | Kapan |
+|---|---|
+| halaman `/upload` | sebelum berkas disimpan |
+| `run_job` (pipeline) | sebelum OCR/LLM dipanggil |
+| `eval robustness` | sebagai kasus uji |
+
+Karena aturannya satu sumber, pesan galat di web dan CLI tidak bisa berbeda.
+
+### 2.2 Kasus yang diuji
+
+| Kasus | Kode | Perilaku |
+|---|---|---|
+| Berkas 0 byte | `E6-EMPTY` | ditolak |
+| Berkas > 20 MB | `E6-TOO-LARGE` | ditolak, disebutkan batasnya |
+| DOCX / ZIP / teks biasa | `E6-UNKNOWN-TYPE` | ditolak, "ekspor ulang dari sumber aslinya" |
+| Nama `.pdf` tetapi isinya PNG | — | **diterima sebagai PNG** (jenis dibaca dari isi) |
+| PDF terenkripsi kata sandi | `E6-ENCRYPTED` | ditolak sebelum pipeline, saran "simpan ulang tanpa proteksi" |
+| PDF tanpa `%%EOF` | `ok` | tetap dicoba, operator diberi catatan "unduhan terpotong" |
+| Berkas < 8 KB | `ok` | catatan "teks kemungkinan tidak terbaca" |
+| PDF > 15 halaman | `E6-TOO-MANY-PAGES` | ditolak, saran pisahkan berkas |
+| Berkas hilang dari disk | `E6-UNREADABLE` | ditolak, bukan panic |
+
+Satu keputusan yang disengaja: **jenis berkas ditentukan dari isi (magic bytes), bukan
+ekstensi**. Ekstensi mudah dipalsukan, dan kesalahan jenis adalah sumber pesan galat yang
+membingungkan ("PDF rusak" padahal berkasnya PNG).
+
+### 2.3 Menjalankan
+
+```bash
+cargo run -p eval -- robustness
+# → eval/experiments/e6-robustness/report.md
+```
+
+Biner ini tidak memanggil LLM sama sekali (biaya nol) sehingga dapat dijalankan berkali-kali
+saat menulis BAB 5.
+
+---
+
+## 3. Pratinjau dokumen di halaman review
+
+### 3.1 Masalah
+
+Sebelum ini, operator mengoreksi angka di form sambil **mengingat** tampilan PO. Itu sumber
+kesalahan yang tidak perlu, dan juga melemahkan klaim human-in-the-loop: koreksi tanpa
+dokumen acuan bukan verifikasi.
+
+### 3.2 Solusi
+
+Halaman `/po/:id/review` kini dua kolom: dokumen di kiri (sticky), form di kanan.
+
+```
+┌───────────────────────┬──────────────────────────────┐
+│ Dokumen asli  [Unduh] │ Nomor PO   [mesin 0.97] [___] │
+│ ┌───────────────────┐ │ Tanggal    [mesin 0.99] [___] │
+│ │                   │ │ Subtotal   [mesin 0.88] [___] │
+│ │  (iframe PDF)     │ │ Total      [mesin 0.91] [___] │
+│ │                   │ │ ── item ──                    │
+│ └───────────────────┘ │ [Simpan koreksi]              │
+└───────────────────────┴──────────────────────────────┘
+```
+
+Endpoint baru:
+
+| Rute | Isi |
+|---|---|
+| `GET /po/:id/document` | `inline` — untuk `<iframe>` |
+| `GET /po/:id/document/download` | `attachment` — untuk arsip |
+
+Keduanya **wajib login**: berkas PO memuat data pengadaan.
+
+### 3.3 Cara server menyiapkan berkas
+
+```text
+job → attachment_id → attachments.file_path → data/uploads/<sha>.<ext>
+   ├─ PDF   → dikirim apa adanya
+   ├─ PNG   → dikirim langsung sebagai image/png (peramban menampilkan)
+   └─ JPEG  → dirangkai menjadi PDF satu halaman oleh `pdf_merge`
+```
+
+**Mengapa merakit PDF sendiri, bukan memakai crate?** Kebutuhannya satu halaman berisi satu
+gambar. Menambah crate PDF (dan rantai dependensinya) untuk itu tidak sepadan, dan risiko
+kode yang belum pernah dikompilasi lebih besar. `pdf_merge` menulis sekitar 120 baris:
+objek catalog/pages/page/contents/image + tabel xref.
+
+Bagian yang paling mudah salah adalah **tabel xref**: offset meleset satu byte membuat PDF
+tampil kosong **tanpa pesan galat**. Karena itu ada test yang membaca kembali
+`startxref`, mem-parse offset, lalu memastikan setiap offset menunjuk ke `N 0 obj` yang
+benar. Logika yang sama juga diperiksa di mirror Python (`tools/web/preview_web.py`) dan
+hasilnya divalidasi dengan `pypdf` (1 halaman, MediaBox A4, XObject `/Im0` terdaftar).
+
+`templates/blank.pdf` (1 halaman A4 kosong, 741 byte) ikut di-commit sebagai acuan struktur
+dan diperiksa `verify_template` saat test — bila berkas itu hilang, test gagal, bukan
+pratinjau rusak diam-diam.
+
+### 3.4 Batas
+
+- Pratinjau hanya **halaman pertama** untuk berkas gambar (satu gambar = satu halaman).
+- PDF multi-halaman dikirim utuh; PDF hasil pindai yang perlu OCR **tidak** dirasterisasi di
+  jalur pratinjau (itu tugas `po-ocr::pdf::rasterize` saat ekstraksi) — jika berkas scan
+  tidak tampil di peramban, gunakan tombol **Unduh**.
+- Belum ada penyorotan kotak (`bbox`) hasil ekstraksi di atas gambar. Kolom `bbox_x0..y1`
+  sudah ada di skema, tetapi belum diisi pipeline; ini pekerjaan pengembangan berikutnya.
+
+---
+
+## 4. Antrean unggahan
+
+### 4.1 Alur lengkap
+
+```bash
+# 1. unggah lewat /upload  → tersimpan sebagai data/uploads/<sha256>.<ext>
+#    dan tercatat di tabel attachments (tanpa job)
+# 2. proses antrean
+cargo run -p po-app -- extract-queue --limit 10
+#    → untuk setiap lampiran tanpa job: OCR → LLM → validasi → simpan
+# 3. tinjau
+cargo run -p po-app -- serve   # /po?status=needs_review
+```
+
+`extract-queue` memakai fungsi ekstraksi yang **sama** dengan `extract` — tidak ada jalur
+kode kedua yang perlu diuji terpisah.
+
+### 4.2 Satu perbaikan penting: lampiran ganda
+
+Sebelum ini, berkas yang diunggah lewat web lalu diekstraksi menghasilkan **dua** baris
+`attachments` (satu dari unggahan, satu dari `create_job`). Akibatnya pratinjau bisa
+menunjuk salinan yang salah. Perbaikannya:
+
+- `pipeline::run_job` mencari lampiran tertua dengan SHA-256 yang sama
+  (`oldest_attachment_by_sha`) dan mengaitkan job ke lampiran itu (`link_job_attachment`);
+- pencarian memilih **yang tertua**, karena yang baru saja dibuat adalah salinan milik job
+  ini sendiri.
+
+Test yang menjaga: `eval robustness` + mirror Python bagian "antrean" (3 lampiran, 1 punya
+job → antrean = 2).
+
+---
+
+## 5. Yang harus dijalankan di laptop
+
+Sandbox pengembangan tidak memiliki `cargo`, jadi seluruh kode di dokumen ini **belum
+dikompilasi**. Urutan yang disarankan:
+
+```bash
+cargo check --workspace          # laporkan galat pertama yang muncul
+cargo test --workspace           # ±235 unit test
+cargo run -p eval -- robustness  # E6, tanpa API key
+cargo run -p eval -- run --provider mock
+cargo run -p po-app -- migrate && cargo run -p po-app -- seed-synthetic
+cargo run -p po-app -- serve     # uji pratinjau: buka /po/1/review
+```
+
+Bila `cargo check` gagal, kirimkan pesan galatnya. Perbaikan yang mungkin diperlukan biasanya
+berupa penyesuaian tanda tangan API crate (mis. `axum::body::Body`, `HeaderValue`), bukan
+perubahan desain.
+
+---
+
+## 6. Ringkasan bukti untuk BAB 5
+
+| Klaim | Bukti |
+|---|---|
+| Setiap percobaan tercatat lengkap | `eval/src/experiments.rs` (`Manifest`, `Environment`) + test `manifest_ditulis_lengkap` |
+| Angka mencurigakan diberi peringatan otomatis | `interpret()` + 4 test (mock, F1=1.000, identik, auto-accept salah) |
+| Berkas buruk ditolak dengan pesan jelas | `po-core::robustness` + 11 test + `eval robustness` |
+| Jenis berkas dibaca dari isi, bukan ekstensi | test `ekstensi_menyesatkan_tidak_menipu` |
+| Aturan ukuran/tipe tidak bercabang | `upload.rs::batas_ukuran_web_sama_dengan_aturan_bersama` |
+| Pratinjau PDF valid (xref benar) | `pdf_merge::offset_xref_menunjuk_ke_objek_yang_benar` + validasi `pypdf` |
+| Pratinjau tidak dapat diakses tanpa login | `document.rs::po_document` (cek sesi sebelum membaca berkas) |
+| Antrean tidak memproses berkas ganda | `oldest_attachment_by_sha` + mirror Python bagian antrean |

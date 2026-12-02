@@ -62,6 +62,25 @@ pub enum Command {
         prompt: String,
     },
 
+    /// Ekstrak semua berkas unggahan yang belum pernah diproses (antrean web).
+    ///
+    /// Alur yang disarankan: unggah lewat `/upload`, lalu jalankan perintah ini.
+    /// Ekstraksi sengaja **tidak** dijalankan di dalam request HTTP karena prosesnya
+    /// panjang (OCR + LLM) dan akan menahan koneksi peramban.
+    ExtractQueue {
+        /// Jumlah berkas maksimum yang diproses sekali jalan.
+        #[arg(long, default_value_t = 10)]
+        limit: i64,
+
+        /// Jangan simpan ke database (hanya tampilkan hasil).
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Versi prompt yang dipakai (`v1`|`v2`).
+        #[arg(long, default_value = "v2")]
+        prompt: String,
+    },
+
     /// Periksa kesiapan lingkungan (Tesseract, Poppler, API key, database).
     Doctor,
 

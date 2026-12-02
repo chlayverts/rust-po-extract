@@ -15,6 +15,8 @@
 //! - [`money`] — tipe `Rupiah` dan parser angka Indonesia ("1.250.000,00" → 1250000)
 //! - [`date`] — parser tanggal Indonesia ("20 November 2026" → 2026-11-20)
 //! - [`npwp`] — normalisasi NPWP 15 digit
+//! - [`robustness`] — pemeriksaan awal berkas untuk uji ketahanan (E6): tolak berkas
+//!   kosong/terenkripsi/terlalu besar dengan pesan yang dapat ditindaklanjuti
 //! - [`normalize`] — pembersihan teks, nomor PO, nama supplier, satuan
 //! - [`schema`] — kontrak JSON antara LLM dan aplikasi (raw + ternormalisasi)
 //! - [`validate`] — aturan V1–V8 (aritmatika & format)
@@ -26,6 +28,7 @@ pub mod date;
 pub mod money;
 pub mod normalize;
 pub mod npwp;
+pub mod robustness;
 pub mod schema;
 pub mod supplier_match;
 pub mod validate;

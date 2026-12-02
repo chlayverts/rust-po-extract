@@ -24,19 +24,26 @@ help:
 	@echo "  Uji"
 	@echo "    make test             cargo test --workspace"
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
-	@echo "    make verify-all       dataset-verify + db-verify (tanpa Rust)"
+	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
+	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"
 	@echo "    make doctor           periksa kesiapan lingkungan (Tesseract, Poppler, API key)"
 	@echo "    make extract-demo     ekstraksi satu PO sintetis (mock, tanpa API key)"
 	@echo "    make eval             evaluasi akurasi seluruh dataset (biner Rust)"
 	@echo "    make eval-preview     pratinjau evaluasi (mirror Python, tanpa Rust)"
+	@echo "    make eval-robust      uji ketahanan berkas E6 (tanpa API key)"
+	@echo "    make eval-compare     bandingkan prompt v1 vs v2 (butuh API key)"
+	@echo "    make eval-summary     ringkasan seluruh manifest percobaan"
 	@echo ""
 	@echo "  Aplikasi"
 	@echo "    make migrate          po-app migrate"
 	@echo "    make seed             po-app seed (data contoh kecil)"
 	@echo "    make seed-synthetic   po-app seed-synthetic (54 PO sintetis)"
 	@echo "    make status           ringkasan PO per status"
+	@echo "    make serve            jalankan server web (0.0.0.0:3000)"
+	@echo "    make user             buat akun admin (butuh PO_PASSWORD)"
+	@echo "    make queue            ekstrak antrean unggahan (extract-queue)"
 	@echo ""
 
 # ---------------------------------------------------------------- setup
@@ -163,3 +170,27 @@ user:
 .PHONY: web-preview
 web-preview:
 	python3 tools/web/preview_web.py
+
+# ---------------------------------------------------------------- eksperimen (D2/E6)
+.PHONY: eval-robust
+eval-robust:
+	cargo run -p eval -- robustness
+
+.PHONY: eval-compare
+eval-compare:
+	@if [ -z "$$OPENAI_API_KEY" ]; then \
+		echo "✘ OPENAI_API_KEY belum diset."; \
+		echo "  E2/E3 membandingkan prompt & model, jadi butuh provider sungguhan."; \
+		echo "  Tanpa API key, jalankan: make eval-preview"; \
+		exit 1; \
+	fi
+	cargo run -p eval -- compare --provider openai --prompts "$${PROMPTS:-v1,v2}"
+
+.PHONY: eval-summary
+eval-summary:
+	cargo run -p eval -- experiments
+
+# ---------------------------------------------------------------- antrean unggahan
+.PHONY: queue
+queue:
+	cargo run -p po-app -- extract-queue --limit "$${LIMIT:-10}"

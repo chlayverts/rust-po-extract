@@ -20,6 +20,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/07-setup-dan-database.md`](07-setup-dan-database.md) | Pemasangan Rust/Tesseract/Poppler, konfigurasi `.env`, perintah database | Saat menyiapkan laptop |
 | [`docs/08-pipeline-ekstraksi.md`](08-pipeline-ekstraksi.md) | Alur OCR → LLM → validasi, perintah CLI, hasil pratinjau, batas eksperimen | Saat menjalankan & menulis BAB 4–5 |
 | [`docs/09-web-dan-ulasan.md`](09-web-dan-ulasan.md) | Lapisan web Axum (SSR + JSON API), auth sesi & RBAC, halaman review human-in-the-loop, batas keamanan | Saat membangun/menunjukkan sistem & BAB 4 |
+| [`docs/10-eksperimen-dan-pratinjau.md`](10-eksperimen-dan-pratinjau.md) | Harness eksperimen E1–E6 + manifest, uji ketahanan berkas, pratinjau dokumen di halaman review, antrean unggahan | Saat menjalankan eksperimen & menulis BAB 5 |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
 | [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |
@@ -94,6 +95,8 @@ sebelum ditanya soal UI.
 | `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
 | Pipeline + CLI `extract`/`doctor` | ✅ selesai | Fase C3 |
 | Biner `eval` + metrik | ✅ selesai | Fase D1 |
+| Harness E1–E6 + manifest + tafsir otomatis | ✅ kode selesai, belum dikompilasi | Fase D2 — lihat `docs/10` |
+| Uji ketahanan E6 + pratinjau dokumen + antrean | ✅ kode selesai, belum dikompilasi | Fase D6 — lihat `docs/10` |
 | Web (Axum SSR + JSON API), auth, RBAC | ✅ kode selesai, belum dikompilasi | Fase C4–C7 — lihat `docs/09` |
 | Antarmuka Leptos (WASM) | ⬜ belum | Ditunda; JSON API `/api/*` sudah tersedia |
 

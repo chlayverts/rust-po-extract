@@ -141,6 +141,35 @@ pub async fn review_form(
         body.push_str("<div class=\"flash info\">Peran Anda hanya dapat melihat. Formulir dinonaktifkan.</div>");
     }
 
+    // Apakah dokumen sumber tersedia? Bila tidak, panel pratinjau diganti keterangan —
+    // menampilkan `<iframe>` berisi halaman galat hanya membingungkan operator.
+    let has_doc = matches!(super::document::source_file(&state, po_id).await, Ok(Some(_)));
+
+    // --- Tata letak dua kolom: dokumen di kiri, form di kanan ---
+    //
+    // Panel dokumen dibuat `sticky` agar tetap terlihat saat operator menggulir form
+    // yang panjang. Inilah inti kegunaan halaman ini: membandingkan angka di form dengan
+    // angka di dokumen asli tanpa berpindah jendela.
+    body.push_str("<div class=\"split\">");
+    if has_doc {
+        body.push_str(&format!(
+            "<aside class=\"docpanel\"><div class=\"dochead\"><h2>Dokumen asli</h2>\
+             <a class=\"btn ghost small\" href=\"/po/{po_id}/document/download\">Unduh</a></div>\
+             <iframe class=\"docframe\" src=\"/po/{po_id}/document\" title=\"Pratinjau dokumen PO\" \
+             loading=\"lazy\"></iframe>\
+             <p class=\"hint\">Pratinjau memakai berkas sumber terakhir yang diekstraksi. \
+             JPEG dirangkai menjadi PDF satu halaman oleh server; PNG ditampilkan langsung.</p></aside>"
+        ));
+    } else {
+        body.push_str(&format!(
+            "<aside class=\"docpanel\"><div class=\"dochead\"><h2>Dokumen asli</h2></div>\
+             <div class=\"docframe placeholder\"><p>Belum ada berkas sumber untuk PO ini.</p>\
+             <p class=\"hint\">Berkas muncul setelah PO diunggah lewat <a href=\"/upload\">halaman unggah</a> \
+             dan diproses dengan <code>po-app extract-queue</code>.</p></div></aside>"
+        ));
+    }
+    body.push_str("<div class=\"reviewpane\">");
+
     // --- Form koreksi ---
     body.push_str(&format!(
         "<form method=\"post\" action=\"/po/{}/review\" class=\"reviewform{}\">",
@@ -208,6 +237,9 @@ pub async fn review_form(
         ));
         body.push_str("</div></section>");
     }
+
+    // tutup panel kanan + tata letak dua kolom
+    body.push_str("</div></div>");
 
     Ok(Html(layout(
         &format!("Tinjau {}", po.po_number),

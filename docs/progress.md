@@ -137,3 +137,46 @@ Format singkat:
   2. `cargo test --workspace` (total 207 unit test; 36 di antaranya baru untuk web & auth);
   3. jalankan `serve`, uji alur: login → daftar → review → koreksi → audit → setujui;
   4. E1–E6 (akurasi OCR/LLM di 30 dokumen scan/foto).
+
+## 2026-12-02 (lanjutan 4) — Fase D2–D6: eksperimen, ketahanan, pratinjau, antrean
+
+- Dilakukan:
+  - **Harness eksperimen** (`eval/src/experiments.rs`): setiap percobaan menulis
+    `manifest.json` (konfigurasi + kondisi lingkungan + hasil) ke
+    `eval/experiments/<kode>-<label>/`, plus `report.md`.
+  - **Subperintah `eval`**: `run`, `compare` (E2 prompt, E3 model, E4 OCR),
+    `robustness` (E6), `experiments` (ringkasan). Perilaku lama tanpa subperintah tetap.
+  - **Tafsir otomatis**: peringatan yang dihasilkan dari data (provider mock, F1 = 1.000,
+    hasil identik, auto-accept salah) sehingga tabel BAB 5 tidak ditafsirkan terlalu jauh.
+  - **`po-core::robustness`**: pemeriksaan awal berkas (E6) — kosong, terlalu besar, jenis
+    tak dikenal, PDF terenkripsi, PDF terpotong, berkas kecil, batas halaman. Dipakai oleh
+    halaman unggah, pipeline, dan biner `eval` (satu aturan, tiga pemakai).
+  - **Pratinjau dokumen** di halaman review: tata letak dua kolom (dokumen kiri, form kanan),
+    endpoint `/po/:id/document` dan `/document/download` (wajib login, header `nosniff`).
+  - **`pdf_merge`**: perakit PDF satu halaman dari JPEG dengan tabel xref yang benar;
+    `templates/blank.pdf` (741 byte) sebagai acuan struktur, divalidasi `pypdf`.
+  - **Antrean unggahan**: `po-app extract-queue`, `repo::pending_uploads`; perbaikan
+    lampiran ganda lewat `oldest_attachment_by_sha` + `link_job_attachment`.
+  - `po-llm::provider_from_config_with_prompt` agar E2 benar-benar membandingkan template
+    prompt dari folder `prompts/`, bukan prompt bawaan provider.
+- Keputusan:
+  - Eksperimen **wajib** punya manifest. Tanpa itu angka BAB 5 tidak dapat dilacak.
+  - Jenis berkas ditentukan dari **isi** (magic bytes), bukan ekstensi — ekstensi mudah
+    dipalsukan dan menghasilkan pesan galat yang menyesatkan.
+  - Batas ukuran berkas hanya punya satu definisi (`po_core::robustness::MAX_FILE_BYTES`),
+    diuji agar halaman unggah tidak punya angka sendiri.
+  - PDF pratinjau dirakit sendiri (±120 baris) daripada menambah crate PDF: kebutuhan satu
+    halaman satu gambar tidak sepadan dengan rantai dependensi baru.
+  - `extract-queue` memakai fungsi ekstraksi yang sama dengan `extract` — tidak ada jalur
+    kode kedua.
+- Masalah & solusi:
+  - `templates/blank.pdf` versi pertama menyebut `3 0 obj` di dalam komentar sehingga
+    pencarian offset menemukan komentar (bukan objek) dan `pypdf` gagal membaca. Solusi:
+    komentar tidak boleh memuat pola `N 0 obj`; offset dihitung dari badan objek.
+  - `eval` sempat memakai `eval.rs` sebagai nama modul + biner `eval` → bentrok nama crate
+    (`cargo` menolak crate bin yang mengimpor dirinya sendiri). Modul dinamai
+    `experiments`.
+- Batas jujur: E2/E3 tidak bermakna dengan provider `mock`; pratinjau hanya halaman pertama
+  untuk berkas gambar; sorotan `bbox` belum ada (kolom tersedia, pipeline belum mengisi).
+- Selanjutnya: jalankan `cargo check`/`cargo test` di laptop, lalu E1–E6 dengan dataset
+  asli/anonymized dan LLM sungguhan.
