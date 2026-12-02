@@ -25,7 +25,7 @@ help:
 	@echo "    make test             cargo test --workspace"
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
 	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
-	@echo "    make ci               dorong ke GitHub lalu tunggu hasiL rust-ci (butuh gh + toolchain? tidak)"
+	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"
@@ -105,8 +105,12 @@ db-verify:
 	python3 tools/db/check_schema_parity.py
 	python3 tools/db/init_sqlite.py --verify-only
 
+.PHONY: annotate-errors
+annotate-errors:
+	python3 tools/ci/annotate_errors.py --self-test
+
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test
+verify-all: dataset-verify db-verify web-preview d4-test annotate-errors
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
