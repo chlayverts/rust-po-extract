@@ -822,8 +822,15 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
         .collect();
     entries.sort();
 
-    println!("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept | Dokumen |");
-    println!("|---|---|---|---|---|---:|");
+    let mut md = String::from("# Ringkasan seluruh percobaan\n\n");
+    md.push_str(
+        "Dihasilkan oleh `eval experiments` dari manifest di folder ini. Setiap baris dapat \
+         dilacak kembali ke `manifest.json` di subfoldernya.\n\n",
+    );
+    md.push_str("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept | Dokumen |\n");
+    md.push_str("|---|---|---|---|---|---:|\n");
+
+    let mut jumlah_baris = 0usize;
     for e in entries {
         let path = e.join("manifest.json");
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
@@ -831,35 +838,64 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
             eprintln!("⚠ manifest tidak terbaca: {}", path.display());
             continue;
         };
+        jumlah_baris += 1;
+
         // Manifest E6 (kalibrasi) hanya merekam konfigurasi — satu percobaan menghasilkan
         // banyak baris, satu per ambang. Mencetak F1 0.000 untuk baris itu akan terbaca
         // sebagai "model gagal total", padahal angkanya ada di report.md E6.
         let mode = m.result.config.as_ref().map(|c| c.mode.as_str()).unwrap_or("");
-        if m.code == "E6" || mode == "calibrate" {
-            println!(
-                "| {} | {} | — | — | — | {} |",
-                m.label, m.code, m.documents
-            );
-            continue;
-        }
-        // Percobaan yang dilewati (mis. tanpa Tesseract) juga bukan F1 0.000.
-        if mode == "skipped" {
-            println!("| {} | {} | dilewati | — | — | {} |", m.label, m.code, m.documents);
-            continue;
-        }
-        println!(
-            "| {} | {} | {:.3} | {:.1}% | {} | {} |",
-            m.label,
-            m.code,
-            m.result.f1_micro,
-            m.result.exact_rate() * 100.0,
-            m.result
-                .auto_accept_precision
-                .map(|p| format!("{p:.3}"))
-                .unwrap_or_else(|| "—".into()),
-            m.documents
-        );
+        let baris = if m.code == "E6" || mode == "calibrate" {
+            format!("| {} | {} | — | — | — | {} |", m.label, m.code, m.documents)
+        } else if mode == "skipped" {
+            // Percobaan yang dilewati (mis. tanpa Tesseract) juga bukan F1 0.000.
+            format!("| {} | {} | dilewati | — | — | {} |", m.label, m.code, m.documents)
+        } else {
+            format!(
+                "| {} | {} | {:.3} | {:.1}% | {} | {} |",
+                m.label,
+                m.code,
+                m.result.f1_micro,
+                m.result.exact_rate() * 100.0,
+                m.result
+                    .auto_accept_precision
+                    .map(|p| format!("{p:.3}"))
+                    .unwrap_or_else(|| "—".into()),
+                m.documents
+            )
+        };
+        md.push_str(&baris);
+        md.push('\n');
     }
+
+    if jumlah_baris == 0 {
+        anyhow::bail!("tidak ada manifest.json yang terbaca di {}", dir.display());
+    }
+
+    // Peringatan dari manifest dikumpulkan: inilah bahan "batasan penelitian" di BAB 5,
+    // dan peringatan yang sama berulang di setiap percobaan cukup ditulis sekali.
+    let mut unik: Vec<String> = Vec::new();
+    for e in std::fs::read_dir(&dir)?.flatten() {
+        let path = e.path().join("manifest.json");
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let Ok(m) = serde_json::from_str::<Manifest>(&text) else { continue };
+        for w in m.warnings {
+            if !unik.contains(&w) {
+                unik.push(w);
+            }
+        }
+    }
+    if !unik.is_empty() {
+        md.push_str("\n## Peringatan yang harus dibawa ke BAB 5\n\n");
+        for w in &unik {
+            md.push_str(&format!("- {w}\n"));
+        }
+    }
+
+    let out = dir.join("summary.md");
+    std::fs::write(&out, &md)?;
+    print!("{md}");
+    println!();
+    println!("ringkasan: {}", out.display());
     Ok(())
 }
 
