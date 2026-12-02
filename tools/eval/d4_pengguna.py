@@ -342,7 +342,13 @@ def parse_comparison(path: Path) -> tuple[list[str], list[dict[str, float]]]:
     for l in baris[2:]:
         sel = [c.strip() for c in l.strip("|").split("|")]
         if len(sel) != len(header):
-            continue
+            # Sel bergeser berarti tabel hasil Rust tidak konsisten; mengambil sebagian
+            # baris akan menghasilkan grafik yang tampak benar dengan angka yang salah.
+            raise SystemExit(
+                f"✘ baris tabel tidak sejajar dengan header ({len(sel)} vs {len(header)} sel):\n"
+                f"  {l.strip()}\n"
+                "  Periksa laporan hasil `eval compare` sebelum membuat grafik."
+            )
         row: dict[str, float] = {}
         for nama, nilai in zip(header, sel):
             m = re.match(r"^-?\d+(?:\.\d+)?", nilai.replace("%", "").replace(",", "."))
@@ -350,6 +356,8 @@ def parse_comparison(path: Path) -> tuple[list[str], list[dict[str, float]]]:
                 row[nama] = float(m.group(0))
         if row:
             rows.append(row)
+    if not rows:
+        raise SystemExit(f"✘ {path} tidak memuat baris data yang bisa dibaca.")
     return header, rows
 
 
@@ -588,6 +596,20 @@ def _self_test() -> int:
     cek(rows[0].get("F1 mikro") == 0.912, "F1 baris pertama harus 0.912")
     cek("Presisi auto-accept" in header, "kolom presisi harus terdeteksi")
     cek(pendek("prompt=v2, model=gpt-4o-mini, teks=tesseract", 20).endswith("…"), "label panjang dipendekkan")
+
+    # Baris yang selnya tidak sejajar harus menggagalkan parsing, bukan dilewati diam-diam:
+    # grafik dari baris sebagian akan tampak benar tetapi angkanya salah kolom.
+    rusak = Path("/tmp/_d4_self_test_rusak.md")
+    rusak.write_text(
+        "| Percobaan | F1 mikro |\n|---|---:|\n| A | 0.912 | 100.0% |\n", encoding="utf-8"
+    )
+    try:
+        parse_comparison(rusak)
+        galat.append("baris tak sejajar harus ditolak")
+    except SystemExit as e:
+        cek("tidak sejajar" in str(e), f"pesan harus menjelaskan penyebab: {e}")
+    finally:
+        rusak.unlink(missing_ok=True)
 
     if galat:
         print("✘ self-test gagal:")
