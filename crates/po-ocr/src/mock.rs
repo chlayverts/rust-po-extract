@@ -148,7 +148,14 @@ mod tests {
         let img = dir.join("source.png");
         std::fs::write(&img, b"bukan gambar sungguhan").unwrap();
         let mut f = std::fs::File::create(dir.join("source.txt")).unwrap();
-        writeln!(f, "PURCHASE ORDER No. PO : PO/2026/00777").unwrap();
+        // Teks pendamping harus melewati ambang `MIN_USABLE_CHARS` (40); satu baris pendek
+        // membuat `is_usable()` bernilai false dan test gagal karena panjang, bukan logika.
+        writeln!(
+            f,
+            "PURCHASE ORDER No. PO : PO/2026/00777\nSupplier: PT Sinar Abadi Teknik\n\
+             Total: Rp 1.110.000"
+        )
+        .unwrap();
 
         let engine = MockOcrEngine::new(0.9);
         let res = engine.recognize(&img).await.unwrap();
