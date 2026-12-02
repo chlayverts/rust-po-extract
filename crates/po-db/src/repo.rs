@@ -338,6 +338,50 @@ pub async fn insert_fields(
     Ok(())
 }
 
+/// Kaitkan job ke lampiran yang SUDAH ada (unggahan lewat web) alih-alih membuat
+/// baris `attachments` baru.
+///
+/// Diperlukan karena dua jalur berbeda dapat menghasilkan job ekstraksi:
+/// - `create_job` — berkas dari CLI, lampiran dibuat di sini;
+/// - `extract` dari antrean unggahan — lampiran sudah tercatat, hanya perlu dikaitkan.
+///
+/// Tanpa ini, satu berkas yang diunggah lalu diekstraksi akan muncul dua kali di
+/// `attachments`, dan pratinjau dokumen bisa menunjuk salinan yang salah.
+pub async fn link_job_attachment(
+    pool: &SqlitePool,
+    job_id: i64,
+    attachment_id: i64,
+) -> Result<(), DbError> {
+    let affected = sqlx::query("UPDATE extraction_jobs SET attachment_id = ?1 WHERE id = ?2")
+        .bind(attachment_id)
+        .bind(job_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if affected == 0 {
+        return Err(DbError::NotFound(format!("job #{job_id}")));
+    }
+    Ok(())
+}
+
+/// Cari lampiran **tertua** dengan SHA-256 tertentu.
+///
+/// Dipakai saat berkas diekstraksi: bila berkas yang sama pernah diunggah lewat web,
+/// lampiran unggahan itulah yang harus ditunjuk pratinjau. Versi terbaru bisa jadi
+/// salinan yang baru saja dibuat `create_job` untuk ekstraksi ini sendiri.
+pub async fn oldest_attachment_by_sha(
+    pool: &SqlitePool,
+    sha256: &str,
+) -> Result<Option<i64>, DbError> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1",
+    )
+    .bind(sha256)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| r.0))
+}
+
 /// Selesaikan job: set status akhir, skor keseluruhan, dan waktu selesai.
 pub async fn finish_job(
     pool: &SqlitePool,
@@ -601,6 +645,30 @@ pub async fn latest_job_for_file(
 pub async fn latest_jobs(pool: &SqlitePool, limit: i64) -> Result<Vec<ExtractionJobRow>, DbError> {
     let rows = sqlx::query_as::<_, ExtractionJobRow>(
         "SELECT * FROM extraction_jobs ORDER BY id DESC LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Lampiran unggahan yang **belum** pernah diekstraksi (antrean kerja).
+///
+/// Kriteria: belum ada satu pun job yang menunjuk lampiran ini. Job `queued` dibuat
+/// `create_job` tepat saat ekstraksi dimulai, jadi begitu satu berkas diproses ia
+/// otomatis keluar dari antrean. Diurutkan dari unggahan tertua — antrean yang adil.
+pub async fn pending_uploads(
+    pool: &SqlitePool,
+    limit: i64,
+) -> Result<Vec<AttachmentRow>, DbError> {
+    let rows = sqlx::query_as::<_, AttachmentRow>(
+        "SELECT a.*
+           FROM attachments a
+          WHERE NOT EXISTS (
+                SELECT 1 FROM extraction_jobs j WHERE j.attachment_id = a.id
+          )
+          ORDER BY a.id ASC
+          LIMIT ?1",
     )
     .bind(limit)
     .fetch_all(pool)

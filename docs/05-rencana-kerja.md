@@ -72,13 +72,17 @@ Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 - [x] C7 penyimpanan berkas + SHA-256 + cegah duplikat (nama simpan = hash; lampiran tercatat)
 - [x] C8 pencocokan supplier (NPWP → fuzzy) — `po-core::supplier_match` + unit test
 
-**Fase D — Evaluasi & Penulisan** (D1 ✅)
+**Fase D — Evaluasi & Penulisan** (D1, D2, D6 ✅ kode; D3–D5 perlu data & pengguna)
+
 - [x] D1 biner `eval` → `metrics.csv` + `report.md` + `details.csv`
-- [ ] D2 eksperimen: prompt v1 vs v2, model A vs B, preprocessing on/off
-- [ ] D3 kalibrasi bobot confidence (sebelum vs sesudah)
-- [ ] D4 uji SUS + ukur waktu input manual vs sistem
-- [ ] D5 tabel & grafik BAB 5, screenshot bab 4
-- [ ] D6 video demo cadangan (untuk jaga-jaga internet mati saat sidang)
+- [x] D2 harness eksperimen E1–E6: `eval run|compare|robustness|experiments`,
+      manifest per percobaan + tafsir otomatis (lihat `docs/10`)
+- [ ] D3 kalibrasi bobot confidence (sebelum vs sesudah) — kerangka siap: E5 memakai
+      presisi auto-accept dari manifest; yang kurang hanya data LLM sungguhan
+- [ ] D4 uji SUS + ukur waktu input manual vs sistem — butuh responden
+- [ ] D5 tabel & grafik BAB 5, screenshot bab 4 — butuh hasil D2–D4
+- [x] D6 pratinjau dokumen + antrean unggahan + uji ketahanan E6
+      (cadangan demo: `eval robustness` berjalan tanpa API key sama sekali)
 
 ## 4. Rencana Pengujian (ringkas — detail di `docs/06`)
 

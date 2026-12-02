@@ -119,6 +119,66 @@ impl Default for LlmOptions {
 /// Pilih provider dari konfigurasi.
 ///
 /// Kunci API dibaca dari environment dengan nama baku; nilai tidak pernah dicetak ke log.
+/// Provider dari konfigurasi **dengan template prompt eksplisit** (E2: prompt v1 vs v2).
+///
+/// Versi tanpa `prompt` memakai prompt bawaan di dalam provider; versi ini menyuntikkan
+/// template dari folder `prompts/` sehingga perbedaan hasil benar-benar disebabkan oleh
+/// prompt, bukan oleh perbedaan kode. Provider `mock` mengabaikan template (keluarannya
+/// heuristik) — itu dicatat sebagai peringatan di laporan eksperimen.
+pub fn provider_from_config_with_prompt(
+    choice: &str,
+    model: Option<&str>,
+    options: LlmOptions,
+    prompt: Option<crate::prompt::PromptPair>,
+) -> Result<Box<dyn LlmProvider>, LlmError> {
+    match choice {
+        "mock" => Ok(Box::new(mock::MockProvider::deterministic())),
+        "openai" => {
+            let key = std::env::var("OPENAI_API_KEY")
+                .map_err(|_| LlmError::MissingApiKey("openai".into()))?;
+            if key.trim().is_empty() {
+                return Err(LlmError::MissingApiKey("openai".into()));
+            }
+            let p = http::OpenAiProvider::new(key, model.unwrap_or("gpt-4o-mini"), options);
+            Ok(Box::new(match prompt {
+                Some(prompt) => p.with_prompt(prompt),
+                None => p,
+            }))
+        }
+        "groq" => {
+            let key =
+                std::env::var("GROQ_API_KEY").map_err(|_| LlmError::MissingApiKey("groq".into()))?;
+            if key.trim().is_empty() {
+                return Err(LlmError::MissingApiKey("groq".into()));
+            }
+            let p = http::OpenAiProvider::compatible(
+                "groq",
+                "https://api.groq.com/openai/v1/chat/completions",
+                key,
+                model.unwrap_or("llama-3.3-70b-versatile"),
+                options,
+            );
+            Ok(Box::new(match prompt {
+                Some(prompt) => p.with_prompt(prompt),
+                None => p,
+            }))
+        }
+        "gemini" => {
+            let key = std::env::var("GEMINI_API_KEY")
+                .map_err(|_| LlmError::MissingApiKey("gemini".into()))?;
+            if key.trim().is_empty() {
+                return Err(LlmError::MissingApiKey("gemini".into()));
+            }
+            let p = http::GeminiProvider::new(key, model.unwrap_or("gemini-2.0-flash"), options);
+            Ok(Box::new(match prompt {
+                Some(prompt) => p.with_prompt(prompt),
+                None => p,
+            }))
+        }
+        other => Err(LlmError::UnknownProvider(other.to_string())),
+    }
+}
+
 pub fn provider_from_config(
     choice: &str,
     model: Option<&str>,

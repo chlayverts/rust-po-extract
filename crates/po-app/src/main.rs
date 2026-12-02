@@ -14,6 +14,7 @@
 mod cli;
 mod config;
 mod doctor;
+mod pdf_merge;
 mod pipeline;
 mod web;
 
@@ -97,6 +98,14 @@ async fn main() -> Result<()> {
             run_extract(&cfg, &files, dry_run, json, dump_text, &prompt).await?;
         }
 
+        Command::ExtractQueue {
+            limit,
+            dry_run,
+            prompt,
+        } => {
+            run_extract_queue(&cfg, limit, dry_run, &prompt).await?;
+        }
+
         Command::Serve { bind } => {
             run_serve(&cfg, bind.as_deref()).await?;
         }
@@ -120,6 +129,55 @@ async fn main() -> Result<()> {
         }
     }
 
+    Ok(())
+}
+
+/// Implementasi perintah `extract-queue`: proses antrean unggahan.
+async fn run_extract_queue(
+    cfg: &config::Config,
+    limit: i64,
+    dry_run: bool,
+    prompt_version: &str,
+) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    let pending = po_db::repo::pending_uploads(&pool, limit).await?;
+    if pending.is_empty() {
+        println!("✔ antrean kosong — tidak ada berkas unggahan yang belum diekstraksi");
+        return Ok(());
+    }
+
+    println!("▶ {} berkas di antrean\n", pending.len());
+
+    let mut files: Vec<std::path::PathBuf> = Vec::with_capacity(pending.len());
+    for att in &pending {
+        let full = std::path::Path::new(&cfg.upload_dir).join(&att.file_path);
+        println!(
+            "  #{:<3} {:<40} {:>7} KB  {}",
+            att.id,
+            att.file_name.as_str(),
+            att.size_bytes / 1024,
+            if full.exists() { "" } else { "(hilang dari disk)" }
+        );
+        if full.exists() {
+            files.push(full);
+        }
+    }
+
+    if files.is_empty() {
+        eprintln!("\n✘ tidak ada berkas yang dapat diproses (semua hilang dari folder unggahan)");
+        return Ok(());
+    }
+
+    println!();
+    run_extract(cfg, &files, dry_run, false, false, prompt_version).await?;
+
+    if !dry_run {
+        println!(
+            "\n✔ antrean diproses. Tinjau hasilnya di: po-app serve → http://localhost:3000/po?status=needs_review"
+        );
+    }
     Ok(())
 }
 
@@ -301,6 +359,9 @@ async fn run_extract(
                     } else {
                         println!("  tidak disimpan otomatis → menunggu review operator");
                     }
+                }
+                Err(pipeline::PipelineError::Rejected { code, message }) => {
+                    eprintln!("✘ ditolak [{code}]: {message}");
                 }
                 Err(e) => eprintln!("✘ {e}"),
             }

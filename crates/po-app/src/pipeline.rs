@@ -321,6 +321,10 @@ pub enum PipelineError {
     #[error("gagal membaca berkas: {0}")]
     Read(String),
 
+    /// Berkas ditolak pada pemeriksaan awal (E6) — sebelum OCR/LLM dipanggil.
+    #[error("{code}: {message}")]
+    Rejected { code: &'static str, message: String },
+
     #[error("OCR gagal: {0}")]
     Ocr(String),
 
@@ -368,6 +372,21 @@ pub async fn run_job(
 ) -> Result<JobOutcome, PipelineError> {
     let started = Instant::now();
 
+    // 0. Pemeriksaan awal (E6): tolak berkas kosong/terenkripsi/terlalu besar sebelum
+    //    OCR dan LLM dipanggil. Menolak lebih awal berarti tidak ada biaya API dan
+    //    tidak ada job sampah di database.
+    match po_core::robustness::precheck_path(file) {
+        po_core::robustness::Precheck::Accepted { notes, .. } => {
+            for n in notes {
+                tracing::warn!(file = %file.display(), "{n}");
+            }
+        }
+        po_core::robustness::Precheck::Rejected { code, message } => {
+            tracing::warn!(file = %file.display(), code, "{message}");
+            return Err(PipelineError::Rejected { code, message });
+        }
+    }
+
     // 1. Baca berkas + hash (deteksi duplikat di kemudian hari)
     let bytes = std::fs::read(file).map_err(|e| PipelineError::Read(format!("{}: {e}", file.display())))?;
     let sha = sha256_hex(&bytes);
@@ -403,6 +422,7 @@ pub async fn run_job(
             Some("teks OCR terlalu pendek"),
         )
         .await?;
+        tracing::warn!("{}", po_core::robustness::short_text_advice(text_len));
         return Err(PipelineError::OcrTooShort { chars: text_len });
     }
 
@@ -417,6 +437,22 @@ pub async fn run_job(
             return Err(PipelineError::Llm(msg));
         }
     };
+
+    // Kaitkan job ke lampiran yang sudah tercatat (unggahan web) bila ada. Lihat
+    // `repo::link_job_attachment` untuk alasannya.
+    // `create_job` baru saja membuat lampiran dengan hash yang sama, jadi hasil
+    // pencarian bisa berupa lampiran milik job ini sendiri. Pilih yang **paling lama**
+    // (id terkecil, yaitu unggahan pertama) agar pratinjau menunjuk berkas asli, bukan
+    // salinan yang dibuat ulang setiap ekstraksi.
+    match po_db::repo::oldest_attachment_by_sha(pool, &sha).await {
+        Ok(Some(att)) => {
+            if let Err(e) = po_db::repo::link_job_attachment(pool, job_id, att).await {
+                tracing::warn!(error = %e, "gagal mengaitkan job ke lampiran");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "gagal mencari lampiran berdasarkan hash"),
+    }
 
     po_db::repo::set_job_llm(
         pool,

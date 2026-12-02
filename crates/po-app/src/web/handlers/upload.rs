@@ -25,8 +25,10 @@ use crate::web::handlers::WebError;
 use crate::web::templates::{esc, layout};
 use crate::web::AppState;
 
-/// 20 MB — satu PO hasil pindai biasanya < 2 MB.
-pub const MAX_BYTES: usize = 20 * 1024 * 1024;
+/// Batas ukuran berkas. Nilainya **diambil dari `po_core::robustness`** agar aturan
+/// yang sama dipakai halaman unggah, CLI `extract`, dan uji ketahanan E6 — bukan tiga
+/// angka berbeda yang bisa saling menyimpang.
+pub const MAX_BYTES: usize = po_core::robustness::MAX_FILE_BYTES;
 
 const ALLOWED_EXT: [&str; 4] = ["pdf", "png", "jpg", "jpeg"];
 
@@ -115,21 +117,19 @@ pub async fn upload_submit(
             .await
             .map_err(|e| WebError::BadRequest(format!("berkas tidak terbaca: {e}")))?;
 
-        if bytes.is_empty() {
-            return Err(WebError::BadRequest("berkas kosong".into()));
-        }
-        if bytes.len() > MAX_BYTES {
-            return Err(WebError::BadRequest(format!(
-                "berkas melebihi batas {} MB",
-                MAX_BYTES / (1024 * 1024)
-            )));
-        }
-
-        // Cek tanda tangan berkas sederhana: PDF harus diawali "%PDF".
-        if ext == "pdf" && !bytes.starts_with(b"%PDF") {
-            return Err(WebError::BadRequest(
-                "berkas berekstensi .pdf tetapi isinya bukan PDF".into(),
-            ));
+        // Pemeriksaan awal bersama (E6): berkas kosong, ukuran, jenis isi (dari sihir
+        // berkas, bukan ekstensi), dan PDF terenkripsi.
+        // Memakai fungsi yang sama dengan pipeline berarti pesan galat di web dan CLI
+        // konsisten — dan aturan tidak bisa "lupa diperbarui" di salah satu tempat.
+        match po_core::robustness::precheck_bytes(&file_name, &bytes) {
+            po_core::robustness::Precheck::Accepted { notes, .. } => {
+                for n in notes {
+                    tracing::info!(file = %file_name, "{n}");
+                }
+            }
+            po_core::robustness::Precheck::Rejected { code, message } => {
+                return Err(WebError::BadRequest(format!("{message} ({code})")));
+            }
         }
 
         let sha = crate::pipeline::sha256_hex(&bytes);
@@ -278,6 +278,36 @@ mod tests {
         let panjang = "a".repeat(300);
         let s = sanitize_file_name(&panjang, "pdf");
         assert!(s.len() <= 85, "nama harus dipotong, dapat {}", s.len());
+    }
+
+    #[test]
+    fn berkas_kosong_dan_terlalu_besar_ditolak_lewat_precheck() {
+        use po_core::robustness::{precheck_bytes, Precheck};
+        assert!(matches!(
+            precheck_bytes("a.pdf", b""),
+            Precheck::Rejected { .. }
+        ));
+        let besar = vec![0u8; MAX_BYTES + 1];
+        assert!(matches!(
+            precheck_bytes("a.pdf", &besar),
+            Precheck::Rejected { .. }
+        ));
+    }
+
+    #[test]
+    fn batas_ukuran_web_sama_dengan_aturan_bersama() {
+        // Bila salah satu angka diubah, test ini gagal — mencegah aturan bercabang.
+        assert_eq!(MAX_BYTES, po_core::robustness::MAX_FILE_BYTES);
+    }
+
+    #[test]
+    fn pdf_terenkripsi_ditolak_sebelum_disimpan() {
+        use po_core::robustness::precheck_bytes;
+        let mut v = b"%PDF-1.7\n".to_vec();
+        v.resize(50 * 1024, b' ');
+        v.extend_from_slice(b"trailer << /Encrypt 9 0 R >>\n%%EOF");
+        let r = precheck_bytes("rahasia.pdf", &v);
+        assert_eq!(r.code(), "E6-ENCRYPTED");
     }
 
     #[test]

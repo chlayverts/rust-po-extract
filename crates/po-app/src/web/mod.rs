@@ -75,6 +75,12 @@ pub fn router(state: AppState) -> Router {
         .route("/po", get(handlers::po_list::po_list))
         .route("/po/:id", get(handlers::po_detail::po_detail))
         .route("/po/:id/review", get(handlers::review::review_form).post(handlers::review::review_submit))
+        // Pratinjau dokumen: halaman review menampilkannya di panel kiri.
+        .route("/po/:id/document", get(handlers::document::po_document))
+        .route(
+            "/po/:id/document/download",
+            get(handlers::document::po_document_download),
+        )
         .route("/po/:id/approve", post(handlers::review::approve))
         .route("/upload", get(handlers::upload::upload_form).post(handlers::upload::upload_submit))
         .route("/healthz", get(handlers::health::healthz))

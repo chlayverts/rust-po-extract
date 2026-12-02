@@ -79,6 +79,20 @@ pub struct PoItemRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AttachmentRow {
+    pub id: i64,
+    pub po_id: Option<i64>,
+    pub job_id: Option<i64>,
+    pub file_path: String,
+    pub file_name: String,
+    pub mime_type: String,
+    pub size_bytes: i64,
+    pub sha256: String,
+    pub page_count: Option<i64>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ExtractionJobRow {
     pub id: i64,
     pub po_id: Option<i64>,

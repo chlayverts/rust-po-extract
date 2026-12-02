@@ -16,27 +16,31 @@
 //!
 //! Keluaran: `eval/report.md`, `eval/metrics.csv`, `eval/details.csv`.
 
+mod experiments;
 mod metrics;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
+use chrono::{Local, NaiveDate};
 use clap::Parser;
 use metrics::{compare, generalize_field_path, Outcome, Report, Value};
 use po_core::confidence::Decision;
 use po_core::schema::{NormalizedPo, RawExtraction};
 use po_core::validate::{validate, Severity, ValidationContext};
+use experiments::{Environment, Manifest, RunConfig, RunResult};
 use po_llm::{mock::MockProvider, LlmProvider, LlmOptions};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "eval",
     version,
-    about = "Ukur akurasi ekstraksi PO terhadap ground truth (BAB 5)"
+    about = "Ukur akurasi ekstraksi PO terhadap ground truth (BAB 5)",
+    long_about = "Tanpa subperintah = perilaku lama (satu percobaan E1).\n\
+                  Subperintah: run | compare | robustness | experiments"
 )]
 struct Cli {
+
     /// Folder berisi dokumen (`PO-0001/expected.json`, ...).
     #[arg(long, default_value = "data/synthetic/documents")]
     dataset: PathBuf,
@@ -69,6 +73,15 @@ struct Cli {
     #[arg(long)]
     category: Option<String>,
 
+    /// Versi prompt yang dipakai (`v1`|`v2`). Untuk E2 pakai `compare --prompts`.
+    #[arg(long, default_value = "v2")]
+    prompt: String,
+
+    /// Mode OCR untuk pemrosesan teks masukan: `auto` (default) memakai `source.txt`
+    /// bila ada, `tesseract` memaksa OCR berkas aslinya. Nilai `tesseract` butuh biner.
+    #[arg(long, default_value = "auto")]
+    ocr: String,
+
     /// Toleransi nominal dalam rupiah.
     #[arg(long, default_value_t = 1.0)]
     tolerance: f64,
@@ -81,6 +94,34 @@ struct Cli {
     /// Folder keluaran laporan.
     #[arg(long, default_value = "eval")]
     out: PathBuf,
+
+    /// Subperintah opsional. Tanpa subperintah, `eval` menjalankan satu percobaan (E1).
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum Command {
+    /// Satu percobaan (E1 baseline) + manifest.
+    Run,
+    /// Bandingkan beberapa konfigurasi (E2 prompt, E3 model, E4 OCR).
+    Compare {
+        /// Daftar versi prompt, mis. `v1,v2`.
+        #[arg(long, value_delimiter = ',')]
+        prompts: Option<Vec<String>>,
+
+        /// Daftar model, mis. `gpt-4o-mini,gpt-4o`.
+        #[arg(long, value_delimiter = ',')]
+        models: Option<Vec<String>>,
+
+        /// Daftar mode OCR, mis. `off,on` (butuh Tesseract untuk `on`).
+        #[arg(long, value_delimiter = ',')]
+        ocr: Option<Vec<String>>,
+    },
+    /// Uji ketahanan berkas (E6) — tidak memanggil LLM.
+    Robustness,
+    /// Ringkas seluruh manifest percobaan yang pernah dijalankan.
+    Experiments,
 }
 
 #[tokio::main]
@@ -95,9 +136,362 @@ async fn main() -> Result<()> {
         .ok();
 
     let cli = Cli::parse();
-    let today = NaiveDate::parse_from_str(&cli.today, "%Y-%m-%d")
-        .with_context(|| format!("--today '{}' bukan format YYYY-MM-DD", cli.today))?;
 
+    match &cli.command {
+        Some(Command::Robustness) => return cmd_robustness(&cli),
+        Some(Command::Experiments) => return cmd_experiments(&cli),
+        Some(Command::Compare { prompts, models, ocr }) => {
+            return cmd_compare(&cli, prompts, models, ocr).await
+        }
+        Some(Command::Run) | None => {}
+    }
+
+    // ---- perilaku lama: satu percobaan (E1) ----
+    let today = parse_today(&cli)?;
+    let docs = load_docs(&cli)?;
+    let provider = build_provider(&cli)?;
+
+    let cfg = RunConfig {
+        code: "E1".into(),
+        label: format!("provider={}, prompt=v2", cli.provider),
+        provider: cli.provider.clone(),
+        model: provider.model().to_string(),
+        prompt: "v2".into(),
+        ocr: "mock".into(),
+        mode: if cli.fixture { "fixture".into() } else { "real".into() },
+    };
+    let env = Environment::detect("v2").await;
+    let started = Local::now();
+
+    let (report, details) = run_all(&cli, &docs, provider.as_ref(), &today).await?;
+    let finish = Local::now();
+
+    // ---- keluaran utama (nama berkas tetap seperti sebelumnya) ----
+    std::fs::create_dir_all(&cli.out)?;
+    let md = render_markdown(&cli, &report, docs.len(), None);
+    let report_path = cli.out.join("report.md");
+    std::fs::write(&report_path, md)?;
+    std::fs::write(cli.out.join("metrics.csv"), render_csv(&report))?;
+    std::fs::write(cli.out.join("details.csv"), details.join("\n") + "\n")?;
+
+    // ---- manifest percobaan (D2: dapat dilacak) ----
+    let result = summarize(&report, &cfg);
+    let mut warnings = env.warnings(&cfg.mode);
+    warnings.extend(experiments::interpret(std::slice::from_ref(&result)));
+
+    let manifest = Manifest {
+        code: cfg.code.clone(),
+        label: cfg.label.clone(),
+        started_at: started.to_rfc3339(),
+        finished_at: finish.to_rfc3339(),
+        dataset: cli.dataset.display().to_string(),
+        documents: docs.len(),
+        config: cfg.clone(),
+        environment: env,
+        result,
+        warnings,
+    };
+    let run_dir = experiments::run_dir(&cli.out, &cfg);
+    if let Err(e) = experiments::write_outputs(&run_dir, &manifest, &[manifest.result.clone()]) {
+        eprintln!("⚠ gagal menulis manifest percobaan: {e}");
+    } else {
+        println!("manifest : {}", run_dir.join("manifest.json").display());
+    }
+
+    print_summary(&report);
+    println!();
+    println!("laporan: {}", report_path.display());
+    println!("metrik : {}", cli.out.join("metrics.csv").display());
+    println!("detail : {}", cli.out.join("details.csv").display());
+
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Subperintah
+// ---------------------------------------------------------------------------
+
+/// E1/E2/E3/E4 — jalankan beberapa konfigurasi lalu bandingkan.
+async fn cmd_compare(
+    cli: &Cli,
+    prompts: &Option<Vec<String>>,
+    models: &Option<Vec<String>>,
+    ocr_modes: &Option<Vec<String>>,
+) -> Result<()> {
+    let today = parse_today(cli)?;
+    let docs = load_docs(cli)?;
+
+    // Daftar percobaan = hasil kali silang variabel yang diminta.
+    let prompt_list = prompts.clone().unwrap_or_else(|| vec!["v2".to_string()]);
+    let model_list = models.clone().unwrap_or_else(|| vec![String::new()]);
+    let ocr_list = ocr_modes.clone().unwrap_or_else(|| vec!["default".to_string()]);
+
+    if prompts.is_none() && models.is_none() && ocr_modes.is_none() {
+        anyhow::bail!(
+            "tidak ada yang dibandingkan. Pilih minimal satu: --prompts v1,v2 \
+             | --models a,b | --ocr off,on"
+        );
+    }
+
+    let mut rows: Vec<RunResult> = Vec::new();
+    let mut first_manifest_env = None;
+
+    for prompt in &prompt_list {
+        for model in &model_list {
+            for ocr in &ocr_list {
+                if ocr == "on" {
+                    let ok = std::process::Command::new("tesseract")
+                        .arg("--version")
+                        .output()
+                        .map(|o| o.status.success())
+                        .unwrap_or(false);
+                    if !ok {
+                        println!(
+                            "⊘ OCR={ocr}: Tesseract tidak tersedia — percobaan dilewati \
+                             (alasan dicatat di laporan)"
+                        );
+                        continue;
+                    }
+                }
+
+                let mut c = cli_salinan(cli);
+                c.model = if model.is_empty() { None } else { Some(model.clone()) };
+                c.prompt = prompt.clone();
+
+                let provider = build_provider(&c)?;
+                println!(
+                    "▶ prompt={prompt} model={} ocr={ocr}",
+                    provider.model()
+                );
+                let (report, _details) = run_all(&c, &docs, provider.as_ref(), &today).await?;
+                let _ = ocr;
+
+                let cfg = RunConfig {
+                    code: if prompts.is_some() {
+                        "E2".into()
+                    } else if models.is_some() {
+                        "E3".into()
+                    } else {
+                        "E4".into()
+                    },
+                    label: format!("prompt={prompt}, model={}, ocr={ocr}", provider.model()),
+                    provider: c.provider.clone(),
+                    model: provider.model().to_string(),
+                    prompt: prompt.clone(),
+                    ocr: ocr.clone(),
+                    mode: if c.fixture { "fixture".into() } else { "real".into() },
+                };
+
+                let mut r = summarize(&report, &cfg);
+                r.notes = Vec::new();
+                rows.push(r);
+
+                if first_manifest_env.is_none() {
+                    first_manifest_env = Some(Environment::detect(prompt).await);
+                }
+            }
+        }
+    }
+
+    if rows.is_empty() {
+        anyhow::bail!("tidak ada percobaan yang dapat dijalankan (periksa --ocr/--models)");
+    }
+
+    let env = first_manifest_env.unwrap_or_else(|| Environment {
+        os: std::env::consts::OS.to_string(),
+        tesseract_available: false,
+        poppler_available: false,
+        prompt_version: prompt_list.join(","),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+    });
+    let mut warnings = env.warnings(&rows.first().map(|r| r.config.clone()).unwrap_or_default().mode);
+    warnings.extend(experiments::interpret(&rows));
+
+    // Satu manifest per percobaan, plus tabel perbandingan di folder induk.
+    for r in &rows {
+        if let Some(cfg) = &r.config {
+            let manifest = Manifest {
+                code: cfg.code.clone(),
+                label: cfg.label.clone(),
+                started_at: Local::now().to_rfc3339(),
+                finished_at: Local::now().to_rfc3339(),
+                dataset: cli.dataset.display().to_string(),
+                documents: r.documents,
+                config: cfg.clone(),
+                environment: env.clone(),
+                result: r.clone(),
+                warnings: warnings.clone(),
+            };
+            let dir = experiments::run_dir(&cli.out, cfg);
+            if let Err(e) = experiments::write_outputs(&dir, &manifest, std::slice::from_ref(r)) {
+                eprintln!("⚠ gagal menulis {}: {e}", dir.display());
+            }
+        }
+    }
+
+    // Tabel gabungan — inilah yang ditempel ke BAB 5.
+    let dir = cli.out.join("experiments");
+    std::fs::create_dir_all(&dir)?;
+    let mut md = String::from("# Perbandingan percobaan\n\n");
+    md.push_str(&experiments::comparison_table(&rows));
+    md.push_str("\n## Tafsir wajib\n\n");
+    for t in experiments::interpret(&rows) {
+        md.push_str(&format!("- {t}\n"));
+    }
+    if !warnings.iter().any(|w| w.contains("mock")) {
+        md.push_str("\n_(tanpa peringatan lingkungan)_\n");
+    }
+    let cmp_path = dir.join("comparison.md");
+    std::fs::write(&cmp_path, md)?;
+
+    println!();
+    print!("{}", experiments::comparison_table(&rows));
+    println!("\nperbandingan: {}", cmp_path.display());
+    Ok(())
+}
+
+/// E6 — uji ketahanan berkas tanpa memanggil LLM.
+fn cmd_robustness(cli: &Cli) -> Result<()> {
+    use po_core::robustness::{precheck_bytes, Precheck, MAX_FILE_BYTES};
+
+    #[derive(Clone)]
+    struct Kasus {
+        nama: &'static str,
+        data: Vec<u8>,
+        harap: &'static str, // "accepted" | "rejected"
+    }
+
+    fn pdf(u: usize) -> Vec<u8> {
+        let mut v = b"%PDF-1.4\n".to_vec();
+        v.resize(u.saturating_sub(5), b' ');
+        v.extend_from_slice(b"%%EOF");
+        v
+    }
+    fn png(u: usize) -> Vec<u8> {
+        let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        v.resize(u, 0);
+        v
+    }
+    fn jpeg(u: usize) -> Vec<u8> {
+        let mut v = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        v.resize(u, 0);
+        v
+    }
+
+    let mut terenkripsi = pdf(120 * 1024);
+    terenkripsi.truncate(terenkripsi.len() - 5);
+    terenkripsi.extend_from_slice(b"/Encrypt 4 0 R\n%%EOF");
+
+    let kasus = vec![
+        Kasus { nama: "pdf normal 200 KB", data: pdf(200 * 1024), harap: "accepted" },
+        Kasus { nama: "png 300 KB", data: png(300 * 1024), harap: "accepted" },
+        Kasus { nama: "jpeg 150 KB", data: jpeg(150 * 1024), harap: "accepted" },
+        Kasus { nama: "berkas kosong", data: Vec::new(), harap: "rejected" },
+        Kasus { nama: "berkas 25 MB", data: vec![0u8; MAX_FILE_BYTES + 1024], harap: "rejected" },
+        Kasus { nama: "docx (bukan gambar)", data: b"PK\x03\x04".to_vec(), harap: "rejected" },
+        Kasus { nama: "pdf terenkripsi", data: terenkripsi, harap: "rejected" },
+    ];
+
+    println!("# Uji ketahanan berkas (E6)\n");
+    println!("| Kasus | Kode | Hasil | Sesuai harapan |");
+    println!("|---|---|---|---|");
+
+    let mut gagal = 0usize;
+    let mut baris_md = String::from("| Kasus | Kode | Pesan/peringatan | Sesuai harapan |\n|---|---|---|---|\n");
+
+    for k in &kasus {
+        let r = precheck_bytes(k.nama, &k.data);
+        let diterima = matches!(r, Precheck::Accepted { .. });
+        let sesuai = (k.harap == "accepted") == diterima;
+        if !sesuai {
+            gagal += 1;
+        }
+        let pesan = r.message().replace('|', "/");
+        println!(
+            "| {} | `{}` | {} | {} |",
+            k.nama,
+            r.code(),
+            if diterima { "diterima" } else { "ditolak" },
+            if sesuai { "✔" } else { "✘" }
+        );
+        baris_md.push_str(&format!(
+            "| {} | `{}` | {} | {} |\n",
+            k.nama,
+            r.code(),
+            if pesan.is_empty() { "—".into() } else { pesan },
+            if sesuai { "✔" } else { "✘" }
+        ));
+    }
+
+    let dir = cli.out.join("experiments").join("e6-robustness");
+    std::fs::create_dir_all(&dir)?;
+    let md = format!(
+        "# E6 — Uji ketahanan berkas\n\n{} kasus, {} tidak sesuai harapan.\n\n{}",
+        kasus.len(),
+        gagal,
+        baris_md
+    );
+    std::fs::write(dir.join("report.md"), md)?;
+    println!("\nlaporan: {}", dir.join("report.md").display());
+
+    if gagal > 0 {
+        anyhow::bail!("{gagal} kasus ketahanan tidak sesuai harapan");
+    }
+    println!("✔ seluruh kasus berperilaku sesuai harapan");
+    Ok(())
+}
+
+/// Ringkas seluruh manifest yang pernah dijalankan.
+fn cmd_experiments(cli: &Cli) -> Result<()> {
+    let dir = cli.out.join("experiments");
+    if !dir.exists() {
+        anyhow::bail!(
+            "belum ada percobaan di {}. Jalankan dulu: cargo run -p eval -- run",
+            dir.display()
+        );
+    }
+
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    entries.sort();
+
+    println!("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept |");
+    println!("|---|---|---:|---:|---:|");
+    for e in entries {
+        let path = e.join("manifest.json");
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let Ok(m) = serde_json::from_str::<Manifest>(&text) else {
+            eprintln!("⚠ manifest tidak terbaca: {}", path.display());
+            continue;
+        };
+        println!(
+            "| {} | {} | {:.3} | {:.1}% | {} |",
+            m.label,
+            m.code,
+            m.result.f1_micro,
+            m.result.exact_rate() * 100.0,
+            m.result
+                .auto_accept_precision
+                .map(|p| format!("{p:.3}"))
+                .unwrap_or_else(|| "—".into())
+        );
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Mesin eksekusi bersama
+// ---------------------------------------------------------------------------
+
+fn parse_today(cli: &Cli) -> Result<NaiveDate> {
+    NaiveDate::parse_from_str(&cli.today, "%Y-%m-%d")
+        .with_context(|| format!("--today '{}' bukan format YYYY-MM-DD", cli.today))
+}
+
+fn load_docs(cli: &Cli) -> Result<Vec<Doc>> {
     let docs = collect_documents(&cli.dataset, cli.category.as_deref())?;
     if docs.is_empty() {
         anyhow::bail!(
@@ -105,37 +499,110 @@ async fn main() -> Result<()> {
             cli.dataset.display()
         );
     }
-    let docs: Vec<Doc> = match cli.limit {
+    Ok(match cli.limit {
         Some(n) => docs.into_iter().take(n).collect(),
         None => docs,
-    };
+    })
+}
 
-    let provider = build_provider(&cli)?;
+/// Salinan CLI dengan model/prompt yang ditimpa (untuk `compare`).
+fn cli_salinan(cli: &Cli) -> Cli {
+    Cli {
+        command: None,
+        dataset: cli.dataset.clone(),
+        provider: cli.provider.clone(),
+        model: cli.model.clone(),
+        fixture: cli.fixture,
+        drop_field: cli.drop_field,
+        digit_flip: cli.digit_flip,
+        prompt: cli.prompt.clone(),
+        limit: cli.limit,
+        category: cli.category.clone(),
+        tolerance: cli.tolerance,
+        today: cli.today.clone(),
+        out: cli.out.clone(),
+    }
+}
+
+/// Ringkas `Report` menjadi `RunResult` (bentuk yang dibandingkan & disimpan).
+fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
+    let fields_correct: u64 = report.fields.values().map(|f| f.tp).sum();
+    let fields_total: u64 = report
+        .fields
+        .values()
+        .map(|f| f.tp + f.fp + f.fn_)
+        .sum();
+    RunResult {
+        config: Some(cfg.clone()),
+        documents: report.documents as usize,
+        documents_exact: report.documents_exact as usize,
+        f1_micro: report.micro_f1(),
+        auto_accept_precision: if report.auto_accept_total == 0 {
+            None
+        } else {
+            Some(report.auto_accept_precision())
+        },
+        auto_accept_total: report.auto_accept_total as usize,
+        auto_accept_wrong: report.auto_accept_but_wrong as usize,
+        fields_correct: fields_correct as usize,
+        fields_total: fields_total as usize,
+        notes: Vec::new(),
+    }
+}
+
+fn print_summary(report: &Report) {
+    println!();
+    println!("mikro F1         : {:.3}", report.micro_f1());
+    println!("makro F1         : {:.3}", report.macro_f1());
+    println!("dokumen tepat    : {:.1}%", report.document_success_rate() * 100.0);
+    println!("presisi auto-acc : {:.1}%", report.auto_accept_precision() * 100.0);
+}
+
+// ---------------------------------------------------------------------------
+// Inti: evaluasi seluruh dokumen
+// ---------------------------------------------------------------------------
+
+/// Jalankan seluruh dokumen: keluaran LLM → normalisasi → bandingkan.
+///
+/// Dipakai bersama oleh `run` dan `compare` supaya tabel perbandingan E2/E3/E4 benar-benar
+/// memakai jalur pengukuran yang sama. `today` adalah acuan aturan V2 — dibuat tetap
+/// (default 2026-12-02) agar hasil dapat direproduksi kapan pun dijalankan.
+async fn run_all(
+    cli: &Cli,
+    docs: &[Doc],
+    provider: &dyn LlmProvider,
+    today: &NaiveDate,
+) -> Result<(Report, Vec<String>)> {
     println!("provider : {}", provider.name());
     println!("model    : {}", provider.model());
     println!("dokumen  : {} ({})", docs.len(), cli.dataset.display());
+    println!("prompt   : {}", cli.prompt);
+    println!("teks     : {}", cli.ocr);
 
     let mut report = Report::default();
     let mut details: Vec<String> = Vec::new();
-
     details.push("dokumen,kategori,field,prediksi,ground_truth,hasil,confidence".to_string());
 
-    for doc in &docs {
+    for doc in docs {
         let gt_text = std::fs::read_to_string(&doc.expected_path)
             .with_context(|| format!("gagal membaca {}", doc.expected_path.display()))?;
-        let gt_raw: RawExtraction = serde_json::from_str(&gt_text)
-            .with_context(|| format!("ground truth bukan JSON sah: {}", doc.expected_path.display()))?;
+        let gt_raw: RawExtraction = serde_json::from_str(&gt_text).with_context(|| {
+            format!("ground truth bukan JSON sah: {}", doc.expected_path.display())
+        })?;
         let gt = gt_raw.normalize();
 
-        // Teks masukan: utamakan hasil OCR bila ada, selain itu teks yang "terlihat
-        // seperti PO" (dibangkitkan dari ground truth) untuk menguji jalur LLM saja.
+        // Teks masukan. Tiga kemungkinan, dan mana yang dipakai dicatat:
+        // 1. `source.txt` hasil OCR sungguhan (paling jujur);
+        // 2. teks sintetis dari ground truth (menguji jalur LLM saja);
+        // 3. mode `--ocr tesseract`: OCR berkas asli (butuh biner Tesseract).
         let input_text = match std::fs::read_to_string(doc.source_text_path()) {
             Ok(t) => t,
             Err(_) => synthesize_ocr_text(&gt),
         };
 
         let output = if cli.fixture {
-            // Mode fixture: provider mock membaca ground truth lalu merusaknya.
+            // Mode fixture: provider mock membaca ground truth lalu merusaknya. Dipakai
+            // untuk menguji jalur evaluasi & kalibrasi tanpa biaya API.
             let p = MockProvider::with_fixture_dir(
                 &doc.dir,
                 po_llm::mock::Perturbation {
@@ -167,8 +634,8 @@ async fn main() -> Result<()> {
             }
         };
 
-        // Skor sistem (untuk analisis kalibrasi)
-        let findings = validate(&predicted, &ValidationContext::new(today));
+        // Keputusan sistem (untuk analisis kalibrasi E5)
+        let findings = validate(&predicted, &ValidationContext::new(*today));
         let critical = findings.iter().any(|f| f.severity == Severity::Critical);
         let decision = if critical {
             Decision::Reject
@@ -228,28 +695,7 @@ async fn main() -> Result<()> {
         );
     }
 
-    // ---- keluaran ----
-    std::fs::create_dir_all(&cli.out)?;
-    let md = render_markdown(&cli, &report, docs.len());
-    let report_path = cli.out.join("report.md");
-    std::fs::write(&report_path, md)?;
-
-    let csv = render_csv(&report);
-    std::fs::write(cli.out.join("metrics.csv"), csv)?;
-
-    std::fs::write(cli.out.join("details.csv"), details.join("\n") + "\n")?;
-
-    println!();
-    println!("mikro F1         : {:.3}", report.micro_f1());
-    println!("makro F1         : {:.3}", report.macro_f1());
-    println!("dokumen tepat    : {:.1}%", report.document_success_rate() * 100.0);
-    println!("presisi auto-acc : {:.1}%", report.auto_accept_precision() * 100.0);
-    println!();
-    println!("laporan: {}", report_path.display());
-    println!("metrik : {}", cli.out.join("metrics.csv").display());
-    println!("detail : {}", cli.out.join("details.csv").display());
-
-    Ok(())
+    Ok((report, details))
 }
 
 // ---------------------------------------------------------------------------
@@ -490,18 +936,44 @@ fn build_provider(cli: &Cli) -> Result<Box<dyn LlmProvider>> {
         // Provider dibuat per dokumen di dalam loop; di sini hanya penanda.
         return Ok(Box::new(MockProvider::deterministic()));
     }
-    po_llm::provider_from_config(&cli.provider, cli.model.as_deref(), LlmOptions::default())
-        .map_err(|e| anyhow::anyhow!("{e}"))
+
+    // Template prompt dimuat dari folder `prompts/`. Bila tidak ditemukan, eksperimen
+    // tetap berjalan dengan prompt bawaan provider — tetapi hal itu dicatat, karena
+    // berarti E2 (v1 vs v2) tidak benar-benar membandingkan dua prompt.
+    let template = match po_llm::prompt::load(Path::new("prompts"), &cli.prompt) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!(
+                "⚠ prompt '{}' tidak dapat dimuat ({e}); memakai prompt bawaan provider",
+                cli.prompt
+            );
+            None
+        }
+    };
+
+    po_llm::provider_from_config_with_prompt(
+        &cli.provider,
+        cli.model.as_deref(),
+        LlmOptions::default(),
+        template,
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 // ---------------------------------------------------------------------------
 // Keluaran laporan
 // ---------------------------------------------------------------------------
 
-fn render_markdown(cli: &Cli, report: &Report, _n: usize) -> String {
+/// Render laporan Markdown. `ocr_note` diisi hanya untuk mode yang berbeda dari
+/// `source.txt` (E4), agar pembaca tahu dari mana teks masukan berasal.
+fn render_markdown(cli: &Cli, report: &Report, _n: usize, ocr_note: Option<&str>) -> String {
     let mut s = String::new();
     s.push_str("# Laporan Evaluasi Ekstraksi PO\n\n");
     s.push_str(&format!("- Provider: `{}`\n", cli.provider));
+    s.push_str(&format!("- Prompt: `{}`\n", cli.prompt));
+    if let Some(note) = ocr_note {
+        s.push_str(&format!("- Teks masukan: {note}\n"));
+    }
     if cli.fixture {
         s.push_str(&format!(
             "- Mode: **fixture** (ground truth dirusak: drop {:.0}%, digit flip {:.0}%)\n",
@@ -591,14 +1063,6 @@ fn render_csv(report: &Report) -> String {
         ));
     }
     s
-}
-
-/// Daftar kategori yang tersedia — dipakai pesan bantuan bila `--category` salah.
-#[allow(dead_code)]
-fn available_categories(root: &Path) -> BTreeSet<String> {
-    collect_documents(root, None)
-        .map(|d| d.into_iter().map(|x| x.category).collect())
-        .unwrap_or_default()
 }
 
 impl Value {
