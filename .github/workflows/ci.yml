@@ -147,6 +147,17 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Log test diunggah sebagai artefak: halaman log GitHub tidak selalu dapat diunduh
+      # (blob storage terpisah), sedangkan artefak bisa.
+      - name: Unggah log test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-test-log
+          path: /tmp/cargo-test.log
+          if-no-files-found: ignore
+          retention-days: 5
+
       - name: Unggah laporan evaluasi
         if: always()
         uses: actions/upload-artifact@v4
