@@ -67,7 +67,9 @@ jobs:
           set -o pipefail
           # `--no-fail-fast`: satu crate yang gagal tidak menyembunyikan kegagalan crate lain,
           # sehingga satu putaran CI bisa memunculkan semua masalah sekaligus.
-          cargo test --workspace --no-fail-fast 2>&1 | tee /tmp/cargo-test.log \
+          # `--color never`: kode warna ANSI membuat baris "error[E0308]" tidak cocok dengan
+          # pola grep mana pun, sehingga kegagalan hanya tampil sebagai "exit code 1".
+          cargo test --workspace --no-fail-fast --color never 2>&1 | tee /tmp/cargo-test.log \
             | python3 tools/ci/annotate_errors.py --tests --max 20
 
       # Dua jalur keluaran: anotasi (tampil di PR/commit) dan job summary (tampil di
