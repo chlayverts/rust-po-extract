@@ -102,6 +102,17 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
+      # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
+      # bukan karena kodenya salah.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bangun dataset sintetis
+        run: |
+          make setup-py
+          make dataset
+
       - name: cargo run -p eval -- run (provider mock)
         run: cargo run -p eval -- run --provider mock --out /tmp/eval-ci
 
