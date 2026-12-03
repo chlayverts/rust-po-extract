@@ -14,7 +14,7 @@
 //! Modul-modulnya tinggal di `lib.rs` (lihat alasannya di sana): uji integrasi perlu
 //! merakit router web tanpa membuka port.
 
-use po_app::{cli, config, doctor, pdf_merge, pipeline, web};
+use po_app::{cli, config, doctor, pipeline, web};
 
 use anyhow::{Context, Result};
 use chrono::Local;
