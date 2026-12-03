@@ -62,53 +62,37 @@ jobs:
             | tee /tmp/cargo-check.json \
             | python3 tools/ci/annotate_errors.py --max 20
 
-      - name: cargo test (semua crate)
+      # Dijalankan **per crate** (bukan `--workspace`) agar crate yang gagal langsung
+      # diketahui dari anotasi, tanpa perlu membaca log mentah. Cakupannya sama: setiap
+      # biner test, doctest, dan test integrasi tiap crate tetap dieksekusi.
+      - name: cargo test per crate
         run: |
-          set -o pipefail
-          # `--no-fail-fast`: satu crate yang gagal tidak menyembunyikan kegagalan crate lain,
-          # sehingga satu putaran CI bisa memunculkan semua masalah sekaligus.
-          # `--color never`: kode warna ANSI membuat baris "error[E0308]" tidak cocok dengan
-          # pola grep mana pun, sehingga kegagalan hanya tampil sebagai "exit code 1".
-          cargo test --workspace --no-fail-fast --color never 2>&1 | tee /tmp/cargo-test.log \
-            | python3 tools/ci/annotate_errors.py --tests --max 20
-
-      # Dua jalur keluaran: anotasi (tampil di PR/commit) dan job summary (tampil di
-      # halaman run). Anotasi dari langkah `cargo test` bisa hilang bila keluarannya sangat
-      # panjang, jadi nama test yang gagal diulang di sini.
-      - name: Ringkas test gagal
-        if: failure()
-        run: |
-          {
-            echo "### Test gagal"
-            echo '```'
-            grep -E "^(test result|failures:|---- |test .* FAILED)" /tmp/cargo-test.log | head -40 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # Pesan panic setiap test yang gagal ikut dicetak: nama test saja tidak cukup
-          # untuk tahu apakah yang rusak asersinya atau kodenya.
-          grep -E "^(---- .* stdout ----|thread .* panicked|assertion|.* left:|.* right:)" \
-            /tmp/cargo-test.log | head -60 \
-            | while IFS= read -r l; do echo "::error::${l}"; done || true
-          # Cadangan: bila pola di atas tidak menangkap apa pun (mis. gagal saat link),
-          # 25 baris terakhir log tetap dianotasi agar penyebabnya tidak hilang.
-          if ! grep -qE "^(test .* FAILED|---- .* stdout ----)" /tmp/cargo-test.log; then
-            # Termasuk kegagalan yang bukan asersi: proses test abort/stack overflow,
-            # panic saat inisialisasi, atau galat runner.
-            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log \
-              | grep -n -E "^(error|failures:|thread )|panicked|SIGSEGV|stack overflow" \
-              | head -30 \
-              | while IFS= read -r l; do echo "::error::cargo test: ${l}"; done
-          fi
-
-      # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
-      # `macros` dari dev-dependencies. Kegagalan di sini berarti dev-deps kurang.
-      - name: cargo test per crate (memastikan dev-dependencies cukup)
-        run: |
+          gagal=0
           for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
             echo "::group::cargo test -p $p"
-            cargo test -p "$p"
+            if ! cargo test -p "$p" --no-fail-fast --color never 2>&1 | tee "/tmp/test-$p.log" \
+                 | python3 tools/ci/annotate_errors.py --tests --max 10; then
+              echo "::error::crate $p GAGAL — lihat anotasi test atau 10 baris terakhir log"
+              tail -n 10 "/tmp/test-$p.log" | while IFS= read -r l; do echo "::error::$p: $l"; done
+              gagal=1
+            fi
             echo "::endgroup::"
           done
+          exit $gagal
+
+      - name: Ringkas hasil test
+        if: always()
+        run: |
+          {
+            echo "### Hasil per crate"
+            echo "| crate | hasil |"
+            echo "|---|---|"
+            for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
+              ringkas=$(grep -h "^test result:" "/tmp/test-$p.log" 2>/dev/null \
+                | awk '{lulus+=$4; gagal+=$6} END {if (NR==0) printf "—"; else printf "%d lulus, %d gagal", lulus, gagal}')
+              echo "| $p | $ringkas |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: cargo run -p eval -- run (provider mock)
         run: cargo run -p eval -- run --provider mock --out /tmp/eval-ci
@@ -159,8 +143,8 @@ jobs:
       - name: Jejak kegagalan test
         if: failure()
         run: |
-          sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log 2>/dev/null \
-            | grep -n -i -E "FAILED|^error|panicked|abort|overflow|signal|rerun pass" -A2 \
+          sed -e 's/\x1b\[[0-9;]*m//g' /tmp/test-*.log 2>/dev/null \
+            | grep -E "^(FAILED|error|test .* FAILED)|panicked at|error\[" -A2 \
             | head -n 50 \
             | while IFS= read -r l; do echo "::error::jejak: ${l}"; done
 
@@ -171,7 +155,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cargo-test-log
-          path: /tmp/cargo-test.log
+          path: |
+            /tmp/test-*.log
+            /tmp/cargo-test.log
           if-no-files-found: ignore
           retention-days: 5
 
