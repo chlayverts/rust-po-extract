@@ -180,13 +180,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
+      # Bila langkah sebelumnya gagal (mis. galat kompilasi), folder ini belum pernah
+      # dibuat. Dulu `warn` membuat job yang gagal di kompilasi selalu memunculkan
+      # anotasi "No files were found" — derau yang menutupi sebab sebenarnya. Kegagalan
+      # eval sendiri sudah terlihat dari langkah yang merah.
       - name: Unggah laporan evaluasi
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: eval-report
           path: /tmp/eval-ci
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 7
 
   # Format & lint bersifat *penasihat* sampai seluruh kode bersih: kegagalan di sini
