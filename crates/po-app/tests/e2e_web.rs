@@ -210,7 +210,9 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     let ocr = po_ocr::engine_from_config("mock", None).expect("mesin OCR mock");
     let llm = po_llm::provider_from_config("mock", Some("uji"), po_llm::LlmOptions::default())
         .expect("provider LLM mock");
-    let outcome = po_app::run_job(&pool, &stored, ocr.as_ref(), &llm)
+    // `as_ref()` pada `Box<dyn Trait>` ambigu: ia memilih `AsRef`/`Borrow`, bukan
+    // `Deref`. Deref eksplisit (`&*`) memberi `&dyn Trait` yang diminta `run_job`.
+    let outcome = po_app::run_job(&pool, &stored, &*ocr, &*llm)
         .await
         .expect("pipeline berjalan sampai selesai");
 
