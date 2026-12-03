@@ -148,6 +148,22 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     );
     assert_eq!(headers.get(header::LOCATION).unwrap(), "/login");
 
+    // Semua halaman internal menolak anonim. Daftar ini sengaja eksplisit: kebocoran
+    // pertama (halaman review mengembalikan 200 berisi nominal PO) ditemukan justru
+    // karena uji ini memeriksa satu per satu, bukan hanya /po.
+    for path in ["/", "/po/1", "/po/1/review", "/api/pos", "/api/pos/1", "/api/stats"] {
+        let (status, _, _) = send(&app, Method::GET, path, None, None).await;
+        assert!(
+            status.is_redirection() || status == StatusCode::UNAUTHORIZED,
+            "{path} terbuka untuk pengunjung anonim (HTTP {status})"
+        );
+    }
+
+    // --- 2b. Halaman login sendiri tetap publik ---------------------------------
+    let (status, _, body) = send(&app, Method::GET, "/login", None, None).await;
+    assert_eq!(status, StatusCode::OK, "halaman login publik");
+    assert!(body.contains("Masuk"), "formulir login tampil: {body}");
+
     // --- 3. Login gagal tidak membocorkan apa pun -------------------------------
     let (status, headers, _) = send(
         &app,
@@ -296,6 +312,31 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
                 send(&app, Method::GET, &format!("/api/pos/{po_id}"), Some(&cookie), None).await;
             assert_eq!(status, StatusCode::OK, "API detail PO");
             assert!(body.contains("approved"), "API memantulkan status baru: {body}");
+
+            // Halaman detail PO: jalur yang tidak dilewati alur di atas.
+            let (status, _, body) =
+                send(&app, Method::GET, &format!("/po/{po_id}"), Some(&cookie), None).await;
+            assert_eq!(status, StatusCode::OK, "halaman detail PO");
+            assert!(body.contains("Riwayat"), "detail memuat riwayat job: {body}");
+
+            // Pratinjau dokumen asli (panel kiri halaman review). Poppler tidak
+            // terpasang di CI, jadi pipeline belum merasterisasi PDF → halaman ini
+            // menjawab 404 dengan pesan jelas. Yang diuji: **tidak** 500 dan pesannya
+            // menuntun, bukan membingungkan.
+            let (status, _, body) =
+                send(&app, Method::GET, &format!("/po/{po_id}/document"), Some(&cookie), None).await;
+            assert!(
+                status == StatusCode::OK || status == StatusCode::NOT_FOUND,
+                "pratinjau dokumen tidak boleh gagal 5xx (dapat {status})"
+            );
+            if status == StatusCode::OK {
+                assert!(body.starts_with("%PDF"), "pratinjau berupa PDF/PNG");
+            } else {
+                assert!(
+                    body.contains("belum ada berkas") || body.contains("tidak ditemukan"),
+                    "pesan 404 menjelaskan sebab: {body}"
+                );
+            }
         }
         None => {
             // Tidak ada PO (hasil mock tidak lolos ambang). Yang tetap harus benar:

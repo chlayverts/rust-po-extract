@@ -45,7 +45,10 @@ pub async fn health(State(state): State<AppState>) -> Json<Value> {
 }
 
 /// `GET /api/stats`
-pub async fn stats(State(state): State<AppState>) -> Response {
+pub async fn stats(State(state): State<AppState>, CurrentUser(sess): CurrentUser) -> Response {
+    if sess.is_none() {
+        return json_error(WebError::Unauthorized);
+    }
     match po_db::repo::dashboard_stats(&state.db).await {
         Ok(s) => Json(json!({
             "total_po": s.total_po,
@@ -67,7 +70,13 @@ pub async fn stats(State(state): State<AppState>) -> Response {
 pub async fn list_pos(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
+    CurrentUser(sess): CurrentUser,
 ) -> Response {
+    // Kontrak JSON ini untuk antarmuka Leptos, bukan API publik: data PO hanya untuk
+    // pengguna yang sudah masuk. (Halaman HTML-nya juga sudah menolak anonim.)
+    if sess.is_none() {
+        return json_error(WebError::Unauthorized);
+    }
     let page = params
         .get("page")
         .and_then(|p| p.parse::<i64>().ok())
@@ -138,7 +147,14 @@ pub async fn list_pos(
 }
 
 /// `GET /api/pos/:id`
-pub async fn get_po(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+pub async fn get_po(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    CurrentUser(sess): CurrentUser,
+) -> Response {
+    if sess.is_none() {
+        return json_error(WebError::Unauthorized);
+    }
     let po_id = match parse_id(&id) {
         Ok(v) => v,
         Err(e) => return json_error(e),

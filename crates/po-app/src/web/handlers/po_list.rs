@@ -23,7 +23,12 @@ pub async fn po_list(
     Query(params): Query<HashMap<String, String>>,
     CurrentUser(sess): CurrentUser,
 ) -> Result<Html<String>, WebError> {
-    let view = view_of(sess.as_ref());
+    // Daftar PO adalah halaman kerja internal. Dulu halaman ini terbuka tanpa login
+    // (hanya tombol aksinya yang ditolak); uji e2e menangkapnya sebagai kebocoran data.
+    let Some(sess) = sess else {
+        return Err(WebError::Unauthorized);
+    };
+    let view = view_of(Some(&sess));
 
     let page = params
         .get("page")
