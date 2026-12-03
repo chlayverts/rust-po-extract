@@ -113,14 +113,25 @@ def main() -> int:
     args = ap.parse_args()
 
     out_root = DATA / "documents"
-    if out_root.exists() and not args.force:
-        existing = len(list(out_root.glob("PO-*")))
+    manifest_path = DATA / "manifest.json"
+    # Dataset dianggap lengkap hanya bila manifest DAN dokumennya ada. Folder sisa
+    # (mis. workspace yang ter-reset, atau build yang terhenti di tengah) pernah membuat
+    # `make dataset` berhenti dengan pesan "sudah ada" padahal isinya kosong, sehingga
+    # `make verify-all` gagal di manifest.json. Cek keduanya, bukan hanya folder.
+    existing = len(list(out_root.glob("PO-*"))) if out_root.exists() else 0
+    if existing and manifest_path.exists() and not args.force:
         print(
             f"Dataset sudah ada ({existing} dokumen) di {out_root}.\n"
             "Gunakan --force untuk membangun ulang.",
             file=sys.stderr,
         )
         return 1
+    if existing and not args.force:
+        print(
+            f"• folder {out_root.relative_to(ROOT)} ada ({existing} dokumen) tetapi "
+            "manifest.json tidak ada — dataset dibangun ulang.",
+            file=sys.stderr,
+        )
 
     plans = build_plan()
     if args.count:
