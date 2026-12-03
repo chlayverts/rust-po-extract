@@ -149,6 +149,16 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Jejak terakhir log test sebagai anotasi. Ini **sengaja** dipasang tanpa syarat pola:
+      # bila kegagalan berasal dari hal yang tidak terduga (abort, panic saat inisialisasi,
+      # kegagalan link), pola grep mana pun bisa meleset dan CI hanya melaporkan "exit 1".
+      - name: Jejak log test terakhir
+        if: failure()
+        run: |
+          tail -n 20 /tmp/cargo-test.log 2>/dev/null | sed -e 's/\x1b\[[0-9;]*m//g' \
+            | grep -v '^[[:space:]]*$' | head -20 \
+            | while IFS= read -r l; do echo "::error::jejak: ${l}"; done
+
       # Log test diunggah sebagai artefak: halaman log GitHub tidak selalu dapat diunduh
       # (blob storage terpisah), sedangkan artefak bisa.
       - name: Unggah log test
