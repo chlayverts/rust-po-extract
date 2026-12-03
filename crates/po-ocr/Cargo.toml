@@ -20,3 +20,10 @@ tracing.workspace = true
 async-trait = "0.1"
 tokio = { version = "1", features = ["process", "fs", "rt", "time"] }
 leptess = { version = "0.14", optional = true }
+
+[dev-dependencies]
+# `#[tokio::test]` (mock.rs) butuh fitur `macros`. Fitur ini tidak boleh ikut ke pustaka
+# produksi; menaruhnya hanya di [dependencies] akan menarik tokio-macros ke mana-mana, dan
+# menghilangkannya dari [dev-dependencies] membuat `cargo test -p po-ocr` gagal dengan
+# "cannot find `test` in `tokio`".
+tokio = { version = "1", features = ["macros", "rt"] }
