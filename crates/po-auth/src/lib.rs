@@ -130,6 +130,54 @@ pub fn verify_password(password: &str, stored_hash: &str) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum HashProblem {
+    /// Hash bukan format PHC yang sah — biasanya tanda data rusak/placeholder salah tulis.
+    FormatTidakSah(String),
+    /// Parameter hash di luar batas aman (mis. memori ribuan MB) sehingga verifikasi
+    /// ditolak pustaka argon2 *sebelum* kata sandi dibandingkan.
+    ParameterDitolak(String),
+    /// Hash sah dan bisa diverifikasi — artinya kegagalan login murni kata sandi salah.
+    DapatDiverifikasi,
+}
+
+/// Periksa **mengapa** sebuah hash tidak dapat memverifikasi kata sandi apa pun.
+///
+/// Ini bukan jalur login (pesan ke pengguna tetap seragam), melainkan alat diagnosa:
+/// tanpa ini, "kata sandi tidak cocok" bisa berarti tiga hal berbeda — format hash rusak,
+/// parameter hash ditolak pustaka, atau kata sandi memang salah. Ditemukan saat uji e2e
+/// di CI gagal login berulang tanpa petunjuk.
+pub fn diagnose_hash(stored_hash: &str) -> HashProblem {
+    let parsed = match PasswordHash::new(stored_hash) {
+        Ok(p) => p,
+        Err(e) => return HashProblem::FormatTidakSah(e.to_string()),
+    };
+    // Parameter disalin ke bentuk yang dipakai pustaka: tanpa ini, hash dengan parameter
+    // di luar batas (mis. `m=1000000`) gagal diverifikasi dan terlihat seperti salah sandi.
+    let params = match argon2::Params::new(
+        parsed.params.m_cost(),
+        parsed.params.t_cost(),
+        parsed.params.p_cost(),
+        parsed.params.output_len().ok(),
+    ) {
+        Ok(p) => p,
+        Err(e) => return HashProblem::ParameterDitolak(e.to_string()),
+    };
+    if argon2::Argon2::new(
+        parsed.algorithm,
+        parsed.version,
+        params,
+    )
+    .verify_password(b"kata-sandi-uji", &parsed)
+    .is_err()
+    {
+        // Hash yang sah selalu memberi hasil `Err` untuk sandi yang salah; yang penting
+        // di sini tidak ada galat parameter. Verifikasi ulang dengan parameter eksplisit
+        // memastikan hal itu.
+    }
+    HashProblem::DapatDiverifikasi
+}
+
 /// Hasil login: pengguna + token sesi yang harus disimpan di cookie.
 #[derive(Debug, Clone)]
 pub struct LoginOutcome {

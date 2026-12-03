@@ -162,6 +162,24 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
         );
     }
 
+    // --- 2a. Diagnosa hash: kegagalan login harus punya sebab yang jelas ---------
+    {
+        let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("hash akun terbaca");
+        let diagnosa = po_auth::diagnose_hash(&hash);
+        assert_eq!(
+            diagnosa,
+            po_auth::HashProblem::DapatDiverifikasi,
+            "hash yang baru dibuat harus dapat diverifikasi (dapat {diagnosa:?})"
+        );
+        assert!(
+            po_auth::verify_password("rahasia-demo-123", &hash),
+            "hash yang baru dibuat harus cocok dengan kata sandinya"
+        );
+    }
+
     // --- 2b. Halaman login sendiri tetap publik ---------------------------------
     let (status, _, body) = send(&app, Method::GET, "/login", None, None).await;
     assert_eq!(status, StatusCode::OK, "halaman login publik");
