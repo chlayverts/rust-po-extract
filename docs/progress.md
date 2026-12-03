@@ -475,3 +475,59 @@ Keduanya jalur yang juga dipakai CI job `make verify-all (tanpa Rust)`, jadi per
 membuat job tersebut tidak lagi bergantung pada urutan langkah manual. Setelah perbaikan:
 `make dataset` → 54 dokumen, `make verify-all` → **semua verifikasi lulus** (54 dokumen lolos
 V1–V8, 21 objek skema identik, 56 PO konsisten, pratinjau web & self-test lulus).
+
+## 2026-12-03 (lanjutan) — lapisan web akhirnya benar-benar dijalankan
+
+CI sebelumnya hanya membuktikan **kompilasi**. Lapisan web (login, unggah, review, approve)
+belum pernah dijalankan satu kali pun — padahal rantai itulah inti penelitian
+(*human-in-the-loop*). Sekarang ada tiga lapis pengujian, dan masing-masing menemukan
+cacat yang tidak terlihat oleh lapis sebelumnya.
+
+### Tiga lapis pengujian
+
+| Lapis | Alat | Membuktikan |
+|---|---|---|
+| Unit & integrasi modul | `cargo test` per crate | logika tiap modul |
+| Integrasi web tanpa port | `crates/po-app/tests/e2e_web.rs` (`tower` oneshot) | rantai login → unggah → ekstraksi → review → setujui lewat router yang sama |
+| Server sungguhan | `tools/e2e/smoke.sh` (`make e2e`, job CI `web-e2e`) | server menyala, cookie lintas proses, multipart, antrean, approve, JSON API |
+
+`po-app` dipecah menjadi pustaka + biner agar router bisa diuji tanpa membuka port.
+Menjalankan server di dalam `cargo test` akan membuat uji saling menunggu port.
+
+### Cacat nyata yang ditemukan lapis ini
+
+1. **Halaman review terbuka untuk pengunjung anonim** — `GET /po/:id/review` menjawab
+   `200` berisi nominal PO dan tombol keputusan (tombolnya baru ditolak saat dikirim).
+   Penyebab: handler hanya memakai sesi untuk memilih mode baca-saja, tanpa mewajibkan
+   login. Ditemukan uji “semua halaman internal menolak anonim”, bukan oleh tinjauan kode.
+   Jalur lain yang ternyata juga terbuka: `/po/:id` (detail), dasbor `/`, dan tiga endpoint
+   JSON API (`/api/pos`, `/api/pos/:id`, `/api/stats`). Semuanya kini menolak anonim;
+   API menjawab `401` JSON, halaman dialihkan ke `/login`.
+2. **Uji e2e sendiri punya dua bug** (keduanya lolos di sandbox karena tidak ada Rust,
+   dan tertangkap CI): `&llm` pada `Box<dyn LlmProvider>` tidak memenuhi trait bound
+   (perlu `&*llm`), dan semua uji berbagi satu folder database sehingga uji yang selesai
+   menghapus folder milik uji lain → `attempt to write a readonly database` (SQLITE_READONLY_DBMOVED).
+3. **`diagnose_hash` perlu tiga percobaan** sebelum benar: `ParamsString` tidak punya
+   `m_cost()`, `Params` tidak punya `TryFrom<&ParamsString>`. Solusi yang benar tidak
+   menyentuh tipe parameter sama sekali: verifikasi dengan sandi uji; hash sah selalu
+   menjawab `Error::Password`, galat lain berarti hash tidak dapat diproses.
+
+### Prasyarat yang ternyata tidak dinyatakan
+
+Jalur PDF memakai Poppler (`pdftotext`, `pdfinfo`, `pdftoppm`). CI job Rust tidak
+memasangnya, sehingga uji e2e gagal di tengah alur dengan pesan pemasangan Poppler —
+bukan karena kode salah. Poppler kini dipasang kedua job Rust; Tesseract tetap tidak
+dipasang karena OCR di uji memakai mock.
+
+### Hasil
+
+```
+build + test            success   (0 anotasi)
+fmt + clippy            success   (0 anotasi)
+e2e web (server + curl) success   (0 anotasi)
+make verify-all         success   (0 anotasi)
+```
+
+Uji e2e menambahkan 3 test integrasi (alur lengkap, RBAC pimpinan, unggahan berbahaya)
+dan 17 pemeriksaan di `smoke.sh`. Angka ini yang bisa dikutip di BAB 4 sebagai bukti
+sistem berjalan, bukan hanya terkompilasi.
