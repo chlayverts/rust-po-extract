@@ -152,11 +152,16 @@ jobs:
       # Jejak terakhir log test sebagai anotasi. Ini **sengaja** dipasang tanpa syarat pola:
       # bila kegagalan berasal dari hal yang tidak terduga (abort, panic saat inisialisasi,
       # kegagalan link), pola grep mana pun bisa meleset dan CI hanya melaporkan "exit 1".
-      - name: Jejak log test terakhir
+      # Diagnosis tanpa log mentah: setiap baris yang mengindikasikan kegagalan (di mana pun
+      # posisinya) dianotasi bersama 2 baris sesudahnya. Pola dibuat longgar dengan sengaja —
+      # kegagalan doctest, abort, atau "error: test failed, to rerun pass" tidak selalu
+      # berbentuk blok libtest.
+      - name: Jejak kegagalan test
         if: failure()
         run: |
-          tail -n 20 /tmp/cargo-test.log 2>/dev/null | sed -e 's/\x1b\[[0-9;]*m//g' \
-            | grep -v '^[[:space:]]*$' | head -20 \
+          sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log 2>/dev/null \
+            | grep -n -i -E "FAILED|^error|panicked|abort|overflow|signal|rerun pass" -A2 \
+            | head -n 50 \
             | while IFS= read -r l; do echo "::error::jejak: ${l}"; done
 
       # Log test diunggah sebagai artefak: halaman log GitHub tidak selalu dapat diunduh
