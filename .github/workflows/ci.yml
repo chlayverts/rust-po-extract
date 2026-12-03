@@ -45,6 +45,14 @@ jobs:
       - name: Versi toolchain
         run: cargo --version && rustc --version
 
+      # Poppler (`pdftotext`, `pdfinfo`, `pdftoppm`) adalah prasyarat jalur PDF:
+      # PDF digital dibaca lewat text layer (tanpa OCR), PDF hasil scan dirasterisasi.
+      # Tanpa ini, uji e2e dan test pipeline PDF gagal karena alatnya tidak ada — bukan
+      # karena kodenya salah. Di laptop pengguna alat yang sama dipasang lewat apt/brew
+      # (lihat docs/07). Tesseract tetap TIDAK dipasang: uji memakai OCR mock.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
       # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
       # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
       # Bila job ini gagal karena biner itu hilang, berarti ada test yang lupa memeriksa.
@@ -290,6 +298,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
       - name: Bangun biner po-app
         run: cargo build -p po-app --bin po-app
