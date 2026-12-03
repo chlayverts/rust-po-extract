@@ -70,9 +70,16 @@ jobs:
           gagal=0
           for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
             echo "::group::cargo test -p $p"
-            if ! cargo test -p "$p" --no-fail-fast --color never 2>&1 | tee "/tmp/test-$p.log" \
-                 | python3 tools/ci/annotate_errors.py --tests --max 10; then
-              echo "::error::crate $p GAGAL — lihat anotasi test atau 10 baris terakhir log"
+            # Status dari **cargo**, bukan dari pipa: `tee`/`annotate_errors` yang keluar nol
+            # bisa menutupi kegagalan cargo (atau sebaliknya). Log disimpan lebih dulu,
+            # lalu diurai.
+            set +e
+            cargo test -p "$p" --no-fail-fast --color never > "/tmp/test-$p.log" 2>&1
+            status=$?
+            set -e
+            python3 tools/ci/annotate_errors.py --tests --max 10 < "/tmp/test-$p.log" || true
+            if [ "$status" -ne 0 ]; then
+              echo "::error::crate $p GAGAL (exit $status) — 6 baris terakhir log:"
               sed -e 's/\x1b\[[0-9;]*m//g' "/tmp/test-$p.log" | tail -n 6 \
                 | while IFS= read -r l; do echo "::error::$p: $l"; done
               gagal=1
