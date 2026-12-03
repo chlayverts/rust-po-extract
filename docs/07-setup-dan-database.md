@@ -226,9 +226,25 @@ Pemeriksaan itu mencakup: `subtotal = Σ line_total`, `total = subtotal + pajak 
 ## 6. Menjalankan Uji
 
 ```bash
-make test          # seluruh workspace
+make test          # seluruh workspace (termasuk uji integrasi web)
 make test-core     # hanya po-core (cepat, tanpa DB)
+make e2e           # server sungguhan + curl: login → unggah → ekstraksi → review → setujui
 ```
+
+`make e2e` menjalankan `tools/e2e/smoke.sh`: membangun biner, menyalakan `po-app serve`
+di `127.0.0.1:3210`, lalu menjalankan alur inti dengan `curl` dan memeriksa hasilnya di
+database. Ini satu-satunya uji yang membuktikan server **benar-benar menyala** dan cookie
+sesi bertahan lintas permintaan. Butuh `curl` dan Poppler (`pdftotext`); OCR/LLM memakai
+mode mock sehingga tidak perlu API key. Prasyarat Poppler:
+
+```bash
+sudo apt install poppler-utils     # Ubuntu/Debian
+brew install poppler               # macOS
+```
+
+Uji integrasi Rust (`crates/po-app/tests/e2e_web.rs`) memakai router yang sama tetapi
+tanpa membuka port (`tower::ServiceExt::oneshot`), sehingga ikut berjalan di `make test`
+dan di CI tanpa risiko bentrok port.
 
 Cakupan uji `po-core` (semuanya deterministik, tanpa API key):
 
