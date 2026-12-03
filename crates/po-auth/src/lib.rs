@@ -152,19 +152,15 @@ pub fn diagnose_hash(stored_hash: &str) -> HashProblem {
         Ok(p) => p,
         Err(e) => return HashProblem::FormatTidakSah(e.to_string()),
     };
-    // `parsed.params` masih berupa teks (`ParamsString`). Konversi ke `Params` adalah
-    // langkah yang sama yang dilakukan pustaka saat memverifikasi: bila parameter di
-    // luar batas (mis. biaya memori raksasa), di sinilah kegagalannya muncul — bukan
-    // pada perbandingan kata sandi.
-    let params = match argon2::Params::try_from(&parsed.params) {
-        Ok(p) => p,
-        Err(e) => return HashProblem::ParameterDitolak(e.to_string()),
-    };
-    let argon = argon2::Argon2::new(parsed.algorithm, parsed.version, params);
-    // Hash sah selalu menolak sandi yang salah; yang diperiksa di sini hanya bahwa
-    // verifikasi benar-benar berjalan (tidak galat parameter/format).
-    let _ = argon.verify_password(b"kata-sandi-uji", &parsed);
-    HashProblem::DapatDiverifikasi
+    // Verifikasi dengan sandi uji: hash yang sah **selalu** menjawab
+    // `Error::Password` (sandi tidak cocok). Galat lain berarti hash tidak dapat
+    // diproses sama sekali — parameter di luar batas, algoritma tak dikenal, dsb.
+    // Cara ini tidak perlu menyentuh tipe `Params`/`ParamsString` sama sekali.
+    match Argon2::default().verify_password(b"kata-sandi-uji", &parsed) {
+        Ok(()) => HashProblem::DapatDiverifikasi,
+        Err(argon2::password_hash::Error::Password) => HashProblem::DapatDiverifikasi,
+        Err(e) => HashProblem::ParameterDitolak(e.to_string()),
+    }
 }
 
 /// Hasil login: pengguna + token sesi yang harus disimpan di cookie.
