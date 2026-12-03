@@ -111,11 +111,14 @@ async fn login(app: &Router, email: &str, password: &str) -> String {
     )
     .await;
     assert!(status.is_redirection(), "login harus mengalihkan ({status})");
-    assert_eq!(
-        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
-        Some("/po"),
-        "login berhasil kembali ke /po"
-    );
+    let loc = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    // Galat menyebut URL tujuan, bukan kata sandi — cukup untuk diagnosis tanpa
+    // membocorkan rahasia.
+    assert_eq!(loc, "/po", "login berhasil kembali ke /po (dapat {loc})");
     session_cookie(&headers)
 }
 
