@@ -96,7 +96,18 @@ fn session_cookie(headers: &axum::http::HeaderMap) -> String {
 }
 
 /// Login lewat formulir dan kembalikan cookie sesi.
-async fn login(app: &Router, email: &str, password: &str) -> String {
+///
+/// Sebelum HTTP, kredensial diuji langsung ke `po_auth::login`. Pemisahan ini penting
+/// untuk diagnosis: bila lapisan HTTP gagal padahal lapisan auth berhasil, masalahnya
+/// ada di parsing formulir/handler — bukan di hash atau kata sandi.
+async fn login(app: &Router, pool: &sqlx::SqlitePool, email: &str, password: &str) -> String {
+    let langsung = po_auth::login(pool, email, password, std::time::Duration::from_secs(60)).await;
+    assert!(
+        langsung.is_ok(),
+        "login langsung (tanpa HTTP) gagal untuk {email}: {:?}",
+        langsung.err().map(|e| e.to_string())
+    );
+
     // Email uji memakai karakter aman untuk formulir. Opsi `next` dikirim eksplisit:
     // tanpa itu, login yang berhasil mengarah ke "/" dan bukan ke halaman tujuan.
     let body = format!(
@@ -206,7 +217,7 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     );
 
     // --- 4. Login berhasil -------------------------------------------------------
-    let cookie = login(&app, "admin@pengadaan.local", "rahasia-demo-123").await;
+    let cookie = login(&app, &pool, "admin@pengadaan.local", "rahasia-demo-123").await;
 
     let (status, _, body) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
     assert_eq!(status, StatusCode::OK, "daftar PO setelah login");
@@ -393,7 +404,7 @@ async fn peran_pimpinan_tidak_boleh_mengubah() {
     .await
     .expect("akun pimpinan");
 
-    let cookie = login(&app, "pimpinan@pengadaan.local", "lihat-saja-123").await;
+    let cookie = login(&app, &pool, "pimpinan@pengadaan.local", "lihat-saja-123").await;
 
     // Peran baca tetap boleh membuka daftar.
     let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
@@ -438,7 +449,7 @@ async fn unggahan_berbahaya_ditolak_dengan_pesan_jelas() {
     )
     .await
     .expect("akun staf");
-    let cookie = login(&app, "staf@pengadaan.local", "staf-demo-123").await;
+    let cookie = login(&app, &pool, "staf@pengadaan.local", "staf-demo-123").await;
 
     // Ekstensi tidak didukung → 400 dengan penjelasan.
     let (ctype, body) = multipart_file("virus.exe", "application/octet-stream", b"MZ\x90\x00");
