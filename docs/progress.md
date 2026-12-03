@@ -437,8 +437,15 @@ anotasi                 0         (tidak ada galat maupun peringatan action)
 - `--color never` + pembuangan ANSI di parser: kode warna membuat `error[E0308]` tidak cocok
   dengan pola grep sehingga kegagalan sempat tak terlihat.
 - Dataset sintetis dibangun sebelum `eval run` (data tidak di-commit).
-- Action dimutakhirkan ke `checkout@v5`, `setup-python@v6`, `upload-artifact@v6`.
+- Action dimutakhirkan ke `checkout@v5`, `setup-python@v6`, `upload-artifact@v6` (v5 masih
+  menargetkan Node 20 dan memunculkan peringatan pada setiap run).
+- `fmt + clippy` tidak lagi memakai `continue-on-error: true`. Penanda itu tetap menempelkan
+  anotasi `Process completed with exit code 1` pada file `.github` dengan nomor baris sintetis
+  (3097) — job hijau tapi tampak merah saat anotasi diperiksa. Sekarang hasil fmt/clippy
+  diringkas di job summary dan langkahnya keluar 0 (tetap penasihat, bukan penghalang).
 - `tools/ci/annotate_errors.py --self-test` ikut `make verify-all`.
+
+Check terakhir (`91413c6` + perbaikan job lint): **ketiga job success, 0 anotasi**.
 
 Jumlah atribut test sekarang **309** (290 `#[test]` + 19 `#[tokio::test]`, sudah termasuk
 4 di `build.rs`). Angka ini belum termasuk doctest.
