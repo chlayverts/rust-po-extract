@@ -23,19 +23,22 @@ use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use tower::ServiceExt;
 
-/// Database sementara + URL-nya. Folder unggahan dibuat di dalamnya.
+/// Database sementara + URL-nya. Setiap pemanggilan mendapat folder **sendiri**.
 ///
-/// Nama folder memuat PID **dan** nama uji pada berkas — bukan folder per uji. Alasannya:
-/// pengujian web membaca `templates/blank.pdf` dan `crates/po-app/static` dari jalur
-/// relatif terhadap akar repo, jadi proses uji tidak boleh berpindah direktori kerja
-/// (`std::env::set_current_dir` bersifat global dan akan mengacaukan uji lain yang
-/// berjalan paralel). Karena itu setiap uji memakai berkas database sendiri di folder
-/// yang sama, dan halaman yang membaca jalur relatif tetap menemukan berkasnya.
+/// Ini bukan kerapian belaka: awalnya semua uji memakai satu folder, lalu salah satu uji
+/// menghapus folder itu saat selesai sementara uji lain masih berjalan. SQLite mencatat
+/// "attempt to write a readonly database" (SQLITE_READONLY_DBMOVED) — kegagalan yang
+/// terlihat seperti masalah izin, padahal masalah balapan antar uji. Folder per uji
+/// menghilangkannya tanpa memaksa `--test-threads=1`.
 fn temp_db(name: &str) -> (std::path::PathBuf, String) {
-    let dir = std::env::temp_dir().join(format!("po-e2e-{}", std::process::id()));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NOMOR: AtomicUsize = AtomicUsize::new(0);
+    let unik = NOMOR.fetch_add(1, Ordering::Relaxed);
+
+    let dir = std::env::temp_dir().join(format!("po-e2e-{}-{name}-{unik}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("folder sementara untuk uji e2e");
-    let path = dir.join(format!("{name}.db"));
-    let _ = std::fs::remove_file(&path);
+    let path = dir.join("app.db");
     (dir, format!("sqlite://{}", path.display()))
 }
 
