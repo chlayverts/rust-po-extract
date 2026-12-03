@@ -203,13 +203,45 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Langkah ini melaporkan, bukan menggagalkan job. Sebelumnya dipakai
+      # `continue-on-error: true`; masalahnya, GitHub tetap menempelkan anotasi
+      # `Process completed with exit code 1` pada file `.github` (baris 3097 — nomor
+      # sintetis) sehingga "hijau" tampak seperti merah saat anotasi diperiksa.
+      # Dengan `|| true` + langkah ringkasan, hasil fmt/clippy tetap terlihat lengkap
+      # di job summary tanpa anotasi palsu.
       - name: cargo fmt --check
-        continue-on-error: true
-        run: cargo fmt --all -- --check
+        run: |
+          if cargo fmt --all -- --check; then
+            echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
+              echo '```'
+              cargo fmt --all -- --check 2>&1 | head -n 60
+              echo '```'
+              echo "Jalankan \`cargo fmt --all\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
+      # `-D warnings` sengaja tidak dipakai (lihat catatan di blok `env:`); peringatan
+      # tetap terlihat di log dan diringkas di sini.
       - name: cargo clippy
-        continue-on-error: true
-        run: cargo clippy --workspace --all-targets
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets --color never > /tmp/clippy.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
+              echo '```'
+              sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | head -n 80
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
 
   # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
   # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
