@@ -264,3 +264,68 @@ jobs:
           make db
       - name: verify-all
         run: make verify-all
+
+  # ---------------------------------------------------------------------------
+  # Uji end-to-end di atas HTTP sungguhan.
+  #
+  # `cargo test` (job build + test) sudah memuat `tests/e2e_web.rs` yang menguji rantai
+  # login → unggah → ekstraksi → review → setujui lewat router Axum, tetapi tanpa socket.
+  # Job ini menutup sisa celahnya: **server dijalankan sebagai proses** (`po-app serve`),
+  # lalu alurnya dijalankan skrip `tools/e2e/smoke.sh` memakai curl. Yang diuji di sini
+  # adalah hal yang hanya muncul saat benar-benar berjalan: pengikatan port, cookie yang
+  # melintasi proses, migrasi saat start, dan jawaban server terhadap klien nyata.
+  #
+  # Sengaja memakai OCR/LLM `mock`: uji tidak boleh bergantung pada Tesseract atau API key.
+  # ---------------------------------------------------------------------------
+  web-e2e:
+    name: e2e web (server sungguhan + curl)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      # Dataset tidak diperlukan: berkas uji dibuat oleh skrip smoke (PDF kecil yang
+      # ditulis langsung), sehingga job ini tidak menunggu Python/Pillow.
+      - name: Jalankan alur end-to-end
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/e2e/app.db
+          UPLOAD_DIR: /tmp/e2e/uploads
+          BIND_ADDR: 127.0.0.1:3210
+        run: |
+          mkdir -p /tmp/e2e
+          bash tools/e2e/smoke.sh 2>&1 | tee /tmp/e2e/smoke.log
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Uji web end-to-end"
+            echo '```'
+            tail -n 40 /tmp/e2e/smoke.log 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Jejak kegagalan
+        if: failure()
+        run: |
+          echo "--- log server ---"
+          tail -n 60 /tmp/e2e/server.log 2>/dev/null || true
+          echo "--- log smoke ---"
+          tail -n 60 /tmp/e2e/smoke.log 2>/dev/null || true
+
+      - name: Unggah log e2e
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-log
+          path: /tmp/e2e/*.log
+          if-no-files-found: ignore
+          retention-days: 5

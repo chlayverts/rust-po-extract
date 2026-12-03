@@ -23,6 +23,7 @@ help:
 	@echo ""
 	@echo "  Uji"
 	@echo "    make test             cargo test --workspace"
+	@echo "    make e2e              jalankan server lalu uji alur web end-to-end (curl)"
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
 	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
 	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
@@ -138,6 +139,13 @@ eval-preview:
 .PHONY: test
 test:
 	cargo test --workspace
+
+# Uji alur web sungguhan: server dijalankan, lalu login → unggah → ekstraksi →
+# review → setujui dijalankan dengan curl. Memakai OCR/LLM mock (tanpa API key).
+.PHONY: e2e
+e2e:
+	cargo build -p po-app --bin po-app
+	bash tools/e2e/smoke.sh
 
 .PHONY: test-core
 test-core:

@@ -1,0 +1,503 @@
+//! Uji end-to-end lapisan web — rantai yang selama ini **belum pernah dijalankan**.
+//!
+//! ## Mengapa uji ini ada
+//!
+//! `cargo test` per crate membuktikan setiap modul bekerja sendiri, dan CI membuktikan
+//! workspace dapat dikompilasi. Yang belum dibuktikan: apakah rantai lengkapnya —
+//! login → unggah → antrean → ekstraksi → halaman review → setujui — berjalan di atas
+//! HTTP sungguhan. Rantai itulah inti penelitian (human-in-the-loop), dan di situlah
+//! kesalahan integrasi biasanya bersembunyi: cookie tidak terkirim, redirect salah,
+//! status tidak berubah, audit tidak tercatat.
+//!
+//! ## Cara kerja (tanpa port, tanpa proses terpisah)
+//!
+//! Router Axum dijalankan lewat `tower::ServiceExt::oneshot` — tidak ada socket yang
+//! dibuka, sehingga uji deterministik dan aman berjalan bersama uji lain. Database
+//! memakai berkas sementara (bukan `:memory:`) karena pool membuka beberapa koneksi.
+//!
+//! OCR dan LLM memakai mode `mock`: uji ini tidak boleh bergantung pada Tesseract,
+//! Poppler, atau API key. Justru itu yang membuatnya bisa dijalankan di CI.
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use tower::ServiceExt;
+
+/// Database sementara + URL-nya. Folder unggahan dibuat di dalamnya.
+///
+/// Nama folder memuat PID **dan** nama uji pada berkas — bukan folder per uji. Alasannya:
+/// pengujian web membaca `templates/blank.pdf` dan `crates/po-app/static` dari jalur
+/// relatif terhadap akar repo, jadi proses uji tidak boleh berpindah direktori kerja
+/// (`std::env::set_current_dir` bersifat global dan akan mengacaukan uji lain yang
+/// berjalan paralel). Karena itu setiap uji memakai berkas database sendiri di folder
+/// yang sama, dan halaman yang membaca jalur relatif tetap menemukan berkasnya.
+fn temp_db(name: &str) -> (std::path::PathBuf, String) {
+    let dir = std::env::temp_dir().join(format!("po-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder sementara untuk uji e2e");
+    let path = dir.join(format!("{name}.db"));
+    let _ = std::fs::remove_file(&path);
+    (dir, format!("sqlite://{}", path.display()))
+}
+
+/// Siapkan database + router persis seperti `po-app serve`.
+async fn build(dir: &std::path::Path, url: &str) -> (Router, sqlx::SqlitePool) {
+    let pool = po_db::connect(url).await.expect("koneksi sqlite");
+    po_db::run_migrations(&pool).await.expect("migrasi");
+
+    let uploads = dir.join("uploads");
+    std::fs::create_dir_all(&uploads).expect("folder unggahan");
+    // Nilai OCR/model ditampilkan di /healthz & halaman status; untuk uji, nilainya
+    // tetap "mock" agar tidak tampak seolah Tesseract/API sungguhan dipakai.
+    let state = po_app::app_state(
+        pool.clone(),
+        "mock",
+        "mock-uji",
+        uploads.display().to_string(),
+    );
+    (po_app::web::router(state), pool)
+}
+
+/// Kirim satu request; kembalikan (status, header, body sebagai teks).
+async fn send(
+    app: &Router,
+    method: Method,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<(String, Vec<u8>)>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let req = match body {
+        Some((ctype, bytes)) => req
+            .header(header::CONTENT_TYPE, ctype)
+            .body(Body::from(bytes))
+            .expect("request"),
+        None => req.body(Body::empty()).expect("request"),
+    };
+    let resp = app.clone().oneshot(req).await.expect("router menjawab");
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 4 * 1024 * 1024)
+        .await
+        .expect("body terbaca");
+    (status, headers, String::from_utf8_lossy(&bytes).to_string())
+}
+
+/// Ambil pasangan `nama=nilai` dari header `Set-Cookie`.
+fn session_cookie(headers: &axum::http::HeaderMap) -> String {
+    let raw = headers
+        .get(header::SET_COOKIE)
+        .expect("login harus mengirim Set-Cookie")
+        .to_str()
+        .expect("cookie berupa teks");
+    raw.split(';').next().expect("pasangan nama=nilai").to_string()
+}
+
+/// Login lewat formulir dan kembalikan cookie sesi.
+async fn login(app: &Router, email: &str, password: &str) -> String {
+    // Email uji memakai karakter aman untuk formulir. Opsi `next` dikirim eksplisit:
+    // tanpa itu, login yang berhasil mengarah ke "/" dan bukan ke halaman tujuan.
+    let body = format!(
+        "email={email}&password={password}&next=%2Fpo"
+    );
+    let (status, headers, _) = send(
+        app,
+        Method::POST,
+        "/login",
+        None,
+        Some(("application/x-www-form-urlencoded".into(), body.into_bytes())),
+    )
+    .await;
+    assert!(status.is_redirection(), "login harus mengalihkan ({status})");
+    assert_eq!(
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/po"),
+        "login berhasil kembali ke /po"
+    );
+    session_cookie(&headers)
+}
+
+#[tokio::test]
+async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
+    let (dir, url) = temp_db("alur");
+    let (app, pool) = build(&dir, &url).await;
+
+    // --- 1. Akun dibuat lewat jalur yang sama dengan `po-app create-user` -------
+    po_auth::create_user(
+        &pool,
+        "admin@pengadaan.local",
+        "Administrator",
+        "rahasia-demo-123",
+        po_auth::Role::Admin,
+    )
+    .await
+    .expect("akun dibuat");
+
+    // --- 2. Endpoint publik hidup ----------------------------------------------
+    let (status, _, body) = send(&app, Method::GET, "/healthz", None, None).await;
+    assert_eq!(status, StatusCode::OK, "healthz");
+    assert!(body.contains("\"ok\""), "healthz menjawab ok: {body}");
+
+    // Halaman yang butuh login mengalihkan ke /login — bukan 500, bukan 200 kosong.
+    let (status, headers, _) = send(&app, Method::GET, "/po", None, None).await;
+    assert!(
+        status.is_redirection(),
+        "belum login harus dialihkan, bukan {status}"
+    );
+    assert_eq!(headers.get(header::LOCATION).unwrap(), "/login");
+
+    // --- 3. Login gagal tidak membocorkan apa pun -------------------------------
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        "/login",
+        None,
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"email=admin%40pengadaan.local&password=salah&next=%2Fpo".to_vec(),
+        )),
+    )
+    .await;
+    assert!(status.is_redirection(), "login gagal tetap dialihkan");
+    let loc = headers.get(header::LOCATION).unwrap().to_str().unwrap();
+    assert!(loc.starts_with("/login?err="), "kembali ke form: {loc}");
+    assert!(
+        !loc.contains("password=salah"),
+        "pesan galat tidak boleh memantulkan kata sandi: {loc}"
+    );
+
+    // --- 4. Login berhasil -------------------------------------------------------
+    let cookie = login(&app, "admin@pengadaan.local", "rahasia-demo-123").await;
+
+    let (status, _, body) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "daftar PO setelah login");
+    assert!(body.contains("Keluar"), "tombol keluar tampil untuk sesi aktif");
+    assert!(
+        !body.contains("po_session="),
+        "token sesi tidak boleh tercetak di halaman"
+    );
+
+    // --- 5. Unggah dokumen PO sintetis ------------------------------------------
+    let pdf = synthetic_pdf();
+    let (ctype, body_bytes) = multipart_file("PO Uji.pdf", "application/pdf", &pdf);
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body_bytes)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "unggah diterima: {body}");
+    assert!(body.contains("Berkas diterima"), "halaman konfirmasi: {body}");
+
+    let (att_path,): (String,) =
+        sqlx::query_as("SELECT file_path FROM attachments ORDER BY id DESC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("lampiran tercatat");
+    let stored = dir.join("uploads").join(&att_path);
+    assert!(stored.exists(), "berkas tersimpan di {}", stored.display());
+    assert_eq!(
+        std::fs::read(&stored).expect("berkas terbaca"),
+        pdf,
+        "isi berkas tidak berubah setelah disimpan"
+    );
+
+    // --- 6. Ekstraksi antrean (mock OCR + mock LLM) ------------------------------
+    let ocr = po_ocr::engine_from_config("mock", None).expect("mesin OCR mock");
+    let llm = po_llm::provider_from_config("mock", Some("uji"), po_llm::LlmOptions::default())
+        .expect("provider LLM mock");
+    let outcome = po_app::run_job(&pool, &stored, ocr.as_ref(), &llm)
+        .await
+        .expect("pipeline berjalan sampai selesai");
+
+    assert!(outcome.fields > 0, "field hasil ekstraksi tersimpan");
+    assert!(
+        matches!(outcome.status, "needs_review" | "auto_accepted"),
+        "status job harus salah satu dari dua itu, bukan {}",
+        outcome.status
+    );
+
+    let (job_status, job_po_id): (String, Option<i64>) =
+        sqlx::query_as("SELECT status, po_id FROM extraction_jobs WHERE id = ?1")
+            .bind(outcome.job_id)
+            .fetch_one(&pool)
+            .await
+            .expect("job tercatat");
+    assert_eq!(job_status, outcome.status, "status job konsisten di database");
+
+    // --- 7. Halaman review & persetujuan ----------------------------------------
+    // Mesin mock menebak dari teks, jadi PO hanya tersimpan bila hasilnya lolos ambang.
+    // Kedua cabang tetap diuji: yang penting tidak ada jalur yang berakhir error 500.
+    match job_po_id.or(outcome.po_id) {
+        Some(po_id) => {
+            let (status, _, body) = send(
+                &app,
+                Method::GET,
+                &format!("/po/{po_id}/review"),
+                Some(&cookie),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "halaman review terbuka");
+            assert!(body.contains("Keputusan akhir"), "tombol keputusan ada");
+            // Badge keyakinan berasal dari skor pipeline, bukan hiasan UI.
+            assert!(
+                body.contains("badge"),
+                "badge keyakinan per field tampil di halaman review"
+            );
+
+            let (status, headers, _) = send(
+                &app,
+                Method::POST,
+                &format!("/po/{po_id}/approve"),
+                Some(&cookie),
+                Some((
+                    "application/x-www-form-urlencoded".into(),
+                    b"decision=approved".to_vec(),
+                )),
+            )
+            .await;
+            assert!(status.is_redirection(), "approve mengalihkan");
+            assert!(
+                headers
+                    .get(header::LOCATION)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with(&format!("/po/{po_id}/review")),
+                "kembali ke halaman review"
+            );
+
+            let (po_status,): (String,) =
+                sqlx::query_as("SELECT status FROM purchase_orders WHERE id = ?1")
+                    .bind(po_id)
+                    .fetch_one(&pool)
+                    .await
+                    .expect("PO ada");
+            assert_eq!(po_status, "approved", "status PO berubah menjadi approved");
+
+            let (audit,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'",
+            )
+            .bind(po_id)
+            .fetch_one(&pool)
+            .await
+            .expect("audit terbaca");
+            assert!(audit >= 1, "persetujuan tercatat di audit_entries");
+
+            // API JSON memakai data yang sama — kontrak untuk Leptos.
+            let (status, _, body) =
+                send(&app, Method::GET, &format!("/api/pos/{po_id}"), Some(&cookie), None).await;
+            assert_eq!(status, StatusCode::OK, "API detail PO");
+            assert!(body.contains("approved"), "API memantulkan status baru: {body}");
+        }
+        None => {
+            // Tidak ada PO (hasil mock tidak lolos ambang). Yang tetap harus benar:
+            // daftar PO dan API tetap menjawab tanpa galat, dan tidak ada PO palsu
+            // yang tersimpan tanpa persetujuan manusia.
+            let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+            assert_eq!(status, StatusCode::OK, "daftar PO tetap terbuka");
+
+            let (n,): (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM purchase_orders WHERE status = 'approved'")
+                    .fetch_one(&pool)
+                    .await
+                    .expect("hitung PO");
+            assert_eq!(n, 0, "tidak ada PO yang disetujui tanpa tindakan manusia");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn peran_pimpinan_tidak_boleh_mengubah() {
+    let (dir, url) = temp_db("rbac");
+    let (app, pool) = build(&dir, &url).await;
+
+    po_auth::create_user(
+        &pool,
+        "pimpinan@pengadaan.local",
+        "Pimpinan",
+        "lihat-saja-123",
+        po_auth::Role::Pimpinan,
+    )
+    .await
+    .expect("akun pimpinan");
+
+    let cookie = login(&app, "pimpinan@pengadaan.local", "lihat-saja-123").await;
+
+    // Peran baca tetap boleh membuka daftar.
+    let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "pimpinan boleh melihat daftar");
+
+    // Unggah ditolak: 403, bukan 500 dan bukan diam-diam berhasil.
+    let (ctype, body) = multipart_file("x.pdf", "application/pdf", &synthetic_pdf());
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "peran pimpinan tidak boleh mengunggah"
+    );
+
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(n, 0, "tidak ada berkas tersimpan saat permintaan ditolak");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn unggahan_berbahaya_ditolak_dengan_pesan_jelas() {
+    let (dir, url) = temp_db("validasi");
+    let (app, pool) = build(&dir, &url).await;
+
+    po_auth::create_user(
+        &pool,
+        "staf@pengadaan.local",
+        "Staf",
+        "staf-demo-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun staf");
+    let cookie = login(&app, "staf@pengadaan.local", "staf-demo-123").await;
+
+    // Ekstensi tidak didukung → 400 dengan penjelasan.
+    let (ctype, body) = multipart_file("virus.exe", "application/octet-stream", b"MZ\x90\x00");
+    let (status, _, html) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "ekstensi asing ditolak");
+    assert!(
+        html.contains("tidak didukung"),
+        "pesan galat menjelaskan sebab: {html}"
+    );
+
+    // Ekstensi benar tetapi isi bukan PDF (sihir berkas diperiksa) → 400.
+    let (ctype, body) = multipart_file("palsu.pdf", "application/pdf", b"bukan pdf sama sekali");
+    let (status, _, html) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "isi berkas yang tidak cocok dengan ekstensi ditolak: {html}"
+    );
+
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(n, 0, "berkas yang ditolak tidak tercatat di database");
+
+    // Halaman pratinjau dokumen mewajibkan login.
+    let (status, _, _) = send(&app, Method::GET, "/po/1/document", None, None).await;
+    assert!(
+        status == StatusCode::UNAUTHORIZED || status.is_redirection(),
+        "pratinjau dokumen tidak boleh terbuka tanpa sesi (dapat {status})"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Pembantu
+// ---------------------------------------------------------------------------
+
+/// PDF satu halaman berisi teks PO minimal.
+///
+/// Dibuat di dalam uji (bukan dari `data/synthetic`) agar uji tidak bergantung pada
+/// dataset hasil skrip Python — CI menjalankan `cargo test` sebelum dataset dibangun.
+fn synthetic_pdf() -> Vec<u8> {
+    let lines = [
+        "PURCHASE ORDER",
+        "No PO: PO/2026/001",
+        "Tanggal: 20 November 2026",
+        "Kepada: PT Sinar Abadi Teknik",
+        "NPWP: 01.234.567.8-901.000",
+        "Subtotal: 1.250.000",
+        "PPN: 137.500",
+        "Total: 1.387.500",
+    ];
+    let mut content = String::from("BT /F1 12 Tf 40 780 Td 16 TL\n");
+    for l in lines {
+        content.push_str(&format!("({l}) Tj T*\n"));
+    }
+    content.push_str("ET");
+
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+         /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+            .to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        ),
+    ];
+
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.push_str(&format!("{} 0 obj\n{}\nendobj\n", i + 1, o));
+    }
+    let xref_at = pdf.len();
+    pdf.push_str(&format!("xref\n0 {}\n", objs.len() + 1));
+    pdf.push_str("0000000000 65535 f \n");
+    for off in &offsets {
+        pdf.push_str(&format!("{off:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+        objs.len() + 1,
+        xref_at
+    ));
+    pdf.into_bytes()
+}
+
+/// Rakit badan `multipart/form-data` untuk satu berkas (+ catatan).
+fn multipart_file(name: &str, mime: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    const BOUNDARY: &str = "----po-uji-batas";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nuji e2e\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={BOUNDARY}"), body)
+}
