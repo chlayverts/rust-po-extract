@@ -447,8 +447,9 @@ anotasi                 0         (tidak ada galat maupun peringatan action)
 
 Check terakhir (`91413c6` + perbaikan job lint): **ketiga job success, 0 anotasi**.
 
-Jumlah atribut test sekarang **309** (290 `#[test]` + 19 `#[tokio::test]`, sudah termasuk
-4 di `build.rs`). Angka ini belum termasuk doctest.
+Jumlah atribut test sekarang **312** (290 `#[test]` + 22 `#[tokio::test]`, sudah termasuk
+4 di `build.rs` dan 3 uji integrasi web di `crates/po-app/tests/e2e_web.rs`).
+Angka ini belum termasuk doctest.
 
 **Sisa yang masih perlu dikerjakan pengguna:** percobaan E2–E5 dengan API key sungguhan
 (`make eval-prompt`, `eval-model`, `eval-input`, `eval-validate`) dan pengisian data D4
