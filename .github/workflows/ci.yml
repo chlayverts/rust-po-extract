@@ -32,7 +32,7 @@ jobs:
     name: build + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
       # memasang komponen yang tercantum di sana.
@@ -105,7 +105,7 @@ jobs:
       # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
       # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
       # bukan karena kodenya salah.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Bangun dataset sintetis
@@ -171,7 +171,7 @@ jobs:
       # (blob storage terpisah), sedangkan artefak bisa.
       - name: Unggah log test
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: cargo-test-log
           path: |
@@ -182,7 +182,7 @@ jobs:
 
       - name: Unggah laporan evaluasi
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: eval-report
           path: /tmp/eval-ci
@@ -195,7 +195,7 @@ jobs:
     name: fmt + clippy (penasihat)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -217,8 +217,8 @@ jobs:
     name: make verify-all (tanpa Rust)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
