@@ -1,0 +1,137 @@
+# Ringkasan: Penjelasan Judul & Rencana Pengerjaan (Rust)
+
+Dokumen utama untuk memulai skripsi:
+
+> **"IMPLEMENTASI LARGE LANGUAGE MODEL DAN OPTICAL CHARACTER RECOGNITION UNTUK EKSTRAKSI
+> INFORMASI PURCHASE ORDER PADA SISTEM ADMINISTRASI PENGADAAN BERBASIS WEB"**
+
+Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
+
+## Isi Dokumen
+
+| File | Isi | Kapan dipakai |
+|---|---|---|
+| [`docs/01-analisis-judul.md`](01-analisis-judul.md) | Bedah judul, latar belakang, rumusan masalah, tujuan, batasan, kontribusi, pemetaan BAB 1–6 | Sekarang — dasar diskusi dengan dosen |
+| [`docs/02-arsitektur-sistem.md`](02-arsitektur-sistem.md) | Arsitektur, diagram alur pipeline, keputusan teknis + alasannya, rancangan crate & halaman | Sebelum menulis kode & BAB 3 |
+| [`docs/03-model-data-dan-validasi.md`](03-model-data-dan-validasi.md) | Skema JSON PO, aturan normalisasi, validasi V1–V8, rumus confidence, pencocokan supplier | Saat menulis BAB 3 & modul `po-core` |
+| [`docs/04-panduan-implementasi-rust.md`](04-panduan-implementasi-rust.md) | Kerangka kode Rust: workspace, `po-core`, `po-llm`, `po-ocr`, Axum + Leptos, biner `eval` | Saat coding (BAB 4) |
+| [`docs/05-rencana-kerja.md`](05-rencana-kerja.md) | Timeline 16 minggu, milestone, urutan ticket, risiko & mitigasi, Definition of Done | Setiap minggu |
+| [`docs/06-pengujian-dan-evaluasi.md`](06-pengujian-dan-evaluasi.md) | Dataset, 6 eksperimen, metrik, taksonomi error, uji SUS, uji ketahanan | Mulai minggu 3 & intensif minggu 11–14 |
+| [`docs/07-setup-dan-database.md`](07-setup-dan-database.md) | Pemasangan Rust/Tesseract/Poppler, konfigurasi `.env`, perintah database | Saat menyiapkan laptop |
+| [`docs/08-pipeline-ekstraksi.md`](08-pipeline-ekstraksi.md) | Alur OCR → LLM → validasi, perintah CLI, hasil pratinjau, batas eksperimen | Saat menjalankan & menulis BAB 4–5 |
+| [`docs/09-web-dan-ulasan.md`](09-web-dan-ulasan.md) | Lapisan web Axum (SSR + JSON API), auth sesi & RBAC, halaman review human-in-the-loop, batas keamanan | Saat membangun/menunjukkan sistem & BAB 4 |
+| [`docs/10-eksperimen-dan-pratinjau.md`](10-eksperimen-dan-pratinjau.md) | Harness eksperimen E0–E6b + manifest, uji ketahanan berkas, pratinjau dokumen di halaman review, antrean unggahan | Saat menjalankan eksperimen & menulis BAB 5 |
+| [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
+| [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
+| [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |
+| [`db/seed.sql`](../db/seed.sql) | Data contoh: 1 admin + 2 PO contoh | Saat demo & uji UI |
+
+## Inti Penjelasannya (versi 30 detik)
+
+Sistem ini menerima berkas PO (PDF/scan/foto), lalu:
+
+1. **OCR** (Tesseract) mengubah gambar menjadi teks — karena PO dari vendor sering berupa scan/foto.
+2. **LLM** mengubah teks bebas itu menjadi **JSON terstruktur** (nomor PO, tanggal, vendor, item, pajak, total).
+3. **Validator** memeriksa hasilnya secara aritmatika (subtotal, PPN, total) dan format (NPWP, tanggal).
+   Hasil LLM **tidak pernah** langsung masuk database.
+4. **Operator** melihat halaman review dengan penanda keyakinan (hijau/kuning/merah), mengoreksi bila perlu,
+   lalu menyetujui. Setiap koreksi tercatat sebagai jejak audit.
+5. Data final masuk ke **sistem administrasi pengadaan** (daftar PO, master supplier, dashboard).
+
+Nilai akademiknya ada di **rantai end-to-end + validasi + human-in-the-loop + pengukuran akurasi**,
+bukan pada pemanggilan API LLM itu sendiri.
+
+## Langkah Pertama (7 hari ke depan)
+
+1. Bawa `docs/01` & `docs/05` ke dosen pembimbing → minta persetujuan scope dan batasan.
+   (Terutama batasan: 1 tabel per halaman, hanya PPN, LLM cloud, 3 peran user.)
+2. Kumpulkan **30 PO** (asli dianonimkan atau PO buatan sendiri) + isi ground truth JSON-nya.
+   Ini pekerjaan yang paling sering ditunda, padahal paling menentukan.
+3. Pasang lingkungan Rust di laptop: `rustup`, Tesseract + `ind.traineddata`, satu API key LLM.
+   Catat versi semuanya di `docs/progress.md` (dibutuhkan di BAB 4).
+4. Jalankan Fase A (`docs/05` §3): workspace + `po-core` (Rupiah, tanggal, NPWP) + unit test.
+
+## Infrastruktur & Biaya (ringkas)
+
+| Komponen | Pilihan | Biaya |
+|---|---|---|
+| OCR | Tesseract (lokal) | gratis |
+| LLM | API cloud, model kecil (`gpt-4o-mini` kelas) | ± Rp 50–500 per dokumen; siapkan ± Rp 100–300 ribu untuk seluruh eksperimen |
+| Database | SQLite | gratis |
+| Hosting demo | laptop sendiri | gratis |
+| Hosting online (opsional) | VPS 1–2 GB RAM / Docker | ± Rp 50–100 ribu/bulan |
+
+**Catatan Vercel:** aplikasi ini butuh proses server jangka panjang + Tesseract native, sehingga
+Vercel (serverless) bukan tempat yang tepat untuk sistem utamanya. Jika ingin ada URL publik,
+gunakan VPS/container; Vercel hanya cocok untuk halaman profil proyek statis.
+
+## Rekomendasi Pengerjaan (jawaban atas pertanyaan Anda)
+
+Saya sarankan **mulai dari dokumen & data, bukan dari kode UI** — dan itu sudah saya kerjakan:
+dokumen penjelasan + plan lengkap ada di folder `docs/`. Urutan rekomendasi:
+
+1. **Sekarang:** setujui `docs/01` (scope & batasan) dengan pembimbing. Ini mencegah rework besar.
+2. **Minggu 1–3:** dataset + ground truth (jangan dilewati).
+3. **Minggu 4–8:** Rust `po-core` → OCR → LLM → validasi, lewat CLI dulu (belum web).
+   Dengan cara ini, inti penelitian terbukti jalan tanpa terganggu urusan UI.
+4. **Minggu 9–10:** baru bangun Axum + Leptos. Kalau Leptos terasa berat, ganti lapisan UI
+   ke HTMX/Askama — pipeline tidak berubah.
+5. **Minggu 11–16:** eksperimen, evaluasi, tulisan.
+
+Alasan urutan ini: risiko terbesar skripsi ini adalah **akurasi ekstraksi**, bukan tampilan web.
+Buktikan akurasi lebih dulu, baru bungkus dengan sistem — sehingga di sidang Anda punya angka
+sebelum ditanya soal UI.
+
+## Status Pengerjaan Kode
+
+| Bagian | Status | Keterangan |
+|---|---|---|
+| Setup workspace Rust | ✅ selesai | 3 crate: `po-core`, `po-db`, `po-app`; `rust-toolchain.toml`, `rustfmt.toml`, `.env.example` |
+| `po-core` (aturan bisnis) | ✅ selesai | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match + 85 unit test |
+| Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
+| Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
+| CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
+| `po-ocr` | ✅ kode selesai (mock teruji; Tesseract butuh libtesseract) | Fase B1–B2 |
+| `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
+| Pipeline + CLI `extract`/`doctor` | ✅ selesai | Fase C3 |
+| Biner `eval` + metrik | ✅ selesai | Fase D1 |
+| Harness E0–E6b + manifest + tafsir otomatis | ✅ kode selesai, belum dikompilasi | Fase D2 — lihat `docs/10` |
+| Uji ketahanan E6 + pratinjau dokumen + antrean | ✅ kode selesai, belum dikompilasi | Fase D6 — lihat `docs/10` |
+| Web (Axum SSR + JSON API), auth, RBAC | ✅ kode selesai, belum dikompilasi | Fase C4–C7 — lihat `docs/09` |
+| Antarmuka Leptos (WASM) | ⬜ belum | Ditunda; JSON API `/api/*` sudah tersedia |
+
+Perintah cepat:
+
+```bash
+make setup && make dataset && make verify-all   # tanpa perlu Rust
+cargo test --workspace                          # seluruh uji (po-core + ocr + llm + pipeline)
+cargo run -p po-app -- doctor                   # kesiapan lingkungan
+cargo run -p po-app -- extract <berkas> --dry-run --json
+cargo run -p eval -- --provider mock            # evaluasi akurasi
+
+# aplikasi web
+cargo run -p po-app -- migrate && cargo run -p po-app -- seed-synthetic
+PO_PASSWORD='Rahasia123!' cargo run -p po-app -- create-user \
+    --email admin@pengadaan.local --name Administrator --role admin
+cargo run -p po-app -- serve                     # http://localhost:3000
+```
+
+## Catatan Lingkungan Kerja
+
+Sandbox tempat saya bekerja **tidak memiliki toolchain Rust dan tidak dapat mengakses crates.io**
+(hanya npm/pypi/github). Artinya kode Rust di repo ini **belum pernah dikompilasi**: sintaks,
+delimiter, deklarasi modul, dan `unwrap` di jalur produksi sudah diperiksa dengan skrip, tetapi
+`cargo build`/`cargo test` tetap harus dijalankan di laptop Anda.
+
+Yang **sudah** dijalankan dan diverifikasi di sandbox (tanpa Rust):
+
+- dataset sintetis 54 dokumen + `tools/dataset/verify.py` (aritmatika, keunikan, hash),
+- database SQLite `db/app.db` + `tools/db/init_sqlite.py` (subtotal, total, status, FK, integrity),
+- idempotensi seed (`db/seed.sql` dijalankan dua kali tanpa duplikasi),
+- paritas `db/schema.sql` dengan **seluruh** migrasi (0001 + 0002) — 21 objek identik,
+- logika lapisan web lewat mirror Python (`python3 tools/web/preview_web.py`):
+  escape HTML, ambang badge keyakinan, cookie sesi, anti open-redirect, sanitasi nama
+  berkas unggahan, filter daftar PO, `build_patch`, dan SHA-256.
+
+Jika `cargo build` gagal, kirimkan pesan error-nya — perbaikan kecil pada API crate biasanya
+cukup, dan struktur desainnya tidak perlu berubah.

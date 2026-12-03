@@ -1,0 +1,279 @@
+/* ==========================================================================
+   Gaya antarmuka PO Extractor.
+   Ditulis tangan (bukan framework) agar: (1) tidak perlu build step tambahan,
+   (2) mudah dijelaskan saat sidang, (3) ukurannya kecil.
+   Palet: netral + satu warna aksen; hijau/kuning/merah khusus untuk keyakinan.
+   ========================================================================== */
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #16202c;
+  --ink-soft: #5b6878;
+  --line: #e2e6ec;
+  --accent: #1f5f8b;
+  --ok: #16794a;
+  --warn: #a56a00;
+  --bad: #b02a2a;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(16, 32, 48, .06), 0 4px 14px rgba(16, 32, 48, .05);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.wrap { width: min(1120px, 94vw); margin-inline: auto; }
+
+/* --- bilah atas --- */
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.topbar .wrap { display: flex; align-items: center; gap: 24px; height: 58px; }
+.brand { font-weight: 700; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.brand span { color: var(--accent); }
+.topbar nav { display: flex; gap: 4px; flex: 1; }
+.topbar nav a {
+  padding: 7px 12px; border-radius: 8px;
+  color: var(--ink-soft); text-decoration: none; font-size: 14px;
+}
+.topbar nav a:hover { background: #eef2f6; color: var(--ink); }
+.topbar nav a.on { background: #e7eff6; color: var(--accent); font-weight: 600; }
+
+.who { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.who .name { font-weight: 600; }
+.pill {
+  background: #eef2f6; color: var(--ink-soft);
+  padding: 3px 9px; border-radius: 999px; font-size: 12px;
+}
+.who form { display: inline; margin: 0; }
+.link {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--accent); font: inherit; text-decoration: underline;
+}
+
+/* --- kepala halaman --- */
+main { padding: 26px 0 40px; }
+.pagehead {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 20px; flex-wrap: wrap; margin-bottom: 18px;
+}
+.pagehead h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.02em; }
+.head-actions { display: flex; gap: 8px; }
+.sub { color: var(--ink-soft); margin: 0; font-size: 13.5px; }
+.empty { color: var(--ink-soft); padding: 18px 0; margin: 0; }
+.muted { color: #97a2b0; }
+.warn-text { color: var(--bad); }
+.hint { color: var(--ink-soft); font-size: 12.5px; margin: 10px 0 0; }
+
+/* --- kartu --- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.card h2 { font-size: 16px; margin: 0 0 12px; }
+.cardhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cardhead h2 { margin: 0; }
+.note ul { margin: 8px 0 0; padding-left: 20px; }
+.note li { margin-bottom: 6px; color: var(--ink-soft); }
+.error { text-align: center; padding: 44px 20px; }
+.error h1 { margin-top: 0; }
+
+/* --- grid statistik --- */
+.grid { display: grid; gap: 12px; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 16px; }
+.stat { padding: 14px 16px; margin: 0; }
+.stat .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+.stat .v { font-size: 24px; font-weight: 700; margin: 6px 0 2px; letter-spacing: -.02em; }
+.stat .v .money { font-size: 19px; }
+.stat .n { font-size: 12px; color: var(--ink-soft); }
+.stat.tone-warn { border-left: 3px solid var(--warn); }
+.stat.tone-ok { border-left: 3px solid var(--ok); }
+
+/* --- tabel --- */
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { padding: 9px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.tbl thead th {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--ink-soft); font-weight: 600; border-bottom: 2px solid var(--line);
+}
+.tbl tbody tr:hover { background: #fafbfc; }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl .strong { font-weight: 700; }
+.tbl a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.tbl a:hover { text-decoration: underline; }
+.amounts th { font-weight: 400; color: var(--ink-soft); }
+.amounts tr.total th, .amounts tr.total td { font-weight: 700; font-size: 16px; color: var(--ink); }
+.old { color: var(--bad); text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.new { color: var(--ok); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* --- badge --- */
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: #eef2f6; color: var(--ink-soft);
+}
+.badge.ok { background: #e3f5ea; color: var(--ok); }
+.badge.warn { background: #fdf1da; color: var(--warn); }
+.badge.bad { background: #fbe6e6; color: var(--bad); }
+
+/* --- tombol --- */
+.btn {
+  display: inline-block; padding: 8px 14px; border-radius: 8px;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  text-decoration: none; line-height: 1.3;
+}
+.btn:hover { filter: brightness(1.07); }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn.ghost:hover { background: #eef4f9; }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+.btn.primary { background: var(--accent); }
+.btn.danger { background: var(--bad); border-color: var(--bad); }
+
+/* --- formulir --- */
+.filters { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+input, select, textarea {
+  font: inherit; color: var(--ink); background: #fff;
+  border: 1px solid #ccd4de; border-radius: 7px; padding: 7px 10px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: 2px solid #b9d4e8; outline-offset: 1px; border-color: var(--accent);
+}
+input[disabled] { background: #f2f4f7; color: var(--ink-soft); }
+.field.actions { flex-direction: row; gap: 8px; }
+
+/* --- baris field review --- */
+.rows { display: flex; flex-direction: column; gap: 10px; }
+.row {
+  display: grid; grid-template-columns: 190px 1fr 200px;
+  gap: 12px; align-items: center;
+  padding: 8px 0; border-bottom: 1px dashed var(--line);
+}
+.row:last-child { border-bottom: 0; }
+.row label { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.row .machine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.row .mval { font-variant-numeric: tabular-nums; }
+.row .edited {
+  font-size: 11px; font-weight: 700; text-transform: uppercase;
+  color: var(--bad); letter-spacing: .05em;
+}
+.row .flags { font-size: 11.5px; color: var(--warn); font-family: ui-monospace, monospace; }
+
+/* --- tata letak dua kolom halaman review: dokumen kiri, form kanan --- */
+.split {
+  display: grid;
+  grid-template-columns: minmax(300px, 44%) 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.docpanel {
+  position: sticky;
+  top: 74px;                 /* di bawah bilah atas yang sticky */
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 14px 14px;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+}
+.dochead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dochead h2 { font-size: 14px; margin: 0; }
+.docframe {
+  flex: 1;
+  min-height: 420px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f2f4f7;
+}
+.docframe.placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--ink-soft);
+}
+.docframe.placeholder p { margin: 4px 0; }
+.reviewpane { min-width: 0; }   /* mencegah input melebar keluar kolom */
+
+@media (max-width: 980px) {
+  .split { grid-template-columns: 1fr; }
+  .docpanel { position: static; max-height: none; }
+  .docframe { min-height: 340px; }
+}
+
+/* --- item review --- */
+.items { display: flex; flex-direction: column; gap: 6px; }
+.ihead, .irow {
+  display: grid; grid-template-columns: 34px 1fr 90px 130px 140px;
+  gap: 8px; align-items: center;
+}
+.ihead { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); font-weight: 600; }
+.irow .ln { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.irow .desc { font-size: 13.5px; }
+.irow input { padding: 5px 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; text-align: right; }
+
+.formactions { display: flex; gap: 12px; align-items: center; margin: 4px 0 18px; }
+.reviewform.readonly input { pointer-events: none; }
+.decision .formactions form { margin: 0; }
+
+/* --- pesan --- */
+.flash { padding: 11px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+.flash.ok { background: #e3f5ea; color: #10593a; border: 1px solid #bfe6cf; }
+.flash.bad { background: #fbe6e6; color: #8d2020; border: 1px solid #f0c9c9; }
+.flash.info { background: #eef4f9; color: #1c4a6b; border: 1px solid #cfe0ee; }
+
+/* --- paginasi --- */
+.pager { display: flex; align-items: center; gap: 12px; justify-content: center; padding: 4px 0 20px; }
+.pageno { font-size: 13px; color: var(--ink-soft); }
+
+/* --- detail: daftar kunci-nilai --- */
+.kv { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; margin: 0; }
+.kv dt { font-size: 13px; color: var(--ink-soft); }
+.kv dd { margin: 0; font-size: 14px; }
+
+/* --- login --- */
+.login { max-width: 420px; margin-inline: auto; }
+.login h1 { margin: 0 0 6px; font-size: 22px; }
+.login .field { margin-bottom: 12px; }
+.login .btn { width: 100%; }
+
+/* --- kode --- */
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+pre {
+  background: #11202c; color: #dbe7f1; padding: 12px 14px;
+  border-radius: 8px; overflow-x: auto;
+}
+pre code { color: inherit; }
+
+/* --- kaki --- */
+.foot { padding: 0 0 30px; color: #8f9aa8; font-size: 12.5px; }
+
+@media (max-width: 820px) {
+  .row { grid-template-columns: 1fr; }
+  .ihead { display: none; }
+  .irow { grid-template-columns: 28px 1fr; }
+  .irow input { grid-column: 2; }
+  .topbar .wrap { gap: 12px; }
+  .who .pill { display: none; }
+}

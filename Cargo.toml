@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/po-core",
+    "crates/po-db",
+    "crates/po-ocr",
+    "crates/po-llm",
+    "crates/po-auth",
+    "crates/po-app",
+    "eval",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+authors = ["Luhur Pangestu <231011403115@student.unpam.ac.id>"]
+
+[workspace.dependencies]
+# Serialisasi
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+
+# Waktu & error
+chrono      = { version = "0.4", features = ["serde"] }
+thiserror   = "2"
+anyhow      = "1"
+
+# CLI
+clap        = { version = "4", features = ["derive"] }
+
+# Web
+axum        = { version = "0.7", features = ["multipart"] }
+tower       = { version = "0.5", features = ["util"] }
+tower-http  = { version = "0.6", features = ["fs", "trace"] }
+
+# Observability
+tracing     = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Crate internal (path dependencies)
+po-core     = { path = "crates/po-core" }
+po-db       = { path = "crates/po-db" }
+po-ocr      = { path = "crates/po-ocr" }
+po-llm      = { path = "crates/po-llm" }
+po-auth     = { path = "crates/po-auth" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

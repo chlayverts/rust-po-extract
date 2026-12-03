@@ -1,0 +1,51 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Leptos / wasm (Fase C)
+/dist
+*.wasm
+
+# Environment & rahasia
+.env
+.env.*
+!.env.example
+
+# Dokumen asli & unggahan (jangan pernah commit PO nyata)
+/data/uploads/
+/data/ground_truth/*
+!/data/ground_truth/README.md
+
+# Dataset sintetis: dibangun ulang dengan `python3 tools/dataset/build.py`
+# (deterministik, 54 dokumen ~4 MB — terlalu besar/noise untuk riwayat git)
+/data/synthetic/documents/
+/data/synthetic/manifest.json
+/data/synthetic/seed.sql
+
+# Database lokal: dibangun ulang dengan `python3 tools/db/init_sqlite.py`
+/db/app.db
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Tesseract traineddata (besar, unduh sendiri)
+*.traineddata
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Artefak evaluasi (commit manual setelah final)
+/eval/metrics.csv
+/eval/report.md
+
+# Data uji pengguna (D4): dibuat ulang dengan `make d4-contoh`, dan berisi jawaban
+# responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.
+/eval/d4/
+
+# Python
+__pycache__/
+*.pyc
