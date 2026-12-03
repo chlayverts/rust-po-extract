@@ -10,13 +10,11 @@
 //!
 //! Seluruh jalur penelitian tetap dapat dijalankan lewat CLI. Ini disengaja: antarmuka
 //! web tidak boleh menjadi satu-satunya jalan untuk mereproduksi hasil eksperimen.
+//!
+//! Modul-modulnya tinggal di `lib.rs` (lihat alasannya di sana): uji integrasi perlu
+//! merakit router web tanpa membuka port.
 
-mod cli;
-mod config;
-mod doctor;
-mod pdf_merge;
-mod pipeline;
-mod web;
+use po_app::{cli, config, doctor, pdf_merge, pipeline, web};
 
 use anyhow::{Context, Result};
 use chrono::Local;
@@ -213,7 +211,8 @@ async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<
         );
     }
 
-    let state = web::AppState::new(
+    // Satu konstruktor untuk `serve` dan uji integrasi: mustahil keduanya berbeda setelan.
+    let state = po_app::app_state(
         pool,
         cfg.ocr_engine.clone(),
         cfg.llm_model.clone(),
