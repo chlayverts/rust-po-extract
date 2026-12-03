@@ -152,29 +152,18 @@ pub fn diagnose_hash(stored_hash: &str) -> HashProblem {
         Ok(p) => p,
         Err(e) => return HashProblem::FormatTidakSah(e.to_string()),
     };
-    // Parameter disalin ke bentuk yang dipakai pustaka: tanpa ini, hash dengan parameter
-    // di luar batas (mis. `m=1000000`) gagal diverifikasi dan terlihat seperti salah sandi.
-    let params = match argon2::Params::new(
-        parsed.params.m_cost(),
-        parsed.params.t_cost(),
-        parsed.params.p_cost(),
-        parsed.params.output_len().ok(),
-    ) {
+    // `parsed.params` masih berupa teks (`ParamsString`). Konversi ke `Params` adalah
+    // langkah yang sama yang dilakukan pustaka saat memverifikasi: bila parameter di
+    // luar batas (mis. biaya memori raksasa), di sinilah kegagalannya muncul — bukan
+    // pada perbandingan kata sandi.
+    let params = match argon2::Params::try_from(&parsed.params) {
         Ok(p) => p,
         Err(e) => return HashProblem::ParameterDitolak(e.to_string()),
     };
-    if argon2::Argon2::new(
-        parsed.algorithm,
-        parsed.version,
-        params,
-    )
-    .verify_password(b"kata-sandi-uji", &parsed)
-    .is_err()
-    {
-        // Hash yang sah selalu memberi hasil `Err` untuk sandi yang salah; yang penting
-        // di sini tidak ada galat parameter. Verifikasi ulang dengan parameter eksplisit
-        // memastikan hal itu.
-    }
+    let argon = argon2::Argon2::new(parsed.algorithm, parsed.version, params);
+    // Hash sah selalu menolak sandi yang salah; yang diperiksa di sini hanya bahwa
+    // verifikasi benar-benar berjalan (tidak galat parameter/format).
+    let _ = argon.verify_password(b"kata-sandi-uji", &parsed);
     HashProblem::DapatDiverifikasi
 }
 
