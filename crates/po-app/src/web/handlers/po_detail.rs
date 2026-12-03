@@ -14,7 +14,12 @@ pub async fn po_detail(
     Path(id): Path<String>,
     CurrentUser(sess): CurrentUser,
 ) -> Result<Html<String>, WebError> {
-    let view = view_of(sess.as_ref());
+    // Detail PO memuat nominal, NPWP, dan jejak audit: sama seperti halaman review,
+    // halaman ini tidak boleh terbuka untuk pengunjung anonim.
+    let Some(sess) = sess else {
+        return Err(WebError::Unauthorized);
+    };
+    let view = view_of(Some(&sess));
     let po_id = parse_id(&id)?;
 
     let po = po_db::repo::get_po(&state.db, po_id)

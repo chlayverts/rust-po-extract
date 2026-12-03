@@ -12,7 +12,10 @@ pub async fn dashboard(
     State(state): State<AppState>,
     CurrentUser(sess): CurrentUser,
 ) -> Result<Html<String>, WebError> {
-    let view = view_of(sess.as_ref());
+    // Dasbor menampilkan nilai pengadaan dan antrean kerja: wajib login, sama seperti
+    // daftar PO. Halaman login tetap satu-satunya halaman publik (selain /healthz).
+    let sess = sess.ok_or(WebError::Unauthorized)?;
+    let view = view_of(Some(&sess));
 
     let stats = po_db::repo::dashboard_stats(&state.db).await?;
 

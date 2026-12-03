@@ -45,7 +45,12 @@ pub async fn review_form(
     Query(params): Query<HashMap<String, String>>,
     CurrentUser(sess): CurrentUser,
 ) -> Result<Html<String>, WebError> {
-    let view = view_of(sess.as_ref());
+    // Halaman review memuat data keuangan dan tombol keputusan: wajib login. Tanpa
+    // pemeriksaan ini pengunjung anonim mendapat halaman 200 berisi nilai PO, dan
+    // tombolnya baru ditolak saat dikirim. Ditemukan oleh uji e2e: `/po` sudah
+    // dialihkan ke login, `/po/:id/review` belum.
+    let sess = sess.ok_or(WebError::Unauthorized)?;
+    let view = view_of(Some(&sess));
     let po_id = parse_id(&id)?;
 
     let po = po_db::repo::get_po(&state.db, po_id)
@@ -61,7 +66,7 @@ pub async fn review_form(
     };
     let audit_count = audit_count(&state, po_id).await?;
 
-    let read_only = !sess.as_ref().map(|s| s.role.can_write()).unwrap_or(false);
+    let read_only = !sess.role.can_write();
 
     let mut body = String::with_capacity(16384);
     body.push_str("<section class=\"pagehead\"><div>");
