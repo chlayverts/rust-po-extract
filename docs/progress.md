@@ -375,3 +375,96 @@ riwayat percobaan yang sudah ada akan dianggap "manifest tidak terbaca".
 `cargo check --workspace` → `cargo test --workspace` → `cargo test -p po-llm` (memastikan
 dev-dependencies cukup) → `cargo run -p eval -- run --provider mock` →
 `compare --texts synthetic` → `calibrate --provider mock --limit 5`.
+
+## 2026-12-03 — CI sungguhan: workspace terkompilasi & seluruh test lulus
+
+Selama ini semua kode hanya diverifikasi statis karena sandbox tidak punya Rust. Sekarang
+ada `.github/workflows/ci.yml` (`rust-ci`) yang menjalankan toolchain sungguhan di GitHub
+Actions, dan **hasilnya hijau**:
+
+```
+build + test            success   (cargo check --all-targets, test per crate,
+                                   eval run/compare/calibrate dengan provider mock)
+fmt + clippy (penasihat) success
+make verify-all         success   (bagian non-Rust: dataset, DB, pratinjau web)
+anotasi                 0         (tidak ada galat maupun peringatan action)
+```
+
+### Yang ditemukan CI (24 cacat nyata, tidak satu pun terlihat secara statis)
+
+**Galat kompilasi (10 baris tabel)** — semuanya akan menggagalkan `cargo build`:
+
+| Lokasi | Masalah |
+|---|---|
+| `po-core/schema.rs` | `parse_date` (NaiveDate) di-`or_else` dengan `parse_date_iso` (String) |
+| `po-core/normalize.rs` | `normalize_po_number` mengembalikan `String`, bukan `Option<String>`; `UNIT_ALIASES` dideklarasikan 30 padahal berisi 32; peminjaman buffer sementara `PATHEXT` |
+| `po-core/lib.rs` | `NormalizedItem` tidak diekspor padahal dipakai `po-db` |
+| `po-ocr/pdf.rs` | `Option<i32>` di `#[error(...)]` (tidak ber-`Display`) |
+| `po-ocr/lib.rs` | test `panic!(\"{other:?}\")` pada `Box<dyn OcrEngine>` (tidak `Debug`) |
+| `po-db/repo.rs` | `.await` di dalam closure |
+| `po-llm/mock.rs` | `Perturbation` menurunkan `Eq` padahal berisi `f64` |
+| `po-auth/lib.rs` | `?` pada `sqlx::Error` tidak bisa menjadi `AuthError` (perlu `From`) |
+| `po-app/build.rs` | pemeriksa skema memecah SQL pada `;` sebelum membuang komentar |
+| `po-app/po_detail.rs` | `String::push_str` diberi `String` (butuh `&str`) |
+| `eval/okr.rs`, `eval/main.rs` | `.await` di fungsi non-async, `Result` tanpa parameter tipe, `Result` vs future, `Option<RunConfig>` di-`unwrap_or_default()`, perpindahan nilai `cli` oleh `..cli` |
+
+**Perilaku salah yang tertangkap test (13):**
+
+1. `normalize_po_number` tidak memecah grup pada spasi → `INV 2026 0012` tidak pernah
+   dinormalisasi menjadi `INV/2026/0012`.
+2. `parse_qty("-1")` menjadi `1` (tanda minus dibuang penyaring digit), sehingga validasi
+   "qty tidak boleh negatif" di halaman review **tidak pernah tercapai**.
+3. V6 memakai `rate + 0.01` untuk konvensi DPP nilai lain → 13% saat tarif 12%
+   (seharusnya 11% dari harga jual, PMK 131/2024).
+4. `split_qty_unit("Kabel NYM 100 meter")` tidak menghasilkan qty (angka tidak di awal).
+5. Kemiripan nama supplier hanya Levenshtein: "Sinar Abadi" vs "Sinar Abadi Teknik" = 0,61
+   → tidak muncul sebagai saran. Ditambah kemiripan token (Dice).
+6. Persentil regang kontras memakai `>=` → citra seragam berubah menjadi 255.
+7. Tiga test memakai contoh teks < 40 karakter untuk menguji "teks cukup panjang".
+8. Dua test memakai jalur relatif (`prompts/`, `templates/blank.pdf`) padahal CWD cargo
+   test adalah root crate, bukan root workspace.
+9. Test E6 menghukum PO yang nilainya benar hanya karena ada temuan non-kritis.
+10. Ekspektasi test yang salah hitung: rata-rata keyakinan 0,86 (seharusnya 0,84), skor
+    "aturan gagal" 0,86 (maksimum 0,70), NPWP 16 digit dianggap tidak sah.
+11. `UnitAliases`/`normalize.rs` juga kehilangan `unit_alias` helper → ditambahkan.
+
+### Perubahan pada CI itu sendiri
+
+- `cargo check --message-format=json | tools/ci/annotate_errors.py` → galat tampil sebagai
+  **anotasi pada baris kode** (log mentah job GitHub tidak selalu dapat diunduh).
+- Test dijalankan **per crate** dengan status diambil dari `cargo` (bukan status pipa), lalu
+  diringkas per crate di job summary.
+- `--color never` + pembuangan ANSI di parser: kode warna membuat `error[E0308]` tidak cocok
+  dengan pola grep sehingga kegagalan sempat tak terlihat.
+- Dataset sintetis dibangun sebelum `eval run` (data tidak di-commit).
+- Action dimutakhirkan ke `checkout@v5`, `setup-python@v6`, `upload-artifact@v6`.
+- `tools/ci/annotate_errors.py --self-test` ikut `make verify-all`.
+
+Jumlah atribut test sekarang **309** (290 `#[test]` + 19 `#[tokio::test]`, sudah termasuk
+4 di `build.rs`). Angka ini belum termasuk doctest.
+
+**Sisa yang masih perlu dikerjakan pengguna:** percobaan E2–E5 dengan API key sungguhan
+(`make eval-prompt`, `eval-model`, `eval-input`, `eval-validate`) dan pengisian data D4
+(`eval/d4/sus.csv`, `waktu.csv`).
+
+### Menjalankan ulang di checkout bersih — dua jalur yang ternyata rapuh
+
+Setelah CI hijau, `make verify-all` dicoba lagi dari kondisi seperti checkout baru (dataset dan
+DB dihapus). Dua langkah gagal, dan keduanya bukan soal isi kode melainkan soal **prasyarat
+yang tidak dinyatakan**:
+
+1. `make dataset` berhenti dengan "Dataset sudah ada (1 dokumen)" karena folder
+   `data/synthetic/documents/` masih ada tetapi kosong (sisa reset workspace + build yang
+   terhenti). Akibatnya `manifest.json` tidak pernah dibuat dan `dataset-verify` galat.
+   **Perbaikan:** dataset dianggap ada hanya bila manifest **dan** dokumen ada; folder sisa
+   dibangun ulang otomatis (`tools/dataset/build.py`).
+2. `python3 tools/db/init_sqlite.py --verify-only` pada `db/app.db` yang belum dibangun
+   berakhir dengan traceback `sqlite3.OperationalError: no such table: users`. Pesan itu
+   menyesatkan: seolah skema salah, padahal DB-nya belum ada. **Perbaikan:** periksa
+   keberadaan/ukuran file lebih dulu dan beri pesan `jalankan: python3 tools/db/init_sqlite.py`;
+   `make db-verify` kini membangun DB sekali bila belum ada.
+
+Keduanya jalur yang juga dipakai CI job `make verify-all (tanpa Rust)`, jadi perbaikan ini
+membuat job tersebut tidak lagi bergantung pada urutan langkah manual. Setelah perbaikan:
+`make dataset` → 54 dokumen, `make verify-all` → **semua verifikasi lulus** (54 dokumen lolos
+V1–V8, 21 objek skema identik, 56 PO konsisten, pratinjau web & self-test lulus).

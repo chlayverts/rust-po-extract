@@ -12,16 +12,16 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 |---|---|
 | Dokumen penjelasan judul + rencana | ✅ lengkap (`docs/01`–`06`) |
 | Setup workspace Rust | ✅ 7 crate + konfigurasi |
-| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + 85 unit test |
+| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + test unit |
 | Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
 | Dataset sintetis 54 PO + ground truth | ✅ terverifikasi |
 | CLI `po-app` (`migrate`, `seed`, `check`, `status`, `doctor`, `extract`) | ✅ |
 | `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
 | Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
 | Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
-| Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode, belum dikompilasi |
+| Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode + test lulus di CI |
 | Uji ketahanan berkas (E6) + pratinjau dokumen + antrean unggahan | ✅ kode |
-| Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode selesai — belum dikompilasi di sandbox |
+| Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode; build + test lulus di CI |
 | Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap |
 
 ## Mulai Cepat
@@ -30,6 +30,11 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 make setup            # dependensi Python + .env
 make dataset          # 54 dokumen PO sintetis + ground truth
 make verify-all       # verifikasi dataset & database (tanpa Rust)
+
+# Di GitHub: workflow `rust-ci` menjalankan toolchain sungguhan
+#   cargo check --workspace --all-targets · cargo test per crate
+#   eval run/compare/calibrate dengan provider mock · make verify-all
+# Galat kompilasi muncul sebagai anotasi pada baris kode, bukan hanya di log.
 cargo test --workspace                          # seluruh uji
 cargo run -p po-app -- doctor                   # kesiapan lingkungan
 cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json

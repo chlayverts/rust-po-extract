@@ -87,7 +87,7 @@ sebelum ditanya soal UI.
 | Bagian | Status | Keterangan |
 |---|---|---|
 | Setup workspace Rust | ✅ selesai | 3 crate: `po-core`, `po-db`, `po-app`; `rust-toolchain.toml`, `rustfmt.toml`, `.env.example` |
-| `po-core` (aturan bisnis) | ✅ selesai | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match + 85 unit test |
+| `po-core` (aturan bisnis) | ✅ selesai & teruji | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match |
 | Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
 | Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
 | CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
@@ -95,9 +95,9 @@ sebelum ditanya soal UI.
 | `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
 | Pipeline + CLI `extract`/`doctor` | ✅ selesai | Fase C3 |
 | Biner `eval` + metrik | ✅ selesai | Fase D1 |
-| Harness E0–E6b + manifest + tafsir otomatis | ✅ kode selesai, belum dikompilasi | Fase D2 — lihat `docs/10` |
-| Uji ketahanan E6 + pratinjau dokumen + antrean | ✅ kode selesai, belum dikompilasi | Fase D6 — lihat `docs/10` |
-| Web (Axum SSR + JSON API), auth, RBAC | ✅ kode selesai, belum dikompilasi | Fase C4–C7 — lihat `docs/09` |
+| Harness E0–E6b + manifest + tafsir otomatis | ✅ kode; test lulus di CI | Fase D2 — lihat `docs/10` |
+| Uji ketahanan E6 + pratinjau dokumen + antrean | ✅ kode; test lulus di CI | Fase D6 — lihat `docs/10` |
+| Web (Axum SSR + JSON API), auth, RBAC | ✅ kode; test lulus di CI | Fase C4–C7 — lihat `docs/09` |
 | Antarmuka Leptos (WASM) | ⬜ belum | Ditunda; JSON API `/api/*` sudah tersedia |
 
 Perintah cepat:
@@ -119,9 +119,18 @@ cargo run -p po-app -- serve                     # http://localhost:3000
 ## Catatan Lingkungan Kerja
 
 Sandbox tempat saya bekerja **tidak memiliki toolchain Rust dan tidak dapat mengakses crates.io**
-(hanya npm/pypi/github). Artinya kode Rust di repo ini **belum pernah dikompilasi**: sintaks,
-delimiter, deklarasi modul, dan `unwrap` di jalur produksi sudah diperiksa dengan skrip, tetapi
-`cargo build`/`cargo test` tetap harus dijalankan di laptop Anda.
+(hanya npm/pypi/github). Karena itu, verifikasi Rust dialihkan ke **GitHub Actions**
+(`.github/workflows/ci.yml`), yang menjalankan toolchain sungguhan:
+
+- `cargo check --workspace --all-targets` — galat tampil sebagai **anotasi pada baris kode**,
+- `cargo test` **per crate** — hasil tiap crate diringkas di halaman run,
+- `eval run/compare/calibrate` dengan provider `mock` — melatih jalur evaluasi tanpa API key,
+- `make verify-all` — bagian non-Rust (dataset, DB, pratinjau web).
+
+Status terakhir: **ketiga job hijau, 0 anotasi**. CI ini yang menemukan 24 cacat yang tidak
+mungkin terlihat lewat pemeriksaan statis (rinciannya di `docs/progress.md`). Tetap disarankan
+menjalankan `cargo test --workspace` di laptop Anda sendiri sebelum sidang, karena lingkungan
+runner (tanpa Tesseract/Poppler) berbeda dari lingkungan demo.
 
 Yang **sudah** dijalankan dan diverifikasi di sandbox (tanpa Rust):
 

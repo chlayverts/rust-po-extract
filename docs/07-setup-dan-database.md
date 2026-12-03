@@ -5,8 +5,10 @@ Kerjakan berurutan; setiap langkah punya cara memverifikasi bahwa hasilnya benar
 
 > **Catatan lingkungan:** dokumen ini ditulis agar bisa diikuti siapa pun (termasuk penguji).
 > Sandbox tempat repo ini disiapkan tidak memiliki toolchain Rust dan tidak bisa mengakses
-> crates.io, sehingga bagian Rust ditulis lengkap tetapi belum pernah dikompilasi di sana.
-> Langkah Python/Database **sudah dijalankan dan diverifikasi** (lihat §5).
+> crates.io; kompilasi & test Rust karena itu dijalankan di **GitHub Actions**
+> (`.github/workflows/ci.yml`) dan statusnya hijau. Tetap ikuti §2–§3 di laptop Anda sendiri:
+> lingkungan runner berbeda (tanpa Tesseract/Poppler/API key). Langkah Python/Database
+> **sudah dijalankan dan diverifikasi** (lihat §5).
 
 ---
 
@@ -68,9 +70,17 @@ OPENAI_API_KEY=            # JANGAN commit file .env
 ## 3. Bangun Dataset Sintetis
 
 ```bash
+make setup-py       # sekali saja: Pillow + reportlab (dipakai merender PDF/PNG)
 make dataset        # ~10 detik, 54 dokumen
 make dataset-verify # wajib: aritmatika, kelengkapan, keunikan, aturan V1–V8
 ```
+
+`make dataset` aman diulang: ia melewati pembangunan hanya bila **manifest dan dokumennya
+sama-sama ada**. Folder sisa yang kosong (mis. workspace yang ter-reset, atau build yang
+berhenti di tengah) otomatis dibangun ulang — sebelumnya kondisi itu membuat perintah berhenti
+dengan pesan "dataset sudah ada" padahal isinya kosong, lalu `make verify-all` gagal karena
+`manifest.json` tidak ada. Bila ingin menimpa dataset yang sudah lengkap, pakai
+`make dataset-force`.
 
 `dataset-verify` menjalankan dua pemeriksa:
 
@@ -136,6 +146,11 @@ cargo run -p po-app -- status            # ringkasan per status
 make db          # bangun db/app.db: skema + db/seed.sql + data/synthetic/seed.sql
 make db-verify   # periksa aritmatika, status, item, foreign key, integrity_check
 ```
+
+`db/app.db` tidak disimpan di git. `make db-verify` membangunnya sekali bila belum ada,
+sehingga `make verify-all` bisa langsung dijalankan di checkout bersih tanpa langkah manual.
+`python3 tools/db/init_sqlite.py --verify-only` pada DB yang belum ada sekarang berhenti dengan
+pesan yang jelas (bukan `sqlite3.OperationalError: no such table: users`); jalankan `make db`.
 
 Jalur ini **tidak menggantikan** migrasi Rust; ia memverifikasi bahwa `db/schema.sql` dan
 seed SQL benar-benar valid. Berguna di mesin yang belum punya Rust, dan sebagai jaring pengaman

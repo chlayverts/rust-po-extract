@@ -103,6 +103,9 @@ db:
 .PHONY: db-verify
 db-verify:
 	python3 tools/db/check_schema_parity.py
+	# DB tidak disimpan di git; bangun sekali bila belum ada agar `make verify-all`
+	# bisa dijalankan di checkout bersih (dan di CI) tanpa langkah manual.
+	@if [ ! -s db/app.db ]; then python3 tools/db/init_sqlite.py; fi
 	python3 tools/db/init_sqlite.py --verify-only
 
 .PHONY: annotate-errors

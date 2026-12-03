@@ -133,6 +133,15 @@ def main() -> int:
         build(db_path)
         print(f"✔ database dibangun: {db_path.relative_to(ROOT) if db_path.is_relative_to(ROOT) else db_path}")
         print()
+    # Tanpa pemeriksaan ini, file DB yang belum ada/kosong berujung pada traceback
+    # `sqlite3.OperationalError: no such table: users` — pesannya menyesatkan seolah
+    # skema yang salah, padahal DB-nya hanya belum dibangun.
+    if not db_path.exists() or db_path.stat().st_size == 0:
+        print(
+            f"✘ database belum ada/kosong: {db_path}. Jalankan: python3 tools/db/init_sqlite.py",
+            file=sys.stderr,
+        )
+        return 1
     return verify(db_path)
 
 
