@@ -70,11 +70,19 @@ pub async fn login_submit(
 ) -> Result<Response, WebError> {
     let email = form.get("email").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = form.get("password").cloned().unwrap_or_default();
-    let next = form
-        .get("next")
-        .filter(|n| is_safe_next(n))
-        .cloned()
-        .unwrap_or_else(|| "/".to_string());
+    // Log tanpa nilai rahasia: hanya panjang & panjang email. Tanpa jejak ini, kegagalan
+    // login di CI tidak dapat dibedakan antara "formulir tidak terurai" dan "sandi salah".
+    tracing::debug!(
+        email_panjang = email.chars().count(),
+        sandi_panjang = password.chars().count(),
+        ada_email = !email.is_empty(),
+        ada_sandi = !password.is_empty(),
+        "formulir login diterima"
+    );
+    let next = match form.get("next") {
+        Some(n) if is_safe_next(n) => n.clone(),
+        _ => "/".to_string(),
+    };
 
     if email.is_empty() || password.is_empty() {
         return Ok(Redirect::to(&format!(
