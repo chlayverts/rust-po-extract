@@ -21,7 +21,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+
+#: Kode warna ANSI (cargo memakainya bila `CARGO_TERM_COLOR=always`, termasuk saat output
+#: dialirkan ke pipe). Tanpa dibuang lebih dulu, baris `\x1b[1merror[E0308]\x1b[0m` tidak
+#: cocok dengan pola apa pun — kegagalan build/link jadi tak terlihat sama sekali.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 #: Tingkat keparahan yang dilaporkan. `warning` sengaja tidak dilaporkan sebagai anotasi:
 #: satu `unused import` akan menenggelamkan galat tipe yang sebenarnya.
@@ -115,7 +121,7 @@ def ambil_kegagalan_test(stream, max_items: int = 20, plain: bool = False) -> in
         nama, pesan = None, []
 
     for baris in stream:
-        b = baris.rstrip("\n")
+        b = ANSI.sub("", baris).rstrip("\n")
         # "test result: ok. 303 passed; 0 failed" dicetak sebagai catatan agar jumlah test
         # yang benar-benar berjalan terlihat di ringkasan CI (bukan hanya "hijau").
         if b.startswith("test result:"):
