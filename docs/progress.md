@@ -1,0 +1,377 @@
+# Log Progres
+
+Catat setiap sesi kerja. Berkas ini adalah bahan mentah **BAB 4 (Implementasi)** — tanggal,
+keputusan, masalah, dan solusinya. Jangan dihapus.
+
+Format singkat:
+
+```
+## YYYY-MM-DD — <judul singkat>
+- Dilakukan: ...
+- Keputusan: ... (alasan)
+- Masalah: ... (cara mengatasi)
+- Selanjutnya: ...
+```
+
+---
+
+## 2026-12-02 — Perencanaan & dokumen awal
+- Dilakukan: membaca SK judul (PDF), menyusun dokumen penjelasan judul, arsitektur,
+  skema data & validasi, panduan implementasi Rust, timeline 16 minggu, rencana evaluasi,
+  DDL database, dan 2 versi prompt ekstraksi.
+- Keputusan:
+  - Stack: Rust + Axum + Leptos (SSR), OCR Tesseract lokal, LLM cloud via trait `LlmProvider`.
+  - Uang disimpan sebagai integer rupiah (`i64`), bukan `f64`.
+  - Hasil LLM tidak pernah langsung masuk DB — wajib lewat validasi V1–V8 + review manusia.
+- Masalah: sandbox tidak punya toolchain Rust & tidak bisa akses crates.io → kode belum
+  dapat dikompilasi di sini; `cargo check` harus dijalankan di laptop.
+- Selanjutnya:
+  1. Setujui scope & batasan (docs/01 §6) dengan pembimbing.
+  2. Kumpulkan 30 PO + ground truth.
+  3. Pasang Rust + Tesseract + API key, lalu mulai Fase A (docs/05 §3).
+
+## 2026-12-02 (lanjutan) — Setup, database, dan dataset sintetis
+- Dilakukan:
+  - Workspace Rust: `crates/po-core`, `crates/po-db`, `crates/po-app` + `rust-toolchain.toml`,
+    `rustfmt.toml`, `.env.example`, `Makefile`, `migrations/0001_init.sql`.
+  - `po-core` lengkap: `money` (Rupiah i64 + parser ID/EN), `date` (bulan Indonesia + noise OCR),
+    `npwp`, `normalize` (nomor PO, nama supplier, satuan), `schema` (Raw → Normalized),
+    `validate` (V1–V8), `confidence` (4 sinyal + ambang), `supplier_match` (NPWP → nama → fuzzy).
+  - `po-db` dengan `sqlx`: model, repository transaksional, migrasi embedded.
+  - `po-app` CLI: `migrate`, `seed`, `seed-synthetic`, `check`, `status`.
+  - Generator dataset sintetis (`tools/dataset/`) — PDF (reportlab), PNG/JPEG (Pillow),
+    degradasi foto HP & dokumen rusak, ground truth + manifest + seed SQL. Deterministik.
+  - Verifikator dataset & database (`tools/dataset/verify.py`, `tools/db/init_sqlite.py`).
+- Hasil terverifikasi di sandbox: 54 dokumen (24 digital, 14 scan, 12 foto, 4 rusak), 264 item,
+  DB 56 PO/267 item, semua pemeriksaan aritmatika & integritas lulus.
+- Keputusan:
+  - Satuan pada ground truth memakai bentuk **kanonik** ("buah" → "pcs") karena `po-core`
+    juga menormalkan; evaluasi jadi adil dan dapat dipertahankan saat sidang.
+  - Seed SQL memilih supplier lewat NPWP (subquery), bukan id hardcoded, agar idempoten.
+  - Uang tetap `i64` di seluruh lapisan; `REAL` hanya untuk `tax_rate` dan `qty`.
+- Masalah & solusi:
+  - Bug tata letak: kolom "Harga Satuan" bertabrakan dengan "Jumlah" → menyatukan angka saat OCR
+    (error E-SEG palsu). Solusi: kolom dihitung sebagai persentase lebar konten.
+  - Bug parser: `No. PO: PO/2026/00123` terbaca `PO/PO/2026/00123`. Solusi: prefix diambil dari
+    grup huruf terakhir sebelum tahun.
+  - Bug parser tanggal: `20.10.2026` gagal karena `20.10` dikira desimal. Solusi: tokenisasi
+    memisah titik/koma + rangkai token 8 digit.
+  - `Summary.codes` tidak bisa `Vec<&'static str>` karena butuh `Deserialize` → diubah ke `Vec<String>`.
+- Selanjutnya: Fase B1–B4 (`po-ocr` dengan `MockEngine`, `po-llm` dengan `MockProvider`),
+  lalu pipeline (C3) sebelum web.
+
+## 2026-12-02 (lanjutan 2) — Fase B: OCR, LLM, pipeline, evaluasi
+- Dilakukan:
+  - `po-ocr`: trait `OcrEngine`, `MockOcrEngine` (sidecar `.txt`), `TesseractEngine`
+    (fitur opsional, `spawn_blocking`, parser hOCR manual), modul `pdf`
+    (text layer → langsung; scan → `pdftoppm` 300 dpi).
+  - `po-llm`: trait `LlmProvider`; `OpenAiProvider` (juga Groq), `GeminiProvider`;
+    `MockProvider` (heuristik + mode fixture dengan perusakan terkendali);
+    loader template prompt (`prompts/extract_v*.md`).
+  - Pipeline: OCR → LLM → normalisasi → V1–V8 → skor per field → simpan job/field/PO.
+    SHA-256 diimplementasi sendiri (diuji terhadap vektor standar) untuk deteksi duplikat.
+  - CLI baru: `extract` (`--dry-run`, `--json`, `--dump-text`, `--prompt`) dan `doctor`.
+  - Biner `eval`: metrik per field, mikro/makro F1, keberhasilan dokumen, presisi
+    auto-accept, distribusi keputusan; keluaran `report.md` + `metrics.csv` + `details.csv`.
+  - `tools/eval/preview.py`: mirror Python untuk memvalidasi logika tanpa Rust.
+- Hasil pratinjau (24 PDF digital, baseline heuristik): mikro F1 = 1.000.
+  Ditafsirkan jujur di `docs/08` §5: PDF digital memang mudah; beban nyata ada di 30
+  dokumen scan/foto yang butuh Tesseract.
+- Bug yang tertangkap pratinjau (diperbaiki di Rust + Python, masing-masing + unit test):
+  1. label `total` ikut mencocokkan `Subtotal` → `total_amount` berisi subtotal;
+  2. `PPN 11% 249.700` → persentase terbaca sebagai nominal (11);
+  3. tanggal numerik `18/09/2026` gagal (logika tukar hari/bulan salah).
+- Keputusan:
+  - Tesseract di balik feature `tesseract` agar `cargo test` tidak menuntut libtesseract.
+  - PDF digital tidak di-OCR (keyakinan 1.0): menghindari kesalahan yang tidak perlu.
+  - Provider mock punya dua mode (heuristik & fixture) supaya eksperimen kalibrasi bisa
+    dijalankan tanpa biaya API.
+  - `temperature = 0` dan JSON mode diwajibkan untuk semua provider.
+- Selanjutnya: Fase C4–C6 (Axum + Leptos, halaman `/po/:id/review`), lalu E1–E6 di laptop.
+
+## 2026-12-02 (lanjutan 3) — Fase C: lapisan web & halaman review
+
+- Dilakukan:
+  - Crate baru **`po-auth`**: argon2id (`m=19456,t=2,p=1`), sesi server-side di tabel
+    `sessions` (token 256-bit, disimpan sebagai hash SHA-256), peran Admin/Staf/Pimpinan,
+    `require_write()`/`require_admin()`.
+  - Migrasi **`0002_sessions.sql`** + tabel `sessions` di `db/schema.sql`; pemeriksa
+    paritas skema diubah agar membandingkan `schema.sql` dengan **gabungan semua migrasi**
+    (0001+0002). Hasil: 21 objek, identik.
+  - Lapisan web `crates/po-app/src/web/`: router, middleware sesi, ekstraktor `CurrentUser`,
+    template HTML (fungsi Rust + `esc()`), handler dasbor/daftar/detail/review/unggah/auth/
+    health, JSON API untuk Leptos, `static/app.css`, `server.rs` (graceful shutdown).
+  - Halaman **`/po/:id/review`**: nilai mesin (badge hijau/kuning/merah + temuan validasi)
+    berdampingan dengan input koreksi; hanya perubahan nyata yang masuk `audit_entries`.
+  - CLI baru: `serve` (`--bind`, default `0.0.0.0:3000`), `create-user`, `hash-password`.
+  - Query DB baru untuk web (`list_pos`, `count_pos`, `dashboard_stats`,
+    `update_po_from_review` dengan nilai uang ber-`i64`).
+  - `tools/web/preview_web.py`: mirror Python (escape HTML, badge, cookie, anti open-redirect,
+    sanitasi nama berkas, filter, `build_patch`, SHA-256) → semua lulus.
+- Keputusan:
+  - **SSR lebih dulu, Leptos menyusul**: halaman inti adalah formulir; SSR berfungsi tanpa
+    JavaScript dan berisiko jauh lebih kecil untuk kode yang belum pernah dikompilasi.
+    Leptos akan memakai JSON API yang sudah ada.
+  - Tanpa mesin template: semua keluaran dinamis lewat satu fungsi `esc()` — tidak ada jalur
+    yang bisa melewati escape.
+  - Kata sandi akun contoh di `db/seed.sql` diganti menjadi **hash placeholder yang valid
+    secara sintaks** (sebelumnya `$argon2id$...$PLACEHOLDER` yang membuat verifikasi gagal
+    parsing). Akun nyata dibuat lewat `create-user`.
+  - SHA-256 hanya ada **satu** implementasi (`po_auth::sha256_hex`), dipakai bersama oleh
+    hashing token sesi dan deteksi duplikat berkas di pipeline.
+  - Unggah **tidak** langsung mengekstraksi: unggah menyimpan berkas + lampiran, ekstraksi
+    dijalankan lewat CLI/antrean. Alasan: proses panjang memblokir request HTTP dan
+    menyembunyikan parameter eksperimen.
+- Masalah & solusi:
+  - `update_po_from_review` sempat membangun semua nilai sebagai `String` (termasuk nominal) →
+    ditulis ulang: teks lewat `set_clause`, nominal lewat closure bertipe `i64`.
+  - `Option<Extension<Session>>` tidak dijadikan penopang desain → diganti ekstraktor
+    `CurrentUser` (implementasi `FromRequestParts` sendiri, `Infallible`) sehingga perilakunya
+    eksplisit dan tidak bergantung varian API ekstraktor opsional.
+  - Sanitasi nama berkas: `../../etc/passwd` semula menjadi `.._.._etc_passwd`; sekarang
+    komponen jalur dibuang lebih dulu → `passwd.png` (diperbaiki di Rust dan mirror Python).
+- Batas jujur yang harus ditulis di BAB 6: cookie belum `Secure` (demo HTTP), belum ada
+  pembatasan laju, belum ada token CSRF eksplisit, pratinjau PDF di samping form belum ada.
+- Selanjutnya (di laptop, karena sandbox tanpa `cargo`):
+  1. `cargo check --workspace` → laporkan galat pertama;
+  2. `cargo test --workspace` (total 207 unit test; 36 di antaranya baru untuk web & auth);
+  3. jalankan `serve`, uji alur: login → daftar → review → koreksi → audit → setujui;
+  4. E1–E6 (akurasi OCR/LLM di 30 dokumen scan/foto).
+
+## 2026-12-02 (lanjutan 4) — Fase D2–D6: eksperimen, ketahanan, pratinjau, antrean
+
+- Dilakukan:
+  - **Harness eksperimen** (`eval/src/experiments.rs`): setiap percobaan menulis
+    `manifest.json` (konfigurasi + kondisi lingkungan + hasil) ke
+    `eval/experiments/<kode>-<label>/`, plus `report.md`.
+  - **Subperintah `eval`**: `run`, `compare` (E2 prompt, E3 model, E4 OCR),
+    `robustness` (E6), `experiments` (ringkasan). Perilaku lama tanpa subperintah tetap.
+  - **Tafsir otomatis**: peringatan yang dihasilkan dari data (provider mock, F1 = 1.000,
+    hasil identik, auto-accept salah) sehingga tabel BAB 5 tidak ditafsirkan terlalu jauh.
+  - **`po-core::robustness`**: pemeriksaan awal berkas (E6) — kosong, terlalu besar, jenis
+    tak dikenal, PDF terenkripsi, PDF terpotong, berkas kecil, batas halaman. Dipakai oleh
+    halaman unggah, pipeline, dan biner `eval` (satu aturan, tiga pemakai).
+  - **Pratinjau dokumen** di halaman review: tata letak dua kolom (dokumen kiri, form kanan),
+    endpoint `/po/:id/document` dan `/document/download` (wajib login, header `nosniff`).
+  - **`pdf_merge`**: perakit PDF satu halaman dari JPEG dengan tabel xref yang benar;
+    `templates/blank.pdf` (741 byte) sebagai acuan struktur, divalidasi `pypdf`.
+  - **Antrean unggahan**: `po-app extract-queue`, `repo::pending_uploads`; perbaikan
+    lampiran ganda lewat `oldest_attachment_by_sha` + `link_job_attachment`.
+  - `po-llm::provider_from_config_with_prompt` agar E2 benar-benar membandingkan template
+    prompt dari folder `prompts/`, bukan prompt bawaan provider.
+- Keputusan:
+  - Eksperimen **wajib** punya manifest. Tanpa itu angka BAB 5 tidak dapat dilacak.
+  - Jenis berkas ditentukan dari **isi** (magic bytes), bukan ekstensi — ekstensi mudah
+    dipalsukan dan menghasilkan pesan galat yang menyesatkan.
+  - Batas ukuran berkas hanya punya satu definisi (`po_core::robustness::MAX_FILE_BYTES`),
+    diuji agar halaman unggah tidak punya angka sendiri.
+  - PDF pratinjau dirakit sendiri (±120 baris) daripada menambah crate PDF: kebutuhan satu
+    halaman satu gambar tidak sepadan dengan rantai dependensi baru.
+  - `extract-queue` memakai fungsi ekstraksi yang sama dengan `extract` — tidak ada jalur
+    kode kedua.
+- Masalah & solusi:
+  - `templates/blank.pdf` versi pertama menyebut `3 0 obj` di dalam komentar sehingga
+    pencarian offset menemukan komentar (bukan objek) dan `pypdf` gagal membaca. Solusi:
+    komentar tidak boleh memuat pola `N 0 obj`; offset dihitung dari badan objek.
+  - `eval` sempat memakai `eval.rs` sebagai nama modul + biner `eval` → bentrok nama crate
+    (`cargo` menolak crate bin yang mengimpor dirinya sendiri). Modul dinamai
+    `experiments`.
+- Batas jujur: E2/E3 tidak bermakna dengan provider `mock`; pratinjau hanya halaman pertama
+  untuk berkas gambar; sorotan `bbox` belum ada (kolom tersedia, pipeline belum mengisi).
+- Selanjutnya: jalankan `cargo check`/`cargo test` di laptop, lalu E1–E6 dengan dataset
+  asli/anonymized dan LLM sungguhan.
+
+## 2026-12-02 (lanjutan 5) — menutup cacat alat ukur sebelum menjalankan eksperimen
+
+Audit kesiapan D2–D6 menemukan tiga cacat yang membuat angka BAB 5 tidak dapat
+dipertanggungjawabkan. Ketiganya diperbaiki **sebelum** API key dipakai.
+
+### 0. Siklus crate `po-core ⇄ po-ocr` (akan menggagalkan `cargo check`)
+
+`po-core/Cargo.toml` mendeklarasikan `po-ocr` hanya untuk satu konstanta (`MIN_USABLE_CHARS`),
+padahal `po-ocr` sudah bergantung pada `po-core`. Itu **cyclic package dependency**: `cargo`
+berhenti sebelum satu tipe pun diperiksa. Perbaikan: konstanta pindah ke
+`po_core::robustness` (pemilik sebenarnya) dan di-reekspor `po_ocr::MIN_USABLE_CHARS`, jadi
+pemanggil lama tidak berubah. Diperiksa ulang dengan pemindai dependensi: **tidak ada siklus**
+di seluruh workspace.
+
+### 1. Kalibrasi mengukur aturan yang tidak dipakai sistem
+
+`eval` punya aturan keputusan sendiri ("`total_amount` ada → `AutoAccept`"), sedangkan
+pipeline memakai `score_field` + `document_score` + temuan validasi. Artinya tabel kalibrasi
+E6 menggambarkan aturan rekaan, bukan sistem — presisi 100% di laporan bisa benar sekaligus
+menyesatkan.
+
+- `score_document_fields` dipindah ke `po_core::confidence`; `pipeline::score_all` kini
+  hanya mendelegasikan. Satu implementasi, dua pemakai.
+- `eval` memakai `ValidationSummary::from_findings` + `score_document_fields` +
+  `document_score`; ambang `--auto-accept`/`--reject` divalidasi (terbalik → dinormalkan).
+- Dijaga oleh test: `keputusan_eval_memakai_aturan_yang_sama_dengan_pipeline`.
+
+### 2. Penomoran eksperimen tidak cocok dengan naskah
+
+Kode memakai E1 = baseline, E4 = preprocessing, E6 = robustness; `docs/06` memakai
+E1 = kualitas OCR, E4 = pendekatan, E6 = kalibrasi. Sekarang diselaraskan:
+
+| Kode | Isi | Perintah |
+|---|---|---|
+| E0 | baseline internal (tidak ada di `docs/06`) | `eval run` |
+| E1 | OCR mentah vs preprocessing (CER/WER) | `compare --texts tesseract,tesseract-pre` |
+| E2 | prompt v1 vs v2 | `compare --prompts v1,v2` |
+| E3 | model A vs B (+ token, biaya, latensi) | `compare --models a,b` |
+| E4 | sumber teks & jalur masukan (teks vs multimodal) | `compare --texts ...` / `--inputs teks,gambar` |
+| E5 | validasi V1–V8 aktif vs mati | `compare --validate on,off` |
+| E6 | kalibrasi ambang keyakinan | `calibrate` |
+| E6b | ketahanan berkas buruk | `robustness` |
+
+### 2b. `eval` memakai opsi induk setelah subperintah — akan ditolak clap
+
+Semua contoh di `docs/10` menulis `cargo run -p eval -- compare --provider openai ...`.
+Dengan `#[arg(global)]` yang belum dipasang, clap menolak `--provider` di posisi itu
+("unexpected argument") sehingga **tidak satu pun perintah eksperimen di dokumentasi bisa
+dijalankan**. Sekarang seluruh argumen induk bersifat `global` (boleh sebelum atau sesudah
+subperintah), dan daftar pada `compare` dinamai `--texts`/`--inputs` agar tidak bentrok
+dengan `--ocr`/`--input` global.
+
+### 3. E1/E4 belum punya jalur nyata
+
+`--ocr` sebelumnya hanya `let _ = ocr;`: teks selalu dari `source.txt` atau sintetis,
+sehingga E1 (kualitas OCR) tidak pernah mengukur OCR.
+
+- **`po-ocr::preprocess`** (baru, tanpa dependensi citra eksternal): dekode/encode PNG 8-bit
+  (filter 0–4, RGB/RGBA/gray), regang kontras persentil 1–99, estimasi kemiringan
+  (proyeksi horizontal, ±5°, langkah 0,25°), rotasi bilinear latar putih, ambang Otsu.
+  Dipakai **pipeline** (`preprocess_for_ocr`, gagal → citra mentah + peringatan) dan **eval**.
+- **`eval::okr`** (baru): jalur teks nyata — PDF digital `pdftotext`, pindaian
+  `pdftoppm`→Tesseract, preprocessing opsional; plus CER/WER (Levenshtein karakter & kata,
+  dinormalisasi, dibatasi 1.0) dan pelaporan **asal teks** per dokumen.
+- **Multimodal** (`po-llm::multimodal` + `LlmProvider::extract_image`): base64 tanpa
+  dependensi, validasi isi/MIME/batas 4 MB sebelum kirim, OpenAI `image_url`
+  (`detail: high`), Gemini `inline_data`. Provider tanpa vision menolak eksplisit.
+- **E5** kini mengukur yang diminta `docs/06`: temuan kritis dari validasi **penuh**
+  dibandingkan dengan yang **lolos** ke keputusan/penyimpanan. Mematikan validasi hanya
+  membuang pemakaian temuannya, bukan temuannya sendiri.
+
+### Yang belum terbukti (harus diuji di laptop)
+
+- `cargo check`/`cargo test` **belum dijalankan** — sandbox tanpa toolchain Rust.
+  Unit test bertambah menjadi **300** (grep `#[test]`; sebelumnya 245).
+- `inflate`/`unfilter` PNG di `po-ocr::preprocess` diverifikasi lewat **port Python 1:1**
+  terhadap `zlib` nyata (blok dynamic Huffman cocok byte-per-byte) dan lewat vektor uji
+  yang dihasilkan `zlib.compress`. Tetap harus dikompilasi: port Python tidak menangkap
+  kesalahan tipe/borrow.
+- Estimasi kemiringan juga diverifikasi lewat port Python: citra lurus → −0,5°,
+  dimiringkan 3° → terdeteksi −3,0°.
+- Siklus crate `po-core ⇄ po-ocr` dan penolakan opsi induk oleh clap diperiksa ulang secara
+  statis (pemindai dependensi + pembacaan aturan clap). Keduanya tidak bisa diverifikasi
+  tanpa kompilasi sungguhan.
+- `po-ocr::preprocess` belum dibandingkan dengan hasil Tesseract sungguhan: targetnya
+  koreksi kemiringan ±5° dan kontras rendah, bukan dokumen yang sangat rusak.
+- Jalur multimodal belum pernah memanggil API sungguhan (butuh model vision + biaya).
+- `eval compare --inputs` mengirim berkas **apa adanya**. Untuk dokumen PDF, berkas dikirim
+  utuh tanpa rasterisasi; model vision OpenAI hanya menerima PNG/JPEG/WebP sehingga
+  dokumen itu ditandai `skipped` (bukan dianggap 0). Untuk E4 yang lengkap, gunakan dataset
+  gambar (`scan`/`photo`) atau rasterkan PDF lebih dulu.
+
+### Selanjutnya
+
+1. `cargo check --workspace` → kirim galat pertama; lalu `cargo test --workspace`.
+2. `cargo run -p eval -- calibrate --provider mock --limit 5` (uji alur tanpa API key).
+3. Pasang `tesseract-ocr-ind` + `poppler-utils`, jalankan `make eval-ocr`.
+4. Dengan API key: `make eval-prompt`, `make eval-model`, `make eval-input`,
+   `make eval-validate`, `make eval-calibrate` — satu variabel per percobaan.
+
+## 2026-12-02 (lanjutan 6) — D4: alat SUS, waktu manual vs sistem, grafik BAB 5
+
+- Dilakukan:
+  - **`tools/eval/d4_pengguna.py`** (baru, tanpa dependensi wajib):
+    - `sus` — baca CSV jawaban (q1..q10), hitung skor Brooke (item ganjil `x−1`, genap
+      `5−x`, ×2,5), rata-rata, SD, CI 95%, kelas interpretasi (Bangor/Sauro), dan
+      peringatan bila jumlah responden < 5.
+    - `waktu` — rata-rata/median/rentang manual vs sistem, penghematan %, rata-rata field
+      dikoreksi, serta **uji Wilcoxon signed-rank** berpasangan per nomor PO.
+    - `grafik` — parse tabel `eval/experiments/comparison.md` (bukan hitung ulang) →
+      `grafik-f1.csv` + tabel Markdown siap tempel; PNG bila matplotlib ada.
+    - `contoh` — templat CSV + **kuesioner SUS Bahasa Indonesia siap cetak**.
+    - `--self-test` — SUS netral = 50, SUS sempurna = 100, penolakan skala 0/6 & jumlah
+      jawaban ≠ 10, Wilcoxon, dan parser tabel; ikut `make verify-all`.
+  - Target `make d4-contoh|d4-sus|d4-waktu|d4-grafik|d4-test` + entri `make help`.
+  - `docs/10` §3: alur kerja, rumus & rujukan, jebakan yang dicegah, batas jujur.
+- Keputusan:
+  - Alat D4 **tidak** masuk biner `eval`: angkanya berasal dari manusia, bukan pipeline.
+    Menaruhnya di sana akan menambah permukaan build tanpa manfaat.
+  - Skor SUS dihitung dengan aturan Brooke apa adanya; jawaban di luar 1–5 **ditolak**,
+    bukan dijepit — nilai 0/6 hampir selalu berarti responden salah membaca skala.
+  - Grafik dibuat dari `comparison.md` hasil biner Rust, supaya gambar dan tabel di naskah
+    tidak mungkin berbeda.
+- Masalah & solusi:
+  - `--out` yang hanya didefinisikan pada induk argparse membuat contoh
+    `... sus --input x --out y` gagal ("unrecognized arguments"), persis seperti masalah
+    clap pada `eval`. Solusi: `--out` juga diterima di setiap subperintah (`SUPPRESS`).
+  - matplotlib tidak tersedia di sandbox → PNG dilewati dengan pesan yang menyebutkan cara
+    memasang dan bahwa grafik dari CSV di Excel/Sheets juga sah.
+  - `Makefile`: target ber-API-key kini **gagal cepat** bila `OPENAI_API_KEY` kosong, dan
+    `eval-prompt|eval-model|eval-input|eval-validate|eval-calibrate` menambahkan
+    `--provider openai` eksplisit (sebelumnya akan diam-diam memakai `mock`); `eval-ocr`
+    memakai `--texts` (nama lama `--ocr` sudah tidak ada); tambah `eval-mock`.
+  - `docs/10` §3.5: tabel satu-variabel-satu-percobaan + alasan penolakan tanpa API key.
+- Masalah & solusi (make):
+  - `$(define multiline)` yang diletakkan tanpa tab di posisi resep menghasilkan
+    **"missing separator"**. Solusi: definisi `define butuh_openai` dipanggil sebagai
+    `\t$(butuh_openai)` (tab + ekspansi), sehingga tiap baris tetap menjadi baris resep.
+- Selanjutnya: isi `eval/d4/sus.csv` & `waktu.csv` dengan responden nyata, jalankan
+  `make d4-sus`/`d4-waktu`; setelah ada `comparison.md` sungguhan, `make d4-grafik`.
+
+## 2026-12-02 (lanjutan 7) — audit sebelum `cargo check` (belum bisa dikompilasi)
+
+Sandbox tetap tanpa Rust, jadi yang bisa dilakukan adalah audit statis. Empat cacat
+ditemukan dan diperbaiki **sebelum** pengguna menjalankan `cargo test`:
+
+1. **Uji E6 menghukum PO yang sebenarnya benar.** `cmd_calibrate` menandai dokumen "salah"
+   bila ada temuan validasi kritis *apa pun*, termasuk temuan yang tidak memengaruhi nilai
+   (mis. spasi berlebih pada nama supplier). Akibatnya presisi auto-accept E6 tidak bisa
+   dibandingkan dengan F1 pada tabel yang sama dan ambang optimal bisa bergeser.
+   Sekarang "benar" = nilai field kritis tepat terhadap ground truth; kebocoran temuan
+   kritis tetap diukur di E5 (`blocking_leaked`), tempatnya memang di sana.
+2. **`skipped` tidak sampai ke tabel.** `Report.skipped` sudah dihitung tetapi tidak
+   disalin ke `RunResult`, sehingga tabel perbandingan menampilkan "Dokumen 24" walau 4
+   dokumen dilewati. Sekarang ada field `RunResult::skipped` + kolom **Dilewati** yang
+   hanya muncul bila memang ada yang dilewati (kosong → "—", bukan "0"), plus test
+   `kolom_dilewati_hanya_muncul_saat_ada_yang_dilewati`.
+3. **Salah eja `--texts` tampak seperti masalah dataset.** Nilai tak dikenal baru terlihat
+   sebagai "semua dokumen dilewati" (gejala sama dengan Tesseract tak terpasang).
+   Ditambah `cek_mode_teks()` yang menolak di awal + test `mode_teks_tak_dikenal_ditolak_di_awal`.
+4. **`cargo test -p po-llm` sendirian akan gagal:** `#[tokio::test]` di `mock.rs` butuh
+   fitur `macros`, yang hanya datang dari crate lain di workspace. Ditambah
+   `[dev-dependencies] tokio = { features = ["macros","rt"] }`.
+
+Perbaikan lain:
+
+- `RunResult` di helper test memakai `..Default::default()` agar field baru tidak memaksa
+  menyunting setiap literal.
+- `interpret()` menambah tafsir bila ada dokumen terlewat (F1 dengan penyebut berbeda tidak
+  boleh dibandingkan), dan test memastikan jumlah sel tiap baris tabel sama dengan header —
+  kolom baru mudah membuat sel bergeser, dan tabel bergeser tetap "terlihat sah".
+- Parser `comparison.md` pada alat grafik kini **menolak** baris yang selnya tidak sejajar
+  (dulu dilewati diam-diam, sehingga grafik bisa dibuat dari sebagian baris).
+- `docs/06` §5 menyebut alat D4 yang sudah tersedia; §2 menambahkan catatan bahwa grafik
+  dibuat dari laporan Rust, bukan dihitung ulang.
+- `eval experiments` (ringkasan manifest) tidak lagi mencetak **F1 0.000** untuk manifest
+  E6/kalibrasi (angkanya per ambang, ada di `report.md`) dan untuk percobaan `skipped`;
+  keduanya kini bertanda `—`/`dilewati`, plus kolom jumlah dokumen.
+- `eval/d4/` masuk `.gitignore`: berisi jawaban responden nyata, tidak boleh masuk riwayat git.
+- `eval experiments` kini juga **menulis** `eval/experiments/summary.md` (tabel + kolom
+  dokumen + kumpulan peringatan unik antar-manifest) dan gagal jelas bila tidak ada
+  manifest terbaca — sebelumnya tabel hanya tercetak ke layar dan hilang saat terminal
+  ditutup, padahal itu bahan "batasan penelitian" di BAB 5.
+
+Jumlah test sekarang **303** (`#[test]` 284 + `#[tokio::test]` 19; sebelumnya 300).
+
+Manifest lama tetap terbaca: `RunResult.skipped` dan `Manifest.warnings` diberi
+`#[serde(default)]`, dengan test `manifest_lama_tanpa_field_baru_tetap_terbaca` — tanpa ini,
+riwayat percobaan yang sudah ada akan dianggap "manifest tidak terbaca".
+
+**Masih belum dikompilasi.** Urutan yang disarankan saat ada toolchain:
+`cargo check --workspace` → `cargo test --workspace` → `cargo test -p po-llm` (memastikan
+dev-dependencies cukup) → `cargo run -p eval -- run --provider mock` →
+`compare --texts synthetic` → `calibrate --provider mock --limit 5`.

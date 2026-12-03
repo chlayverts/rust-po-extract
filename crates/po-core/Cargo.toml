@@ -1,0 +1,21 @@
+[package]
+name = "po-core"
+description = "Domain model, normalisasi, validasi, dan skoring kepercayaan untuk sistem ekstraksi PO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# CATATAN: `po-core` **tidak** boleh bergantung pada `po-ocr`.
+#
+# Versi sebelumnya menambahkan `po-ocr` hanya untuk memakai satu konstanta
+# (`MIN_USABLE_CHARS`), padahal `po-ocr` sudah bergantung pada `po-core` untuk tipe domain.
+# Itu siklus crate: `cargo check` gagal total sebelum satu baris kode pun dinilai, dan
+# galatnya ("cyclic package dependency") mudah disalahartikan sebagai masalah konfigurasi.
+#
+# Konstanta itu kini tinggal di `po_core::robustness` (pemiliknya) dan **di-reekspor** oleh
+# `po_ocr`, sehingga `po_ocr::MIN_USABLE_CHARS` tetap sah untuk pemanggil lama.
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true

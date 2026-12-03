@@ -1,0 +1,212 @@
+name: rust-ci
+
+# Tujuan workflow ini sempit dan jujur: **membuktikan bahwa workspace dapat dikompilasi
+# dan seluruh test lulus** pada mesin yang punya toolchain Rust asli. Sandbox pengembangan
+# hanya bisa memeriksa sintaks secara statis, sehingga tanpa CI ini tidak ada satu pun
+# bukti bahwa kode benar-benar build.
+#
+# Dipisah dari `make verify-all`: bagian itu tetap berjalan tanpa Rust (dataset, DB,
+# pratinjau web) dan tidak boleh menunggu runner.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Peringatan **tidak** dijadikan galat di job pertama: tujuannya membuktikan kode dapat
+  # dikompilasi. Kalau `-D warnings` dipasang di sini, satu `unused_import` akan menutupi
+  # galat tipe yang sesungguhnya. Peringatan tetap terlihat di log.
+
+jobs:
+  # Job ini yang menjawab pertanyaan "apakah kode ini benar-benar build?".
+  build-test:
+    name: build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
+      # memasang komponen yang tercantum di sana.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Versi toolchain
+        run: cargo --version && rustc --version
+
+      # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
+      # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
+      # Bila job ini gagal karena biner itu hilang, berarti ada test yang lupa memeriksa.
+      #
+      # `--message-format=json` + annotate_errors.py: galat muncul sebagai **anotasi** pada
+      # baris kode (terbaca lewat API & halaman commit). Log mentah job GitHub disimpan di
+      # blob storage yang tidak selalu dapat diunduh, sehingga anotasi inilah yang praktis.
+      # stderr disimpan (bukan dibuang): galat yang **bukan** dari compiler — mis. build
+      # script yang gagal atau dependency yang tidak bisa di-resolve — hanya muncul di sana,
+      # sedangkan JSON hanya membawa diagnostik compiler.
+      - name: cargo check (semua target, termasuk test)
+        run: |
+          set -o pipefail
+          cargo check --workspace --all-targets --message-format=json 2> /tmp/cargo-check.err \
+            | tee /tmp/cargo-check.json \
+            | python3 tools/ci/annotate_errors.py --max 20
+
+      - name: cargo test (semua crate)
+        run: |
+          set -o pipefail
+          # `--no-fail-fast`: satu crate yang gagal tidak menyembunyikan kegagalan crate lain,
+          # sehingga satu putaran CI bisa memunculkan semua masalah sekaligus.
+          cargo test --workspace --no-fail-fast 2>&1 | tee /tmp/cargo-test.log \
+            | python3 tools/ci/annotate_errors.py --tests --max 20
+
+      # Dua jalur keluaran: anotasi (tampil di PR/commit) dan job summary (tampil di
+      # halaman run). Anotasi dari langkah `cargo test` bisa hilang bila keluarannya sangat
+      # panjang, jadi nama test yang gagal diulang di sini.
+      - name: Ringkas test gagal
+        if: failure()
+        run: |
+          {
+            echo "### Test gagal"
+            echo '```'
+            grep -E "^(test result|failures:|---- |test .* FAILED)" /tmp/cargo-test.log | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Pesan panic setiap test yang gagal ikut dicetak: nama test saja tidak cukup
+          # untuk tahu apakah yang rusak asersinya atau kodenya.
+          grep -E "^(---- .* stdout ----|thread .* panicked|assertion|.* left:|.* right:)" \
+            /tmp/cargo-test.log | head -60 \
+            | while IFS= read -r l; do echo "::error::${l}"; done || true
+          # Cadangan: bila pola di atas tidak menangkap apa pun (mis. gagal saat link),
+          # 25 baris terakhir log tetap dianotasi agar penyebabnya tidak hilang.
+          if ! grep -qE "^(test .* FAILED|---- .* stdout ----)" /tmp/cargo-test.log; then
+            # Termasuk kegagalan yang bukan asersi: proses test abort/stack overflow,
+            # panic saat inisialisasi, atau galat runner.
+            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log \
+              | grep -n -E "^(error|failures:|thread )|panicked|SIGSEGV|stack overflow" \
+              | head -30 \
+              | while IFS= read -r l; do echo "::error::cargo test: ${l}"; done
+          fi
+
+      # Dijalankan sendirian: beberapa crate memakai `#[tokio::test]` yang butuh fitur
+      # `macros` dari dev-dependencies. Kegagalan di sini berarti dev-deps kurang.
+      - name: cargo test per crate (memastikan dev-dependencies cukup)
+        run: |
+          for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
+            echo "::group::cargo test -p $p"
+            cargo test -p "$p"
+            echo "::endgroup::"
+          done
+
+      - name: cargo run -p eval -- run (provider mock)
+        run: cargo run -p eval -- run --provider mock --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- compare --texts synthetic
+        run: cargo run -p eval -- compare --texts synthetic,auto --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- calibrate (provider mock)
+        run: cargo run -p eval -- calibrate --provider mock --limit 5 --out /tmp/eval-ci
+
+      # Log dibatasi: log crate bisa ribuan baris, dan yang dibutuhkan hanya lokasi galat.
+      # Isi lengkap tetap ada di halaman run GitHub.
+      # Bila JSON tidak memuat galat compiler, penyebabnya ada di stderr: baris terakhir
+      # stderr dijadikan anotasi supaya tidak perlu membuka log (yang bisa tak terunduh).
+      - name: Anotasi stderr bila JSON kosong
+        if: failure()
+        run: |
+          if ! grep -q '"level":"error"' /tmp/cargo-check.json 2>/dev/null; then
+            # Warna ANSI dibuang agar anotasi terbaca; 40 baris terakhir dipertahankan
+            # karena galat non-compiler (build script, resolusi dependensi) muncul di sana.
+            # Baris "Checking/Compiling" tidak berguna untuk diagnosis; yang diambil hanya
+            # baris yang menyebut galat, ditambah 5 baris sesudahnya sebagai konteks.
+            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-check.err \
+              | grep -n -E "^(error(\\[E[0-9]+\\])?|error:|thread .* panicked|error\\[)" -A5 \
+              | head -n 60 \
+              | while IFS= read -r l; do echo "::error::cargo stderr: $l"; done
+          fi
+
+      - name: Ringkas galat di job summary
+        if: failure()
+        run: |
+          {
+            echo "### Galat kompilasi"
+            echo '```'
+            python3 tools/ci/annotate_errors.py --plain --max 15 < /tmp/cargo-check.json || true
+            echo '--- stderr ---'
+            tail -n 20 /tmp/cargo-check.err || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Log test diunggah sebagai artefak: halaman log GitHub tidak selalu dapat diunduh
+      # (blob storage terpisah), sedangkan artefak bisa.
+      - name: Unggah log test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-test-log
+          path: /tmp/cargo-test.log
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Unggah laporan evaluasi
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: /tmp/eval-ci
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Format & lint bersifat *penasihat* sampai seluruh kode bersih: kegagalan di sini
+  # tidak memblokir, tetapi hasilnya tetap tampil agar bisa diperbaiki bertahap.
+  lint:
+    name: fmt + clippy (penasihat)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt --check
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets
+
+  # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
+  # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
+  python-checks:
+    name: make verify-all (tanpa Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
+      # Tanpa langkah ini `make verify-all` gagal di `import PIL` — bukan karena kodenya salah.
+      - name: Dependensi Python
+        run: make setup-py
+      # Dataset & database tidak disimpan di git (dibangun ulang deterministik).
+      - name: Bangun dataset + database
+        run: |
+          make dataset
+          make db
+      - name: verify-all
+        run: make verify-all

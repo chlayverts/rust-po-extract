@@ -1,0 +1,9 @@
+# Dependensi untuk membangun dataset sintetis PO.
+# Dipakai di sisi pengembangan (bukan bagian dari aplikasi Rust).
+#
+#   pip install -r tools/requirements.txt
+#
+# Tidak ada dependensi AI di sini: generator ini murni membuat dokumen
+# dan ground truth deterministik (seeded), bukan memanggil model apa pun.
+Pillow>=10.0
+reportlab>=4.0
