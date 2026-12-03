@@ -73,7 +73,8 @@ jobs:
             if ! cargo test -p "$p" --no-fail-fast --color never 2>&1 | tee "/tmp/test-$p.log" \
                  | python3 tools/ci/annotate_errors.py --tests --max 10; then
               echo "::error::crate $p GAGAL — lihat anotasi test atau 10 baris terakhir log"
-              tail -n 10 "/tmp/test-$p.log" | while IFS= read -r l; do echo "::error::$p: $l"; done
+              sed -e 's/\x1b\[[0-9;]*m//g' "/tmp/test-$p.log" | tail -n 6 \
+                | while IFS= read -r l; do echo "::error::$p: $l"; done
               gagal=1
             fi
             echo "::endgroup::"
