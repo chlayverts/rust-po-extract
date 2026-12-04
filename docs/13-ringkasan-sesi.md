@@ -41,6 +41,20 @@ caranya ketemu.
 Pelajaran metodologis untuk BAB 4: **uji otomatis memeriksa markup, tangkapan layar
 memeriksa hasil render.** Keduanya menangkap kelas kesalahan yang berbeda.
 
+### Bug keempat (sesi diagnosis terpisah)
+
+`Pemasok: belum dikenali` di g4-7. Sebabnya `run_job` memanggil
+`analysis_to_new_po(&analysis, None, None)` sehingga `supplier_id` selalu NULL, dan
+`po_core::supplier_match` tidak pernah dipanggil di jalur mana pun — modul yang sudah
+ditulis dan diuji, tetapi tidak tersambung. Sekarang PO tertaut ke master data; hanya
+kecocokan kuat (NPWP sama / nama identik) yang dipakai, kecocokan samar hanya dicatat.
+Nama vendor yang terbaca dari dokumen juga disimpan di catatan, supaya "tidak ada di
+dokumen" tidak lagi terlihat sama dengan "ada tetapi belum dicocokkan".
+
+Loop-nya (`tests/supplier_link.rs`) hanya bisa dijalankan di CI — sandbox tidak punya
+`cargo`, dan `crates.io` tidak terjangkau. Karena log job tidak dapat diunduh dari sini,
+job `build-test` sekarang mencetak tiap uji yang lulus sebagai anotasi.
+
 ## 3. Yang belum
 
 | Hal | Cara menyelesaikan |
