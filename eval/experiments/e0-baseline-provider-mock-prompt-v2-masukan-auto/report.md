@@ -1,6 +1,6 @@
 # Percobaan E0 — baseline provider=mock, prompt=v2, masukan=auto
 
-Dijalankan: 2026-12-04T15:49:16.944618055+00:00 → 2026-12-04T15:49:17.366462725+00:00
+Dijalankan: 2026-12-04T16:12:43.077964187+00:00 → 2026-12-04T16:12:43.473724012+00:00
 
 Dataset: `data/synthetic/documents` (54 dokumen)
 
