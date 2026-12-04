@@ -440,6 +440,33 @@ pub async fn run_job(
     })
 }
 
+/// Nama supplier yang **terbaca dari dokumen**, bukan dari pencocokan master data.
+///
+/// Sebelumnya tidak ada tempat menyimpan nama ini: `purchase_orders` hanya punya
+/// `supplier_id`, sehingga vendor yang tidak dikenali hilang sama sekali dan halaman
+/// menampilkan "belum dikenali" — padahal namanya ada di dokumen. `notes` dipakai sebagai
+/// tempat menyimpan karena sudah tampil di halaman detail dan sudah dipakai operator.
+///
+/// Bila sudah ada catatan dari dokumen, catatan itu dipertahankan dan nama vendor
+/// ditambahkan di belakangnya.
+fn catatan_dengan_pemasok(analysis: &Analysis) -> Option<String> {
+    let nama = analysis
+        .po
+        .supplier
+        .as_ref()
+        .map(|s| s.name.trim())
+        .filter(|n| !n.is_empty() && *n != "—");
+
+    let catatan = analysis.po.notes.as_deref().map(str::trim).filter(|n| !n.is_empty());
+
+    match (catatan, nama) {
+        (Some(c), Some(n)) => Some(format!("{c}\nPemasok terbaca: {n}")),
+        (None, Some(n)) => Some(format!("Pemasok terbaca: {n}")),
+        (Some(c), None) => Some(c.to_string()),
+        (None, None) => None,
+    }
+}
+
 /// Cocokkan supplier hasil ekstraksi ke master data.
 ///
 /// Kegagalan membaca master data tidak boleh menggagalkan seluruh ekstraksi: PO masih
@@ -513,7 +540,7 @@ pub fn analysis_to_new_po(
         currency: po.currency.clone(),
         payment_terms: po.payment_terms.clone(),
         delivery_date: po.delivery_date,
-        notes: po.notes.clone(),
+        notes: catatan_dengan_pemasok(analysis),
         status: analysis.status().to_string(),
         created_by,
         items: po

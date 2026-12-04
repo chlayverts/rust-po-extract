@@ -298,16 +298,19 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             # Pemeriksaan isi, bukan hanya status HTTP: gambar yang "berhasil" tetapi
             # memuat "Pemasok: belum dikenali" pernah lolos ke repo dan membuat BAB 4
             # salah. Halaman detail adalah tempat klaim itu terbaca.
+            # "belum dikenali" hanya muncul bila dokumen tidak memuat nama vendor sama
+            # sekali. Bila namanya ada tetapi belum cocok ke master data, halaman
+            # menampilkan nama itu (lihat `po_detail::nama_terbaca`).
             if "belum dikenali" in page.content():
                 anotasi(
-                    "pemasok tidak dikenali",
-                    "halaman detail menampilkan 'Pemasok: belum dikenali' — PO tidak tertaut "
-                    "ke master data supplier; gambar g4-7 tidak layak dipakai",
+                    "pemasok tidak terbaca",
+                    "halaman detail menampilkan 'Pemasok: belum dikenali' — nama vendor tidak "
+                    "terbaca dari dokumen, sehingga g4-7 tidak menunjukkan penautan pemasok",
                     "warning",
                 )
-                catatan.append("⚠ pemasok tidak dikenali di halaman detail")
+                catatan.append("⚠ pemasok tidak terbaca dari dokumen")
             else:
-                catatan.append("• pemasok tertaut ke master data")
+                catatan.append("• nama pemasok tampil di halaman detail")
         else:
             catatan.append(
                 "✘ tidak ada PO di database: jalankan migrasi + seed sebelum mengambil gambar"
