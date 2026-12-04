@@ -39,10 +39,11 @@ Sumber: `eval/metrics.csv`
 **Mikro F1 = 0.917** (TP 1576, FP 11, FN 273)
 
 
-> **Sebagai pembanding, bukan hasil:** mirror Python di `eval/report_preview.md` mengukur 24 PDF digital saja (mikro F1 1,000). Angka itu **tidak** boleh
-> dikutip sebagai hasil; ia hanya menunjukkan bahwa dokumen digital yang rapi
-> mudah dibaca. Kesulitan sesungguhnya ada pada dokumen scan/foto yang
-> membutuhkan OCR — diukur di E1.
+> **Sebagai pembanding, bukan hasil:** mirror Python di `eval/report_preview.md`
+> mengukur 24 PDF digital saja (mikro F1 1.000).
+> Angka itu **tidak** boleh dikutip sebagai hasil; ia hanya menunjukkan
+> bahwa dokumen digital yang rapi mudah dibaca. Kesulitan
+> sesungguhnya ada pada dokumen scan/foto yang membutuhkan OCR — diukur di E1.
 
 ## Definisi metrik yang dipakai
 
@@ -124,9 +125,11 @@ jangan sunting tabelnya dengan tangan karena akan tertimpa.
 
 ---
 
-## Mengisi bagian yang masih kosong
+## Percobaan yang belum dijalankan
 
-Dokumen ini dibangkitkan dari `eval/metrics.csv` dan `eval/experiments/*/manifest.json`. Selama keduanya belum ada, tabel di atas kosong — itu **status yang benar**, bukan kesalahan alat.
+Tabel di atas hanya berisi percobaan yang manifest-nya ada di `eval/experiments/`.
+Percobaan berikut masih kosong — dan sebagian pertanyaan skripsi hanya bisa
+dijawab oleh percobaan itu, bukan oleh angka E0.
 
 Yang bisa dijalankan **sekarang** (tanpa API key):
 
