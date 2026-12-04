@@ -24,6 +24,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/11-bahan-bab4-bab5.md`](11-bahan-bab4-bab5.md) | Kerangka penulisan BAB 4–5: pembagian isi, sumber tiap angka, alur `make bab5`, jawaban pertanyaan penguji | Saat mulai menulis BAB 4–5 |
 | [`docs/bab5/`](bab5/bab5-bahan.md) | **Dibangkitkan** oleh `make bab5` dari keluaran `eval`: tabel metrik, rekap percobaan, kondisi lingkungan, keterbatasan, daftar gambar | Setelah menjalankan percobaan |
 | [`docs/12-panduan-demo-sidang.md`](12-panduan-demo-sidang.md) | Panduan demo 10 menit: satu perintah penyiapan, alur cerita per menit, jawaban pertanyaan penguji, rencana bila gagal | H-1 dan hari sidang |
+| [`docs/13-ringkasan-sesi.md`](13-ringkasan-sesi.md) | Ringkasan terbaru: apa yang selesai, tiga bug yang ditemukan dari tangkapan layar, yang belum, kondisi CI | Sebelum melanjutkan kerja |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
 | [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |
