@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       simpan_gambar:
-        description: "Simpan tangkapan layar ke repo (hanya bila belum ada) — sekali pakai"
+        description: "Simpan/perbarui tangkapan layar di repo (sekali pakai)"
         type: boolean
         default: false
 
@@ -452,15 +452,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # Menyimpan gambar ke repo **hanya** bila diminta lewat dispatch (`simpan_gambar`)
-      # dan berkasnya belum ada. Alasannya penting: halaman memuat label waktu, sehingga
-      # setiap run menghasilkan PNG yang sedikit berbeda. Bila job ini selalu commit,
-      # setiap commit memicu run baru yang membuat gambar baru — lingkaran tanpa akhir.
-      # Dengan syarat "belum ada", gambar masuk sekali lalu berhenti.
+      # Menyimpan gambar ke repo **hanya** bila diminta lewat dispatch (`simpan_gambar`).
+      # Alasannya penting: halaman memuat label waktu, sehingga setiap run menghasilkan
+      # PNG yang sedikit berbeda. Bila job ini selalu commit, setiap commit memicu run
+      # baru — lingkaran tanpa akhir. Dengan syarat dispatch, gambar diperbarui hanya saat
+      # ada yang memintanya (mis. setelah mengubah tampilan halaman review).
       - name: Simpan ke repo (bila diminta)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_gambar }}
         run: |
-          if [ ! -d docs/bab5/gambar ] || [ -z "$(ls -A docs/bab5/gambar 2>/dev/null)" ]; then
+          if [ ! -d docs/bab5/gambar ] || [ -z "$(find docs/bab5/gambar -name '*.png' -print -quit)" ]; then
             echo "tidak ada gambar untuk disimpan"; exit 0
           fi
           git config user.name "ci-tangkapan-layar"
