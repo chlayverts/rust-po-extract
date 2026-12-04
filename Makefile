@@ -319,8 +319,15 @@ bab5:
 	@# Gambar BAB 5 hanya dibuat bila datanya ada. Tanpa data, langkah ini menolak
 	@# dengan pesan — lebih baik tidak ada gambar daripada gambar tanpa sumber.
 	@# Kegagalan di sini tidak boleh menggagalkan `make bab5`: dokumen tetap berguna
-	@# tanpa gambar, dan matplotlib memang dependensi opsional (`make setup-py`).
-	@python3 tools/bab5/grafik.py || echo "  (gambar dilewati: pasang matplotlib lewat 'make setup-py')"
+	@# tanpa gambar, dan matplotlib memang dependensi opsional (`make setup-py`,
+	@# dipasang ke `.venv`). Bila tidak ada Python yang melihat matplotlib, gambar
+	@# dilewati dengan pesan — bukan galat — supaya dokumen tetap terbentuk.
+	@PY=python3; \
+	 if [ -x .venv/bin/python ] && .venv/bin/python -c "import matplotlib" 2>/dev/null; then \
+	   PY=.venv/bin/python; \
+	 fi; \
+	 $$PY -c "import matplotlib" 2>/dev/null || { echo "  (gambar dilewati: pasang matplotlib lewat 'make setup-py')"; exit 0; }; \
+	 $$PY tools/bab5/grafik.py || echo "  (gambar dilewati: lihat pesan di atas)"
 
 bab5-test:
 	python3 tools/bab5/susun.py --self-test
