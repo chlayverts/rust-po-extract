@@ -52,8 +52,8 @@ def baca_metrics(path: Path, percobaan: str | None = None) -> list[dict]:
     Dua bentuk diterima:
 
     1. **Keluaran biner `eval`** (`eval/metrics.csv`): hanya metrik per field. Tidak ada
-       kolom `percobaan`, sehingga labelnya diambil dari nama folder manifest
-       (`e0-baseline-…`) — atau dari argumen `percobaan` bila diberikan.
+       kolom `percobaan`, sehingga labelnya diambil dari kode percobaan (`E0`) atau
+       argumen `percobaan` bila diberikan.
     2. **Gabungan** (`docs/bab5/metrics.csv`): kolom `percobaan` sudah ada.
 
     Kolom yang benar-benar wajib adalah metriknya (`field`, `n`, `tp`, `fp`, `fn`). Dulu
@@ -278,20 +278,113 @@ def gambar_sus(responden: list[dict], keluar: Path) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def label_percobaan(sumber: Path) -> str | None:
-    """Label percobaan untuk sumbu/judul grafik.
+def label_percobaan(sumber: Path) -> dict[str, str]:
+    """Peta label percobaan untuk sumbu/judul grafik, dari `manifest.json`.
 
-    Diambil dari `label` di manifest (mis. "baseline provider=mock, prompt=v2,
-    masukan=auto"), bukan nama folder — nama folder panjang dan memenuhi judul gambar.
-    Dipakai saat `metrics.csv` berbentuk keluaran biner (satu berkas = satu percobaan).
+    Label diambil dari field `label` manifest (mis. "baseline provider=mock,
+    prompt=v2, masukan=auto"), bukan nama folder — nama folder panjang dan
+    memenuhi judul gambar.
+
+    Kuncinya **kode** percobaan (`E0`, `E6`), karena satu folder `experiments/`
+    bisa berisi beberapa percobaan. Kembalian kosong berarti manifest belum ada;
+    pemanggil memakai kode percobaan apa adanya.
+    """
+    folder = sumber / "experiments"
+    if not folder.is_dir():
+        return {}
+
+    peta: dict[str, str] = {}
+    for p in sorted(folder.iterdir()):
+        man = p / "manifest.json"
+        if not man.exists():
+            continue
+        try:
+            m = json.loads(man.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        kode = str(m.get("code") or "")
+        label = str(m.get("label") or "")
+        # `experiments()` menulis manifest E6 tanpa F1; labelnya tetap dipakai
+        # supaya sumbu grafik perbandingan terbaca sebagai nama percobaan.
+        if kode and label:
+            peta[kode] = label
+    return peta
+
+
+def baca_perbandingan(path: Path) -> list[dict]:
+    """Baca `eval/experiments/comparison.csv` (dibuat `eval compare`).
+
+    Tanpa berkas ini, `perbandingan.png` hanya bisa digambar bila `metrics.csv`
+    memuat ≥2 percobaan — padahal keluaran biner `eval` selalu satu percobaan.
+    Angkanya di sini datang dari tabel yang sama dengan `comparison.md`.
+    """
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as f:
+        return [b for b in csv.DictReader(f) if b.get("percobaan")]
+
+
+def gambar_perbandingan_dari_csv(baris_csv: list[dict], keluar: Path) -> bool:
+    """Batang mikro F1 per percobaan dari `comparison.csv` (butuh ≥2 baris)."""
+    if len(baris_csv) < 2:
+        # Satu percobaan tidak punya "perbandingan"; batang tunggal berjudul
+        # "perbandingan" menyesatkan pembaca.
+        return False
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    label = [b["percobaan"] for b in baris_csv]
+    nilai = []
+    for b in baris_csv:
+        try:
+            nilai.append(float(b["mikro_f1"]))
+        except (KeyError, ValueError):
+            nilai.append(0.0)
+
+    fig, ax = plt.subplots(figsize=(7.2, 3.4))
+    posisi = range(len(label))
+    ax.bar(posisi, nilai, color=[BIRU_MUDA if v < max(nilai) else BIRU for v in nilai], width=0.55)
+    for i, v in enumerate(nilai):
+        ax.text(i, v + 0.015, f"{v:.3f}", ha="center", fontsize=8)
+    ax.set_xticks(list(posisi))
+    ax.set_xticklabels(
+        [teks if len(teks) <= 40 else teks[:37] + "…" for teks in label],
+        fontsize=7,
+        rotation=12,
+        ha="right",
+    )
+    ax.set_ylim(0, 1.15)
+    ax.set_ylabel("Mikro F1")
+    ax.set_title("Perbandingan percobaan (mikro F1)", fontsize=10, loc="left")
+    ax.grid(axis="y", color="#e6e9ee", lw=0.7)
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    keluar.mkdir(parents=True, exist_ok=True)
+    fig.savefig(keluar / "perbandingan.png", dpi=200)
+    plt.close(fig)
+    return True
+
+
+def label_untuk_metrik(sumber: Path) -> str | None:
+    """Label percobaan yang benar-benar punya `metrics.csv` per field.
+
+    Percobaan seperti E5/E6 kadang hanya menulis `report.md`; memilih label dari
+    manifest terbaru saja bisa memberi judul "kalibrasi" pada grafik F1 baseline.
     """
     folder = sumber / "experiments"
     if not folder.is_dir():
         return None
-    kandidat = sorted(p for p in folder.iterdir() if (p / "manifest.json").exists())
+    kandidat = sorted(p for p in folder.iterdir() if (p / "metrics.csv").exists())
     for p in reversed(kandidat):
+        man = p / "manifest.json"
+        if not man.exists():
+            continue
         try:
-            m = json.loads((p / "manifest.json").read_text(encoding="utf-8"))
+            m = json.loads(man.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             continue
         if m.get("label"):
@@ -299,8 +392,16 @@ def label_percobaan(sumber: Path) -> str | None:
     return None
 
 
-def bangun(sumber: Path, keluar: Path, sus: Path) -> int:
-    baris = baca_metrics(sumber / "metrics.csv", percobaan=label_percobaan(sumber))
+def bangun(sumber: Path, keluar: Path, sus: Path, hanya: str | None = None) -> int:
+    peta = label_percobaan(sumber)
+    # Satu folder `experiments/` bisa berisi lebih dari satu percobaan. `metrics.csv`
+    # hanya memuat metrik percobaan yang terakhir di `run`/`compare`, sehingga
+    # labelnya harus dipilih dari percobaan **bermetrik**, bukan yang terakhir dibuat:
+    # kalau tidak, grafik F1 bisa berjudul "kalibrasi" padahal isinya baseline.
+    baris = baca_metrics(
+        sumber / "metrics.csv",
+        percobaan=hanya or label_untuk_metrik(sumber) or (next(iter(peta.values()), None)),
+    )
     responden = baca_sus(sus)
 
     if not baris and not responden:
@@ -312,9 +413,13 @@ def bangun(sumber: Path, keluar: Path, sus: Path) -> int:
     dibuat: list[str] = []
     percobaan = daftar_percobaan(baris)
     if percobaan:
-        if gambar_f1_per_field(baris, percobaan[-1], keluar):
-            dibuat.append(f"f1-per-field.png (percobaan {percobaan[-1]})")
-        if gambar_perbandingan(baris, keluar):
+        # Grafik per field memakai percobaan yang benar-benar punya metrik, bukan
+        # label "terakhir" — `metrics.csv` hanya memuat satu percobaan.
+        utama = hanya or label_untuk_metrik(sumber) or percobaan[-1]
+        if gambar_f1_per_field(baris, utama, keluar):
+            dibuat.append(f"f1-per-field.png (percobaan {utama})")
+        banding = baca_perbandingan(sumber / "experiments" / "comparison.csv")
+        if gambar_perbandingan(baris, keluar) or gambar_perbandingan_dari_csv(banding, keluar):
             dibuat.append("perbandingan.png")
         else:
             print("• perbandingan.png dilewati: butuh ≥2 percobaan")
@@ -400,6 +505,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sumber", default="eval", help="folder berisi metrics.csv")
     ap.add_argument("--keluar", default="docs/bab5/gambar/bab5", help="folder keluaran PNG")
     ap.add_argument("--sus", default="eval/d4/sus.csv", help="berkas SUS per responden")
+    ap.add_argument(
+        "--percobaan",
+        default=None,
+        help="label percobaan untuk judul & grafik per field; default: manifest yang punya metrics.csv",
+    )
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
 
@@ -410,7 +520,9 @@ def main(argv: list[str] | None = None) -> int:
         path = Path(p)
         return path if path.is_absolute() else ROOT / path
 
-    return bangun(absolut(args.sumber), absolut(args.keluar), absolut(args.sus))
+    return bangun(
+        absolut(args.sumber), absolut(args.keluar), absolut(args.sus), args.percobaan
+    )
 
 
 if __name__ == "__main__":

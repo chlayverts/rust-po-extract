@@ -482,10 +482,44 @@ async fn cmd_compare(
     let cmp_path = dir.join("comparison.md");
     std::fs::write(&cmp_path, md)?;
 
+    // Salinan CSV untuk pembaca non-Rust (`tools/bab5/grafik.py`). Tanpa ini, grafik
+    // perbandingan percobaan tidak punya sumber: keluaran biner `eval/metrics.csv`
+    // hanya memuat metrik satu percobaan, sedangkan tabel di atas baru berbentuk
+    // markdown. Isinya persis baris tabel — bukan angka baru.
+    let mut csv = String::from(
+        "percobaan,kode,provider,model,prompt,ocr,mode,dokumen,mikro_f1,\
+         dokumen_tepat_persen,auto_accept_benar,auto_accept_total\n",
+    );
+    for r in &rows {
+        let Some(cfg) = r.config.as_ref() else { continue };
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{:.4},{:.1},{},{}\n",
+            csv_cell(&cfg.label),
+            csv_cell(&cfg.code),
+            csv_cell(&cfg.provider),
+            csv_cell(&cfg.model),
+            csv_cell(&cfg.prompt),
+            csv_cell(&cfg.ocr),
+            csv_cell(&cfg.mode),
+            r.documents,
+            r.f1_micro,
+            r.exact_rate() * 100.0,
+            r.auto_accept_total.saturating_sub(r.auto_accept_wrong),
+            r.auto_accept_total
+        ));
+    }
+    std::fs::write(dir.join("comparison.csv"), csv)?;
+
     println!();
     print!("{}", experiments::comparison_table(&rows));
     println!("\nperbandingan: {}", cmp_path.display());
     Ok(())
+}
+
+/// Bungkus satu sel CSV: label percobaan memuat koma (`baseline provider=mock, prompt=v2`),
+/// sehingga tanpa kutip ganda tabel perbandingan akan bergeser satu kolom.
+fn csv_cell(teks: &str) -> String {
+    format!("\"{}\"", teks.replace('"', "\"\""))
 }
 
 /// E6 (kalibrasi) — sapu ambang keyakinan dan ukur presisi auto-accept.

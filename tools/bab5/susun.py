@@ -447,7 +447,9 @@ def tabel_percobaan(percobaan: list[Percobaan]) -> str:
         if p.catatan and not p.metrik:
             # Ringkasannya sudah menyebut apa yang diukur; konfigurasi mentah
             # ("provider ?, model ?") hanya menambah kolom tanpa informasi.
-            mikro_txt = "—"
+            # Begitu juga "0.0%" dan "0/0 benar": manifest kalibrasi tidak mengukur
+            # kedua hal itu, dan nol terbaca sebagai kegagalan.
+            mikro_txt, tepat_txt, aa_txt = "—", "—", "—"
             konfig = p.catatan
         else:
             mikro_txt = f"{p.micro_f1():.3f}"
@@ -467,7 +469,12 @@ def bagian_lingkungan(percobaan: list[Percobaan]) -> str:
     if not percobaan:
         return ""
 
-    p = percobaan[-1]
+    # Percobaan yang benar-benar mengukur F1 (biasanya baseline). Manifest kalibrasi
+    # hanya merekam konfigurasi — peringatannya ("angka ada di report.md") adalah
+    # catatan internal harness, bukan keterbatasan penelitian, dan tidak boleh masuk
+    # daftar keterbatasan BAB 5.
+    bermetrik = [q for q in percobaan if not q.catatan]
+    p = (bermetrik or percobaan)[-1]
     env = p.environment
     baris = [
         "## Kondisi lingkungan saat percobaan\n",
@@ -499,9 +506,12 @@ def bagian_lingkungan(percobaan: list[Percobaan]) -> str:
     )
     baris.append(f"| Versi prompt | `{env.get('prompt_version', '?')}` | template yang benar-benar dimuat |")
 
+    # Peringatan percobaan bermetrik saja. Manifest kalibrasi mencatat "angkanya ada
+    # di report.md" — itu catatan internal harness, bukan batas penelitian, dan tidak
+    # layak dikutip sebagai keterbatasan di BAB 5.
     peringatan: list[str] = []
-    for p in percobaan:
-        for w in p.warnings:
+    for q in bermetrik or percobaan:
+        for w in q.warnings:
             if w not in peringatan:
                 peringatan.append(w)
     if peringatan:
