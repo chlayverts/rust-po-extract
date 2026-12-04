@@ -21,6 +21,8 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/08-pipeline-ekstraksi.md`](08-pipeline-ekstraksi.md) | Alur OCR → LLM → validasi, perintah CLI, hasil pratinjau, batas eksperimen | Saat menjalankan & menulis BAB 4–5 |
 | [`docs/09-web-dan-ulasan.md`](09-web-dan-ulasan.md) | Lapisan web Axum (SSR + JSON API), auth sesi & RBAC, halaman review human-in-the-loop, batas keamanan | Saat membangun/menunjukkan sistem & BAB 4 |
 | [`docs/10-eksperimen-dan-pratinjau.md`](10-eksperimen-dan-pratinjau.md) | Harness eksperimen E0–E6b + manifest, uji ketahanan berkas, pratinjau dokumen di halaman review, antrean unggahan | Saat menjalankan eksperimen & menulis BAB 5 |
+| [`docs/11-bahan-bab4-bab5.md`](11-bahan-bab4-bab5.md) | Kerangka penulisan BAB 4–5: pembagian isi, sumber tiap angka, alur `make bab5`, jawaban pertanyaan penguji | Saat mulai menulis BAB 4–5 |
+| [`docs/bab5/`](bab5/bab5-bahan.md) | **Dibangkitkan** oleh `make bab5` dari keluaran `eval`: tabel metrik, rekap percobaan, kondisi lingkungan, keterbatasan, daftar gambar | Setelah menjalankan percobaan |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
 | [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |

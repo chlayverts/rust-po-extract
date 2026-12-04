@@ -48,6 +48,7 @@ help:
 	@echo "    make d4-sus           hitung skor SUS (butuh eval/d4/sus.csv)"
 	@echo "    make d4-waktu         bandingkan waktu manual vs sistem (butuh eval/d4/waktu.csv)"
 	@echo "    make d4-grafik        grafik F1 dari comparison.md (CSV + PNG bila ada matplotlib)"
+	@echo "    make bab5             susun bahan BAB 4-5 dari keluaran eval (docs/bab5/)"
 	@echo ""
 	@echo "  Aplikasi"
 	@echo "    make migrate          po-app migrate"
@@ -114,7 +115,7 @@ annotate-errors:
 	python3 tools/ci/annotate_errors.py --self-test
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test annotate-errors
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test annotate-errors
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -288,6 +289,20 @@ d4-grafik:
 
 d4-test:
 	python3 tools/eval/d4_pengguna.py --self-test
+
+# Bahan BAB 4-5. Dibangkitkan dari keluaran nyata `eval`, bukan diketik tangan:
+# angka di skripsi harus bisa dilacak sampai metrics.csv/manifest.json-nya.
+.PHONY: bab5 bab5-test
+# Pratinjau Python dihasilkan lebih dulu (gratis, tanpa Rust) supaya dokumen selalu
+# punya bahan latihan bertabel; hasil resmi dari biner `eval` tetap diutamakan bila ada.
+bab5:
+	@if [ -d data/synthetic/documents ]; then \
+		python3 tools/eval/preview.py >/dev/null 2>&1 || true; \
+	fi
+	python3 tools/bab5/susun.py --out eval --dst docs/bab5
+
+bab5-test:
+	python3 tools/bab5/susun.py --self-test
 
 .PHONY: eval-summary
 eval-summary:
