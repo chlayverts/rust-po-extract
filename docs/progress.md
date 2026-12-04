@@ -568,3 +568,37 @@ membangkitkan bahan sebagai uji asap + artefak `bahan-bab5`.
 Python** (baseline heuristik, 24 PDF digital, mikro F1 1,000). Angka resmi muncul setelah
 `make eval-mock` dijalankan di mesin ber-Rust, lalu `make bab5` ulang — tanpa mengubah
 dokumen ini secara manual.
+
+## 2026-12-04 — Tangkapan layar BAB 4 dari CI, dan bug yang terungkap karenanya
+
+- **Dilakukan**: job CI `tangkapan-layar` (Playwright + Chromium) memfoto lima halaman,
+  menyimpannya sebagai artefak, dan — hanya bila diminta lewat
+  `simpan_gambar=true` — meng-commit PNG ke `docs/bab5/gambar/bab4/`. Gambar lama
+  dihapus karena isinya memperlihatkan keadaan yang salah.
+- **Masalah (temuan utama sesi ini)**: gambar pertama memperlihatkan halaman review
+  dengan seluruh field bertanda *tidak ada nilai mesin* dan panel *Belum ada berkas
+  sumber*. Bukan masalah tampilan: `run_job` hanya menyimpan PO bila hasilnya lolos
+  auto-accept. Padahal hasil yang **perlu ditinjau adalah kasus normal**, sehingga
+  job berstatus `needs_review` tidak punya PO sama sekali — tombol "Setujui" tidak
+  pernah bisa dipakai, dan human-in-the-loop kosong untuk tepat kasus yang paling
+  sering terjadi.
+- **Keputusan**: PO disimpan pada kedua kemungkinan, dengan status mengikuti analisis
+  (`auto_accepted` / `needs_review`). Aturan yang tidak berubah: tidak ada jalur ke
+  `approved` selain tindakan manusia. Uji e2e diubah dari "kalau ada PO / kalau tidak"
+  menjadi satu jalur wajib, plus invarian *tepat satu PO approved*.
+- **Masalah (rantai kedua)**: setelah perbaikan, sesi tetap berakhir. Anotasi CI
+  menunjukkan `GET /po` mengalihkan. Sebabnya setiap halaman memasang form logout
+  dengan tombol `type="submit"` di header, dan tombol itu lebih dulu di DOM;
+  selector `button[type=submit]` yang polos menekan "Keluar", bukan "Masuk".
+  Diperbaiki dengan membatasi selector ke `form[action=...]`.
+- **Masalah (rantai ketiga)**: dataset tidak pernah dibangun di job itu, sehingga
+  `data/synthetic/documents/PO-0001/source.pdf` tidak ada dan unggah dilewati.
+  Ditambahkan langkah `tools/dataset/build.py` sebelum memotret.
+- **Cara menemukan**: log job tidak dapat diunduh dari luar sandbox, jadi skrip
+  dilengkapi pelaporan `::notice`/`::warning` (anotasi check-run). Tiga percobaan
+  berturut-turut akhirnya terbaca dari anotasi, bukan dari gambar.
+- **Selanjutnya**:
+  1. Jalankan `make eval-mock` di mesin ber-Rust → `make bab5` ulang (angka resmi).
+  2. Ambil g4-8 (terminal) manual; g4-1/g4-2 digambar dengan draw.io.
+  3. Bila ingin g4-6 dengan panel dokumen terisi, ambil manual lewat `make demo`
+     (Chromium CI tidak punya penampil PDF).
