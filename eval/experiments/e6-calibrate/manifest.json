@@ -1,8 +1,8 @@
 {
   "code": "E6",
   "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
-  "started_at": "2026-12-04T15:36:13.929627773+00:00",
-  "finished_at": "2026-12-04T15:36:13.929686140+00:00",
+  "started_at": "2026-12-04T15:49:17.593123991+00:00",
+  "finished_at": "2026-12-04T15:49:17.593172792+00:00",
   "dataset": "data/synthetic/documents",
   "documents": 54,
   "config": {
