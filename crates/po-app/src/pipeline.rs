@@ -360,26 +360,46 @@ pub async fn run_job(
         .collect();
     po_db::repo::insert_fields(pool, job_id, &rows).await?;
 
-    // 6. Simpan PO hanya bila lolos (auto_accepted). Selain itu, operator yang menyimpan
-    //    setelah koreksi — sesuai prinsip human-in-the-loop. Nomor PO duplikat (V8) tidak
-    //    mungkin lolos di sini karena `summary.is_blocking()` sudah menahan lebih dulu.
+    // 6. Simpan PO untuk **kedua** kemungkinan, dengan status yang berbeda.
+    //
+    //    Awalnya PO hanya dibuat bila hasil lolos auto-accept. Itu keliru secara alur
+    //    kerja: hasil yang perlu ditinjau adalah **kasus normal** (paling sering justru
+    //    itu), sehingga operator tidak punya apa pun untuk dibuka — halaman review
+    //    kosong dan tombol "Setujui" tidak pernah bisa dipakai. Ditemukan lewat
+    //    tangkapan layar /po/:id/review yang menampilkan "tidak ada nilai mesin".
+    //
+    //    Sekarang: `auto_accepted` bila lolos, `needs_review` bila tidak. Yang tidak
+    //    berubah adalah aturan kerasnya — **tidak ada jalur ke `approved`**; status itu
+    //    hanya bisa diberikan manusia lewat halaman review.
     let mut po_id = None;
-    if analysis.is_auto_accepted() {
-        if let Some(new_po) = analysis_to_new_po(&analysis, None, None) {
-            match po_db::repo::insert_po(pool, &new_po).await {
-                Ok(id) => po_id = Some(id),
-                Err(po_db::DbError::Constraint(msg)) => {
-                    // Nomor PO sudah ada: bukan error sistem, tetapi kondisi yang harus
-                    // dilihat operator (aturan V8). Job tetap needs_review.
-                    tracing::warn!(%msg, "PO duplikat; job ditandai needs_review");
-                }
-                Err(e) => return Err(PipelineError::Db(e)),
+    if let Some(new_po) = analysis_to_new_po(&analysis, None, None) {
+        let status_awal = analysis.status();
+        let kandidat = po_db::models::NewPurchaseOrder {
+            status: status_awal.to_string(),
+            ..new_po
+        };
+        match po_db::repo::insert_po(pool, &kandidat).await {
+            Ok(id) => po_id = Some(id),
+            Err(po_db::DbError::Constraint(msg)) => {
+                // Nomor PO sudah ada (V8). Jangan buat PO kedua: job tetap needs_review
+                // tanpa PO, dan sebabnya dicatat agar terlihat di halaman daftar job.
+                tracing::warn!(%msg, "PO duplikat; job ditandai needs_review tanpa PO baru");
             }
+            Err(e) => return Err(PipelineError::Db(e)),
         }
+    } else {
+        // Data minimum tidak lengkap (mis. tanggal tidak terbaca). Job tetap selesai
+        // supaya operator melihat sebabnya, bukan job yang menggantung selamanya.
+        tracing::warn!(
+            job_id,
+            "hasil ekstraksi tidak dapat menjadi PO (data minimum tidak lengkap)"
+        );
     }
 
+    // Status job mengikuti hasil analisis, bukan keberadaan PO: job yang menghasilkan PO
+    // `needs_review` tetap "needs_review", sehingga antrean tinjauan tidak berbohong.
     let status = if po_id.is_some() {
-        "auto_accepted"
+        analysis.status()
     } else {
         "needs_review"
     };

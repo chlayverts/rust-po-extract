@@ -283,111 +283,109 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     assert_eq!(job_status, outcome.status, "status job konsisten di database");
 
     // --- 7. Halaman review & persetujuan ----------------------------------------
-    // Mesin mock menebak dari teks, jadi PO hanya tersimpan bila hasilnya lolos ambang.
-    // Kedua cabang tetap diuji: yang penting tidak ada jalur yang berakhir error 500.
-    match job_po_id.or(outcome.po_id) {
-        Some(po_id) => {
-            let (status, _, body) = send(
-                &app,
-                Method::GET,
-                &format!("/po/{po_id}/review"),
-                Some(&cookie),
-                None,
-            )
-            .await;
-            assert_eq!(status, StatusCode::OK, "halaman review terbuka");
-            assert!(body.contains("Keputusan akhir"), "tombol keputusan ada");
-            // Badge keyakinan berasal dari skor pipeline, bukan hiasan UI.
-            assert!(
-                body.contains("badge"),
-                "badge keyakinan per field tampil di halaman review"
-            );
+    // PO **wajib** ada di kedua kemungkinan hasil: lolos ambang (auto_accepted) maupun
+    // perlu ditinjau. Dulu PO hanya dibuat saat lolos, sehingga operator tidak punya
+    // apa pun untuk dibuka ketika hasilnya justru butuh tinjauan — kasus yang paling
+    // sering terjadi. Contoh nyatanya tertangkap di tangkapan layar BAB 4: halaman
+    // review berbunyi "tidak ada nilai mesin". Karena itu kini ada satu jalur saja.
+    let po_id = job_po_id
+        .or(outcome.po_id)
+        .expect("setiap hasil ekstraksi harus punya PO yang bisa ditinjau operator");
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        &format!("/po/{po_id}/review"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "halaman review terbuka");
+    assert!(body.contains("Keputusan akhir"), "tombol keputusan ada");
+    // Badge keyakinan berasal dari skor pipeline, bukan hiasan UI.
+    assert!(
+        body.contains("badge"),
+        "badge keyakinan per field tampil di halaman review"
+    );
 
-            let (status, headers, _) = send(
-                &app,
-                Method::POST,
-                &format!("/po/{po_id}/approve"),
-                Some(&cookie),
-                Some((
-                    "application/x-www-form-urlencoded".into(),
-                    b"decision=approved".to_vec(),
-                )),
-            )
-            .await;
-            assert!(status.is_redirection(), "approve mengalihkan");
-            assert!(
-                headers
-                    .get(header::LOCATION)
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .starts_with(&format!("/po/{po_id}/review")),
-                "kembali ke halaman review"
-            );
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        &format!("/po/{po_id}/approve"),
+        Some(&cookie),
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"decision=approved".to_vec(),
+        )),
+    )
+    .await;
+    assert!(status.is_redirection(), "approve mengalihkan");
+    assert!(
+        headers
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with(&format!("/po/{po_id}/review")),
+        "kembali ke halaman review"
+    );
 
-            let (po_status,): (String,) =
-                sqlx::query_as("SELECT status FROM purchase_orders WHERE id = ?1")
-                    .bind(po_id)
-                    .fetch_one(&pool)
-                    .await
-                    .expect("PO ada");
-            assert_eq!(po_status, "approved", "status PO berubah menjadi approved");
-
-            let (audit,): (i64,) = sqlx::query_as(
-                "SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'",
-            )
+    let (po_status,): (String,) =
+        sqlx::query_as("SELECT status FROM purchase_orders WHERE id = ?1")
             .bind(po_id)
             .fetch_one(&pool)
             .await
-            .expect("audit terbaca");
-            assert!(audit >= 1, "persetujuan tercatat di audit_entries");
+            .expect("PO ada");
+    assert_eq!(po_status, "approved", "status PO berubah menjadi approved");
 
-            // API JSON memakai data yang sama — kontrak untuk Leptos.
-            let (status, _, body) =
-                send(&app, Method::GET, &format!("/api/pos/{po_id}"), Some(&cookie), None).await;
-            assert_eq!(status, StatusCode::OK, "API detail PO");
-            assert!(body.contains("approved"), "API memantulkan status baru: {body}");
+    let (audit,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'",
+    )
+    .bind(po_id)
+    .fetch_one(&pool)
+    .await
+    .expect("audit terbaca");
+    assert!(audit >= 1, "persetujuan tercatat di audit_entries");
 
-            // Halaman detail PO: jalur yang tidak dilewati alur di atas.
-            let (status, _, body) =
-                send(&app, Method::GET, &format!("/po/{po_id}"), Some(&cookie), None).await;
-            assert_eq!(status, StatusCode::OK, "halaman detail PO");
-            assert!(body.contains("Riwayat"), "detail memuat riwayat job: {body}");
+    // API JSON memakai data yang sama — kontrak untuk Leptos.
+    let (status, _, body) =
+        send(&app, Method::GET, &format!("/api/pos/{po_id}"), Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "API detail PO");
+    assert!(body.contains("approved"), "API memantulkan status baru: {body}");
 
-            // Pratinjau dokumen asli (panel kiri halaman review). Poppler tidak
-            // terpasang di CI, jadi pipeline belum merasterisasi PDF → halaman ini
-            // menjawab 404 dengan pesan jelas. Yang diuji: **tidak** 500 dan pesannya
-            // menuntun, bukan membingungkan.
-            let (status, _, body) =
-                send(&app, Method::GET, &format!("/po/{po_id}/document"), Some(&cookie), None).await;
-            assert!(
-                status == StatusCode::OK || status == StatusCode::NOT_FOUND,
-                "pratinjau dokumen tidak boleh gagal 5xx (dapat {status})"
-            );
-            if status == StatusCode::OK {
-                assert!(body.starts_with("%PDF"), "pratinjau berupa PDF/PNG");
-            } else {
-                assert!(
-                    body.contains("belum ada berkas") || body.contains("tidak ditemukan"),
-                    "pesan 404 menjelaskan sebab: {body}"
-                );
-            }
-        }
-        None => {
-            // Tidak ada PO (hasil mock tidak lolos ambang). Yang tetap harus benar:
-            // daftar PO dan API tetap menjawab tanpa galat, dan tidak ada PO palsu
-            // yang tersimpan tanpa persetujuan manusia.
-            let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
-            assert_eq!(status, StatusCode::OK, "daftar PO tetap terbuka");
+    // Halaman detail PO: jalur yang tidak dilewati alur di atas.
+    let (status, _, body) =
+        send(&app, Method::GET, &format!("/po/{po_id}"), Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "halaman detail PO");
+    assert!(body.contains("Riwayat"), "detail memuat riwayat job: {body}");
 
-            let (n,): (i64,) =
-                sqlx::query_as("SELECT COUNT(*) FROM purchase_orders WHERE status = 'approved'")
-                    .fetch_one(&pool)
-                    .await
-                    .expect("hitung PO");
-            assert_eq!(n, 0, "tidak ada PO yang disetujui tanpa tindakan manusia");
-        }
+    // Pratinjau dokumen asli (panel kiri halaman review). Poppler tidak
+    // terpasang di CI, jadi pipeline belum merasterisasi PDF → halaman ini
+    // menjawab 404 dengan pesan jelas. Yang diuji: **tidak** 500 dan pesannya
+    // menuntun, bukan membingungkan.
+    let (status, _, body) =
+        send(&app, Method::GET, &format!("/po/{po_id}/document"), Some(&cookie), None).await;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::NOT_FOUND,
+        "pratinjau dokumen tidak boleh gagal 5xx (dapat {status})"
+    );
+    if status == StatusCode::OK {
+        assert!(body.starts_with("%PDF"), "pratinjau berupa PDF/PNG");
+    } else {
+        assert!(
+            body.contains("belum ada berkas") || body.contains("tidak ditemukan"),
+            "pesan 404 menjelaskan sebab: {body}"
+        );
     }
+
+    // Tidak ada PO yang berstatus `approved` sebelum manusia menekan tombol.
+    // Ini invarian keselamatan: hasil mesin boleh masuk database, tetapi tidak boleh
+    // berstatus disetujui.
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM purchase_orders WHERE status = 'approved'")
+            .fetch_one(&pool)
+            .await
+            .expect("hitung PO");
+    assert_eq!(n, 1, "hanya PO yang baru disetujui operator pada langkah di atas");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
