@@ -71,6 +71,20 @@ def tunggu_server(base: str, batas_detik: int = 90) -> bool:
     return False
 
 
+def anotasi(nama: str, pesan: str, jenis: str = "notice") -> None:
+    """Tulis anotasi GitHub agar ringkasan langkah CI terbaca dari API.
+
+    Log mentah job tidak selalu dapat diunduh dari luar; anotasi selalu bisa dibaca
+    lewat `GET /check-runs/{id}/annotations`. Karena itu setiap kegagalan yang penting
+    dilaporkan di sini, bukan hanya dicetak ke stdout yang tidak terlihat.
+    """
+    pesan = pesan.replace("\n", " ")[:900]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::{jenis} title={nama}::{pesan}", flush=True)
+    else:
+        print(f"[{jenis}] {nama}: {pesan}", flush=True)
+
+
 def jalankan(perintah: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
         perintah,
@@ -167,6 +181,14 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                 page.click("button[type=submit]")
                 page.wait_for_load_state("networkidle")
                 catatan.append("• dokumen uji diunggah lewat formulir")
+                isi_halaman = page.content()
+                if "Berkas diterima" not in isi_halaman and "hash" not in isi_halaman.lower():
+                    anotasi(
+                        "unggah tidak terkonfirmasi",
+                        f"setelah unggah, halaman tidak memuat konfirmasi; URL={page.url}; "
+                        f"cuplikan={isi_halaman[:200]}",
+                        "warning",
+                    )
 
                 # Proses antrean dengan biner yang sama (bukan memanggil handler internal):
                 # inilah jalur yang benar-benar dipakai operator.
@@ -175,6 +197,8 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                 catatan.append(f"• extract-queue: {' / '.join(ringkas) or '(tanpa keluaran)'}")
                 if r.returncode != 0:
                     catatan.append(f"⚠ extract-queue gagal: {r.stderr[-300:]}")
+                    anotasi("extract-queue gagal", r.stderr[-800:] or r.stdout[-800:], "warning")
+                anotasi("extract-queue", f"keluar {r.returncode}: {r.stdout[-500:]}")
             except Exception as e:  # noqa: BLE001
                 catatan.append(f"⚠ unggah dokumen uji gagal: {e}")
         else:
@@ -189,6 +213,7 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
         # **benar-benar punya dokumen** (`/po/:id/document` → 200).
         page.goto(f"{base}/po", wait_until="networkidle")
         kandidat = cari_semua_po_id(page.content())
+        anotasi("kandidat PO di /po", f"{len(kandidat)} kandidat: {kandidat[:10]}")
         po_id = None
         for kandidat_id in kandidat:
             try:
@@ -214,6 +239,7 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
 
     print("\n".join(catatan))
     print(f"\n{berhasil} berkas tersimpan di {keluar}")
+    anotasi("hasil tangkapan layar", " | ".join(catatan))
     return berhasil
 
 
