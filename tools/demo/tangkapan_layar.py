@@ -267,6 +267,18 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             )
 
         if po_id:
+            # Satu koreksi nyata lebih dulu: tanpa ini, panel "Jejak audit" berbunyi
+            # "belum ada koreksi" — gambar yang benar tetapi tidak membuktikan apa pun
+            # tentang human-in-the-loop, padahal itu inti BAB 4 dan 5.
+            try:
+                page.goto(f"{base}/po/{po_id}/review", wait_until="networkidle")
+                page.fill("input[name=payment_terms]", "50% DP, 50% setelah barang diterima")
+                page.click('form[action="/po/%d/review"] button[type=submit]' % po_id)
+                page.wait_for_load_state("networkidle")
+                catatan.append("• 1 koreksi disimpan (syarat pembayaran)")
+            except Exception as e:  # noqa: BLE001
+                catatan.append(f"⚠ koreksi contoh gagal: {e}")
+
             foto(GAMBAR["review"], f"/po/{po_id}/review", "review: nilai mesin vs final")
             foto(GAMBAR["audit"], f"/po/{po_id}", "detail: jejak audit")
         else:
