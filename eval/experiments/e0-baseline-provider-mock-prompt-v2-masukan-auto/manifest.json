@@ -1,8 +1,8 @@
 {
   "code": "E0",
   "label": "baseline provider=mock, prompt=v2, masukan=auto",
-  "started_at": "2026-12-04T14:57:12.006773438+00:00",
-  "finished_at": "2026-12-04T14:57:12.420256218+00:00",
+  "started_at": "2026-12-04T15:06:37.227017652+00:00",
+  "finished_at": "2026-12-04T15:06:37.639396208+00:00",
   "dataset": "data/synthetic/documents",
   "documents": 54,
   "config": {
@@ -41,7 +41,7 @@
     "fields_correct": 1576,
     "fields_total": 1860,
     "tokens_used": 5992,
-    "mean_latency_ms": 0.2037037037037037,
+    "mean_latency_ms": 0.2777777777777778,
     "mean_cer": 0.0,
     "mean_wer": 0.0,
     "ocr_source": "synthetic (54)",
