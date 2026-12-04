@@ -15,6 +15,11 @@ on:
       - "arena/**"
   pull_request:
   workflow_dispatch:
+    inputs:
+      simpan_gambar:
+        description: "Simpan tangkapan layar ke repo (hanya bila belum ada) — sekali pakai"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -376,6 +381,9 @@ jobs:
   tangkapan-layar:
     name: tangkapan layar (lampiran BAB 4)
     runs-on: ubuntu-latest
+    # Hanya dipakai langkah "Simpan ke repo" (dispatch dengan simpan_gambar=true).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -424,3 +432,24 @@ jobs:
           path: docs/bab5/gambar/
           if-no-files-found: warn
           retention-days: 14
+
+      # Menyimpan gambar ke repo **hanya** bila diminta lewat dispatch (`simpan_gambar`)
+      # dan berkasnya belum ada. Alasannya penting: halaman memuat label waktu, sehingga
+      # setiap run menghasilkan PNG yang sedikit berbeda. Bila job ini selalu commit,
+      # setiap commit memicu run baru yang membuat gambar baru — lingkaran tanpa akhir.
+      # Dengan syarat "belum ada", gambar masuk sekali lalu berhenti.
+      - name: Simpan ke repo (bila diminta)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_gambar }}
+        run: |
+          if [ ! -d docs/bab5/gambar ] || [ -z "$(ls -A docs/bab5/gambar 2>/dev/null)" ]; then
+            echo "tidak ada gambar untuk disimpan"; exit 0
+          fi
+          git config user.name "ci-tangkapan-layar"
+          git config user.email "ci@users.noreply.github.com"
+          git add docs/bab5/gambar
+          if git diff --cached --quiet; then
+            echo "gambar sudah ada di repo, tidak ada yang perlu disimpan"
+            exit 0
+          fi
+          git commit -m "docs(bab4): tangkapan layar dari CI (commit ${GITHUB_SHA::7})"
+          git push
