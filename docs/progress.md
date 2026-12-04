@@ -602,3 +602,29 @@ dokumen ini secara manual.
   2. Ambil g4-8 (terminal) manual; g4-1/g4-2 digambar dengan draw.io.
   3. Bila ingin g4-6 dengan panel dokumen terisi, ambil manual lewat `make demo`
      (Chromium CI tidak punya penampil PDF).
+
+## 2026-12-04 (lanjutan) — Diagnosis: "Pemasok: belum dikenali"
+
+- **Gejala**: tangkapan layar g4-7 menampilkan `Pemasok: belum dikenali`, padahal dokumen
+  sumber memuat `CV Mitra Listrik Nusantara` dan supplier itu ada di `db/seed.sql` dengan
+  NPWP yang sama.
+- **Loop**: sandbox tidak punya `cargo` dan `crates.io`/`static.rust-lang.org` tidak
+  terjangkau, jadi tidak ada loop lokal. Loop dibangun di CI: uji integrasi baru
+  `crates/po-app/tests/supplier_link.rs` menjalankan `run_job` pada PDF yang memuat nama
+  vendor, lalu menuntut `supplier_id` terisi. Ditambah job `build-test` kini mencetak nama
+  tiap uji yang lulus sebagai anotasi, karena log job tidak dapat diunduh dari sini.
+- **Hipotesis yang terbukti**: pipeline memanggil `analysis_to_new_po(&analysis, None, None)`
+  dan `po_core::supplier_match` tidak pernah dipanggil di jalur mana pun — fitur yang sudah
+  ditulis dan diuji, tetapi tidak tersambung.
+- **Perbaikan**: pencocokan supplier dijalankan sebelum menyimpan; hanya kecocokan kuat
+  (`Exact`) yang mengisi kolom, `Suggested` hanya dicatat di log.
+- **Temuan kedua (dari merahnya loop)**: `purchase_orders` hanya punya `supplier_id`, jadi
+  vendor yang tidak dikenali hilang sama sekali. Nama yang terbaca dari dokumen kini
+  disimpan di catatan (`Pemasok terbaca: …`) dan ditampilkan halaman detail. Halaman pun
+  membedakan "tidak ada di dokumen" dari "ada tetapi belum dicocokkan".
+- **Kegagalan yang menyamar**: uji baru gagal karena PDF uji menulis `\\n` harfiah sehingga
+  seluruh dokumen menjadi satu baris; dan langkah CI "Simpan ke repo" melewati penyimpanan
+  selama folder sudah berisi gambar — CI hijau, gambar di repo tetap versi lama. Keduanya
+  kini diperbaiki dan dicatat sebagai contoh "kegagalan yang tidak tampak salah".
+- **Bukti akhir**: `web-audit.png` hasil CI menampilkan `Pemasok: CV Mitra Listrik Nusantara`;
+  5 job hijau pada `71c7b42`.
