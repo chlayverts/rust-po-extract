@@ -1,0 +1,55 @@
+{
+  "code": "E6",
+  "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+  "started_at": "2026-12-04T15:36:13.929627773+00:00",
+  "finished_at": "2026-12-04T15:36:13.929686140+00:00",
+  "dataset": "data/synthetic/documents",
+  "documents": 54,
+  "config": {
+    "code": "E6",
+    "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+    "provider": "mock",
+    "model": "heuristic-v1",
+    "prompt": "v2",
+    "ocr": "auto",
+    "mode": "calibrate"
+  },
+  "environment": {
+    "os": "linux",
+    "tesseract_available": false,
+    "poppler_available": true,
+    "prompt_version": "v2",
+    "app_version": "0.1.0"
+  },
+  "result": {
+    "config": {
+      "code": "E6",
+      "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+      "provider": "mock",
+      "model": "heuristic-v1",
+      "prompt": "v2",
+      "ocr": "auto",
+      "mode": "calibrate"
+    },
+    "documents": 54,
+    "documents_exact": 0,
+    "skipped": 0,
+    "f1_micro": 0.0,
+    "auto_accept_precision": null,
+    "auto_accept_total": 0,
+    "auto_accept_wrong": 0,
+    "fields_correct": 0,
+    "fields_total": 0,
+    "tokens_used": 0,
+    "mean_latency_ms": 0.0,
+    "mean_cer": null,
+    "mean_wer": null,
+    "ocr_source": null,
+    "blocking_total": 0,
+    "blocking_leaked": 0,
+    "notes": []
+  },
+  "warnings": [
+    "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi."
+  ]
+}
