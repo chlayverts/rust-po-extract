@@ -277,6 +277,23 @@ jobs:
       - name: verify-all
         run: make verify-all
 
+      # Bahan BAB 4-5 ikut dibangkitkan di CI sebagai uji asap: bila format metrics.csv
+      # atau manifest.json berubah dan parser tidak menyesuaikan, langkah ini gagal.
+      - name: Susun bahan BAB 4-5 (uji asap)
+        run: |
+          python3 tools/eval/preview.py || true
+          make bab5
+          wc -l docs/bab5/bab5-bahan.md
+
+      - name: Unggah bahan BAB 4-5
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: bahan-bab5
+          path: docs/bab5/
+          if-no-files-found: warn
+          retention-days: 7
+
   # ---------------------------------------------------------------------------
   # Uji end-to-end di atas HTTP sungguhan.
   #
