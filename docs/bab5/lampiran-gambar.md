@@ -13,11 +13,11 @@ di kolom ketiga agar tautan di dokumen tidak perlu diubah.
 | g4-6 | Halaman review: nilai mesin vs final + badge keyakinan | `docs/bab5/gambar/bab4/web-review.png` | otomatis: job CI (paling penting) |
 | g4-7 | Halaman detail + jejak audit | `docs/bab5/gambar/bab4/web-audit.png` | otomatis: job CI `tangkapan-layar` |
 | g4-8 | Antrean ekstraksi di terminal (extract-queue) | `docs/bab5/gambar/bab4/cli-antrean.png` | screenshot terminal |
-| g5-1 | F1 per field (batang) | `docs/bab5/gambar/bab5/f1-per-field.png` | dibuat dari metrics.csv |
-| g5-2 | Perbandingan percobaan (batang kelompok) | `docs/bab5/gambar/bab5/perbandingan.png` | dari rekap percobaan |
+| g5-1 | F1 per field (batang) | `docs/bab5/gambar/bab5/f1-per-field.png` | otomatis: `make bab5-gambar` dari metrics.csv |
+| g5-2 | Perbandingan percobaan (batang kelompok) | `docs/bab5/gambar/bab5/perbandingan.png` | otomatis: `make bab5-gambar` (≥2 percobaan) |
 | g5-3 | CER/WER OCR mentah vs preprocessing (E1) | `docs/bab5/gambar/bab5/ocr-cer.png` | butuh Tesseract |
 | g5-4 | Kurva ambang keyakinan vs presisi auto-accept (E6) | `docs/bab5/gambar/bab5/kalibrasi.png` | dari eval calibrate |
-| g5-5 | Skor SUS per responden + garis ambang 70 | `docs/bab5/gambar/bab5/sus.png` | dari eval/d4/sus.csv |
+| g5-5 | Skor SUS per responden + garis ambang 70 | `docs/bab5/gambar/bab5/sus.png` | otomatis: `make bab5-gambar` dari eval/d4/sus.csv |
 
 Yang **wajib** ada untuk sidang: g4-6 (halaman review), g5-1, g5-2, g5-5.
 Sisanya menambah kelengkapan, bukan syarat.
@@ -34,11 +34,11 @@ Sisanya menambah kelengkapan, bukan syarat.
 | g4-6 | ✅ | otomatis: job CI (paling penting) |
 | g4-7 | ✅ | otomatis: job CI `tangkapan-layar` |
 | g4-8 | ⬜ | screenshot terminal |
-| g5-1 | ⬜ | dibuat dari metrics.csv |
-| g5-2 | ⬜ | dari rekap percobaan |
+| g5-1 | ⬜ | otomatis: `make bab5-gambar` dari metrics.csv |
+| g5-2 | ⬜ | otomatis: `make bab5-gambar` (≥2 percobaan) |
 | g5-3 | ⬜ | butuh Tesseract |
 | g5-4 | ⬜ | dari eval calibrate |
-| g5-5 | ⬜ | dari eval/d4/sus.csv |
+| g5-5 | ⬜ | otomatis: `make bab5-gambar` dari eval/d4/sus.csv |
 
 Catatan batas yang harus dinyatakan di teks BAB 4:
 

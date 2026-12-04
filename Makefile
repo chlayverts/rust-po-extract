@@ -316,9 +316,17 @@ bab5:
 		python3 tools/eval/preview.py >/dev/null 2>&1 || true; \
 	fi
 	python3 tools/bab5/susun.py --out eval --dst docs/bab5
+	@# Gambar BAB 5 hanya dibuat bila datanya ada. Tanpa data, langkah ini menolak
+	@# dengan pesan — lebih baik tidak ada gambar daripada gambar tanpa sumber.
+	@python3 tools/bab5/grafik.py || true
 
 bab5-test:
 	python3 tools/bab5/susun.py --self-test
+	python3 tools/bab5/grafik.py --self-test
+
+# Gambar BAB 5 saja (g5-1, g5-2, g5-5) — tanpa membangkitkan ulang dokumen.
+bab5-gambar:
+	python3 tools/bab5/grafik.py
 
 # Uji bagian non-peramban dari alat tangkapan layar (parser id PO, daftar halaman).
 # Pengambilan gambar sungguhan butuh Chromium, jadi hanya dijalankan di CI.

@@ -462,11 +462,11 @@ def daftar_gambar(percobaan: list[Percobaan]) -> str:
         ("g4-6", "Halaman review: nilai mesin vs final + badge keyakinan", "bab4/web-review.png", "otomatis: job CI (paling penting)"),
         ("g4-7", "Halaman detail + jejak audit", "bab4/web-audit.png", "otomatis: job CI `tangkapan-layar`"),
         ("g4-8", "Antrean ekstraksi di terminal (extract-queue)", "bab4/cli-antrean.png", "screenshot terminal"),
-        ("g5-1", "F1 per field (batang)", "bab5/f1-per-field.png", "dibuat dari metrics.csv"),
-        ("g5-2", "Perbandingan percobaan (batang kelompok)", "bab5/perbandingan.png", "dari rekap percobaan"),
+        ("g5-1", "F1 per field (batang)", "bab5/f1-per-field.png", "otomatis: `make bab5-gambar` dari metrics.csv"),
+        ("g5-2", "Perbandingan percobaan (batang kelompok)", "bab5/perbandingan.png", "otomatis: `make bab5-gambar` (≥2 percobaan)"),
         ("g5-3", "CER/WER OCR mentah vs preprocessing (E1)", "bab5/ocr-cer.png", "butuh Tesseract"),
         ("g5-4", "Kurva ambang keyakinan vs presisi auto-accept (E6)", "bab5/kalibrasi.png", "dari eval calibrate"),
-        ("g5-5", "Skor SUS per responden + garis ambang 70", "bab5/sus.png", "dari eval/d4/sus.csv"),
+        ("g5-5", "Skor SUS per responden + garis ambang 70", "bab5/sus.png", "otomatis: `make bab5-gambar` dari eval/d4/sus.csv"),
     ]
 
     out = ["# Daftar gambar yang harus diambil\n"]
