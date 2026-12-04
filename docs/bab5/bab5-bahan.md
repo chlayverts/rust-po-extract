@@ -70,9 +70,11 @@ Jumlah contoh pada laporan ini: **529** untuk field tingkat dokumen dan **1320**
 | Kode | Konfigurasi | Dokumen | Mikro F1 | Dokumen tepat | Auto-accept benar | Peringatan |
 |---|---|---|---|---|---|---|
 | `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.917 | 0.0% | 28/28 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
+| `E6` | Sapuan ambang: ambang 0.70 → 28/54 dokumen auto-accept, presisi 100.0% | 54 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi. |
 
 Setiap baris dapat dibuka ulang:
 - `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
+- `E6` → `eval/experiments/e6-calibrate/`
 
 ## Kondisi lingkungan saat percobaan
 
