@@ -532,3 +532,39 @@ make verify-all         success   (0 anotasi)
 Uji e2e menambahkan 3 test integrasi (alur lengkap, RBAC pimpinan, unggahan berbahaya)
 dan 17 pemeriksaan di `smoke.sh`. Angka ini yang bisa dikutip di BAB 4 sebagai bukti
 sistem berjalan, bukan hanya terkompilasi.
+
+## 2026-12-03 (lanjutan 2) — bahan BAB 4–5 yang bisa dilacak
+
+Angka di skripsi harus bisa dibuka kembali oleh penguji. Sebelum ini, tabel BAB 5 harus
+disalin manual dari beberapa berkas (`eval/report.md`, `metrics.csv`, setiap
+`experiments/*/manifest.json`) — lambat dan rawan salah kutip.
+
+Sekarang `make bab5` membangkitkan tiga berkas dari keluaran nyata:
+
+| Berkas | Isi |
+|---|---|
+| `docs/bab5/bab5-bahan.md` | tabel metrik per field, rekap percobaan, definisi TP/FP/FN, kondisi lingkungan, keterbatasan |
+| `docs/bab5/metrics.csv` | gabungan metrik seluruh percobaan (siap diolah Excel/R) |
+| `docs/bab5/lampiran-gambar.md` | 13 gambar yang harus diambil, lengkap dengan nama berkas dan cara memperolehnya |
+
+Aturan yang dijaga alat ini:
+
+1. **Mikro F1 dihitung ulang dari tabel**, bukan dibaca dari ringkasan manifest. Bila
+   keduanya berbeda, tabel yang benar.
+2. **Pratinjau Python punya ruang sendiri** dan ditandai *BUKAN hasil resmi*. Tanpa
+   pemisahan ini, angka mirror mudah terlanjur dikutip sebagai hasil biner `eval`.
+3. **Peringatan manifest dibawa apa adanya** (provider mock, Tesseract tidak tersedia)
+   ke bagian keterbatasan — batasan tampil di samping angka, bukan di catatan pribadi.
+4. **Jalur relatif**, bukan absolut, agar dokumen bisa dipakai di mesin lain.
+
+`docs/11-bahan-bab4-bab5.md` memetakan subbab per subbab: apa isinya, dari berkas mana
+angkanya, dan jawaban singkat untuk enam pertanyaan yang paling sering muncul saat sidang.
+
+`tools/bab5/susun.py --self-test` (12 pemeriksaan: parser CSV rusak, urutan field,
+mikro F1, manifest kosong, manifest lengkap, CSV gabungan) ikut `make verify-all`, dan CI
+membangkitkan bahan sebagai uji asap + artefak `bahan-bab5`.
+
+**Batas jujur:** karena sandbox tidak punya Rust, dokumen saat ini memuat **pratinjau
+Python** (baseline heuristik, 24 PDF digital, mikro F1 1,000). Angka resmi muncul setelah
+`make eval-mock` dijalankan di mesin ber-Rust, lalu `make bab5` ulang — tanpa mengubah
+dokumen ini secara manual.
