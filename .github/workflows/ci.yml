@@ -402,6 +402,15 @@ jobs:
       - name: Bangun biner po-app
         run: cargo build -p po-app --bin po-app
 
+      # Tanpa dataset, halaman review hanya bisa menampilkan PO dari seed — tanpa
+      # berkas sumber dan tanpa nilai mesin. Gambar seperti itu tidak layak masuk
+      # skripsi, jadi dataset dibangun lebih dulu dan satu dokumennya diunggah.
+      - name: Dataset sintetis
+        run: |
+          python3 -m pip install --quiet --user -r tools/requirements.txt
+          python3 tools/dataset/build.py
+          test -f data/synthetic/documents/PO-0001/source.pdf
+
       - name: Ambil tangkapan layar
         env:
           OCR_ENGINE: mock
