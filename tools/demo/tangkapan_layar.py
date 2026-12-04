@@ -137,6 +137,12 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                     # menghasilkan gambar yang salah tempel di skripsi.
                     catatan.append(f"✘ {nama:<18} dialihkan ke {page.url} (sesi tidak aktif)")
                     return False
+                # Pratinjau dokumen adalah <iframe> berisi PDF. Chromium headless tanpa
+                # antarmuka tidak punya penampil PDF, jadi bingkai itu kosong dan gambar
+                # akan tampak "rusak" padahal aplikasinya benar. `print-to-pdf` tidak
+                # dipakai karena hasilnya PDF, bukan PNG.
+                if nama == GAMBAR["review"]:
+                    page.wait_for_timeout(1500)  # iframe `loading=lazy` sempat memuat
                 tujuan = keluar / "bab4" / nama
                 tujuan.parent.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(tujuan), full_page=True)
