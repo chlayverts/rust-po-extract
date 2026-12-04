@@ -456,11 +456,11 @@ def daftar_gambar(percobaan: list[Percobaan]) -> str:
     gambar = [
         ("g4-1", "Arsitektur sistem (7 crate + alur data)", "bab4/arsitektur.png", "diagram.drawio/draw.io ekspor PNG"),
         ("g4-2", "Skema basis data 8 tabel", "bab4/skema-db.png", "dbdiagram.io atau draw.io"),
-        ("g4-3", "Halaman login", "bab4/web-login.png", "make serve → /login"),
-        ("g4-4", "Dasbor (angka + antrean tinjauan)", "bab4/web-dasbor.png", "setelah seed-synthetic"),
-        ("g4-5", "Halaman unggah + konfirmasi hash SHA-256", "bab4/web-unggah.png", "POST /upload"),
-        ("g4-6", "Halaman review: nilai mesin vs final + badge keyakinan", "bab4/web-review.png", "paling penting"),
-        ("g4-7", "Halaman detail + jejak audit", "bab4/web-audit.png", "setelah 1 koreksi"),
+        ("g4-3", "Halaman login", "bab4/web-login.png", "otomatis: job CI `tangkapan-layar`"),
+        ("g4-4", "Dasbor (angka + antrean tinjauan)", "bab4/web-dasbor.png", "otomatis: job CI `tangkapan-layar`"),
+        ("g4-5", "Halaman unggah (jenis & batas berkas)", "bab4/web-unggah.png", "otomatis: job CI `tangkapan-layar`"),
+        ("g4-6", "Halaman review: nilai mesin vs final + badge keyakinan", "bab4/web-review.png", "otomatis: job CI (paling penting)"),
+        ("g4-7", "Halaman detail + jejak audit", "bab4/web-audit.png", "otomatis: job CI `tangkapan-layar`"),
         ("g4-8", "Antrean ekstraksi di terminal (extract-queue)", "bab4/cli-antrean.png", "screenshot terminal"),
         ("g5-1", "F1 per field (batang)", "bab5/f1-per-field.png", "dibuat dari metrics.csv"),
         ("g5-2", "Perbandingan percobaan (batang kelompok)", "bab5/perbandingan.png", "dari rekap percobaan"),
@@ -479,6 +479,26 @@ def daftar_gambar(percobaan: list[Percobaan]) -> str:
     out.append("")
     out.append("Yang **wajib** ada untuk sidang: g4-6 (halaman review), g5-1, g5-2, g5-5.")
     out.append("Sisanya menambah kelengkapan, bukan syarat.")
+    out.append("")
+    out.append("## Status pengambilan")
+    out.append("")
+    out.append("| Kode | Ada? | Cara |")
+    out.append("|---|---|---|")
+    # Status diperiksa dari isi disk, bukan ditulis tangan: daftar gambar yang
+    # mengaku "sudah ada" padahal berkasnya hilang lebih berbahaya daripada tidak
+    # ada daftar sama sekali.
+    for kode, _isi, berkas, cara in gambar:
+        ada = "✅" if (ROOT / "docs" / "bab5" / "gambar" / berkas).exists() else "⬜"
+        out.append(f"| {kode} | {ada} | {cara} |")
+    out.append("")
+    out.append("Catatan batas yang harus dinyatakan di teks BAB 4:")
+    out.append("")
+    out.append("1. Panel \"Dokumen asli\" pada g4-6 tampak kosong karena Chromium headless")
+    out.append("   (peramban di CI) tidak punya penampil PDF. Berkasnya sendiri benar: uji e2e")
+    out.append("   memastikan `GET /po/:id/document` menjawab 200 berawalan `%PDF`.")
+    out.append("2. Dokumen contoh adalah PDF sintetis tanpa font tersemat; teksnya tetap")
+    out.append("   terbaca ekstraktor, tetapi bisa tampil sebagai kotak di peramban.")
+    out.append("3. OCR/LLM berjalan dalam mode `mock`; angka resmi tetap dari `cargo run -p eval`.")
     return "\n".join(out) + "\n"
 
 
