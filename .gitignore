@@ -38,9 +38,12 @@
 .DS_Store
 Thumbs.db
 
-# Artefak evaluasi (commit manual setelah final)
-/eval/metrics.csv
-/eval/report.md
+# Artefak evaluasi **besar**: 285+ baris per percobaan, tumbuh cepat bila beberapa
+# percobaan dijalankan. Hasil ringkasnya (`metrics.csv`, `report.md`,
+# `experiments/*/manifest.json`) di-commit supaya angka BAB 5 bisa dilacak; berkas ini
+# tidak perlu ikut karena dapat dibangkitkan ulang kapan saja.
+/eval/details.csv
+/eval/details_preview.csv
 
 # Data uji pengguna (D4): dibuat ulang dengan `make d4-contoh`, dan berisi jawaban
 # responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.

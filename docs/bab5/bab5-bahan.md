@@ -65,11 +65,33 @@ Jumlah contoh pada laporan ini: **192** untuk field tingkat dokumen dan **585** 
 
 ## Rekap percobaan
 
-> Belum ada `experiments/*/manifest.json`. Bagian ini terisi otomatis setelah
-> percobaan dijalankan (lihat perintah di `docs/10`).
+| Kode | Konfigurasi | Dokumen | Mikro F1 | Dokumen tepat | Auto-accept benar | Peringatan |
+|---|---|---|---|---|---|---|
+| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.000 | 0.0% | 28/28 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
 
+Setiap baris dapat dibuka ulang:
+- `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
+
+## Kondisi lingkungan saat percobaan
+
+| Aspek | Nilai | Arti bagi pembaca |
+|---|---|---|
+| OS | `linux` | lingkungan uji, bukan lingkungan produksi |
+| Tesseract | **tidak tersedia** | hasil E1 tidak dapat diukur di mesin ini; butuh Tesseract |
+| Poppler | tersedia | PDF text layer & rasterisasi tersedia |
+| Versi aplikasi | `0.1.0` | — |
+| Versi prompt | `v2` | template yang benar-benar dimuat |
+
+**Peringatan yang tercatat pada manifest** (harus disebut di BAB 5):
+- Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.
+- Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.
+- Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR.
 
 ## Keterbatasan yang harus dinyatakan
+
+Peringatan berikut berasal langsung dari manifest percobaan:
+
+- Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.
 
 Selain itu, batas berikut berlaku terlepas dari hasil angka:
 
