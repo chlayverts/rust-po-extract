@@ -102,6 +102,9 @@ class Percobaan:
     folder: Path
     manifest: dict
     metrik: list[Baris] = field(default_factory=list)
+    # Ringkasan faktual untuk percobaan yang tidak punya tabel F1 per field
+    # (E5, E6, E6b). Dibaca dari penanda di laporan, lihat `baca_penanda`.
+    catatan: str = ""
 
     @property
     def config(self) -> dict:
@@ -211,6 +214,30 @@ def urutkan_baris(baris: list[Baris]) -> list[Baris]:
     return sorted(baris, key=kunci)
 
 
+PENANDA = "bab5-ringkas:"
+
+
+def baca_penanda(folder: Path) -> str:
+    """Ambil satu baris ringkasan dari `report.md` percobaan, bila ada.
+
+    Sebagian percobaan tidak menghasilkan tabel F1 per field: E5 (validasi),
+    E6 (sapuan ambang), E6b (ketahanan berkas). Tanpa ringkasan, barisnya di
+    rekap hanya berisi "—" dan pembaca tidak tahu apa yang diukur — atau lebih
+    buruk, angka 0.000 terbaca sebagai kegagalan model.
+
+    Sumbernya tetap laporan percobaan itu sendiri (`eval/src` menulis baris
+    bertanda `bab5-ringkas:`), bukan angka yang diketik di skrip ini.
+    """
+    laporan = folder / "report.md"
+    if not laporan.exists():
+        return ""
+    for line in laporan.read_text(encoding="utf-8").splitlines():
+        teks = line.strip()
+        if PENANDA in teks:
+            return teks.split(PENANDA, 1)[1].strip().replace("|", "/")
+    return ""
+
+
 def baca_percobaan(base: Path) -> list[Percobaan]:
     """Baca seluruh `experiments/*/manifest.json` di bawah `base`, terurut waktu."""
     exp_root = base / "experiments"
@@ -234,6 +261,7 @@ def baca_percobaan(base: Path) -> list[Percobaan]:
                 folder=folder,
                 manifest=manifest,
                 metrik=metrik,
+                catatan=baca_penanda(folder),
             )
         )
 
@@ -413,8 +441,18 @@ def tabel_percobaan(percobaan: list[Percobaan]) -> str:
         warn = "; ".join(p.warnings[:2]) if p.warnings else "—"
         if len(p.warnings) > 2:
             warn += f" (+{len(p.warnings) - 2})"
+
+        # Percobaan tanpa tabel F1 (E5/E6/E6b) tidak boleh tampil "0.000": itu
+        # terbaca sebagai model gagal total, padahal metriknya memang bukan F1.
+        if p.catatan and not p.metrik:
+            # Ringkasannya sudah menyebut apa yang diukur; konfigurasi mentah
+            # ("provider ?, model ?") hanya menambah kolom tanpa informasi.
+            mikro_txt = "—"
+            konfig = p.catatan
+        else:
+            mikro_txt = f"{p.micro_f1():.3f}"
         out.append(
-            f"| `{p.kode}` | {konfig} | {dok} | {p.micro_f1():.3f} | {tepat_txt} | {aa_txt} | {warn} |"
+            f"| `{p.kode}` | {konfig} | {dok} | {mikro_txt} | {tepat_txt} | {aa_txt} | {warn} |"
         )
 
     out.append("")
@@ -832,6 +870,21 @@ def _self_test() -> int:
         tp, fp, fn = 5 + 8, 0 + 1, 0 + 1
         harap = 2 * tp / (2 * tp + fp + fn)
         cek("mikro F1 dari tabel", abs(p.micro_f1() - harap) < 1e-9, f"dapat {p.micro_f1()}")
+
+        # 2a. Penanda ringkas (E6 dan sejenisnya) dibaca dari report.md percobaan.
+        folder_e6 = tmp_p / "e6-calibrate"
+        folder_e6.mkdir()
+        (folder_e6 / "report.md").write_text(
+            "# Percobaan E6 — kalibrasi\n\n"
+            "> bab5-ringkas: Sapuan ambang: ambang 0.90 → 12/54 dokumen auto-accept, presisi 100.0%\n",
+            encoding="utf-8",
+        )
+        cek(
+            "penanda ringkas terbaca",
+            baca_penanda(folder_e6).startswith("Sapuan ambang: ambang 0.90"),
+            baca_penanda(folder_e6),
+        )
+        cek("penanda tidak ada → string kosong", baca_penanda(tmp_p / "tiada") == "")
 
         # 2b. Ringkasan pratinjau: angka diambil dari berkasnya, bukan diketik di kode.
         (tmp_p / "report_preview.md").write_text(

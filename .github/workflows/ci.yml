@@ -435,6 +435,12 @@ jobs:
           cargo run -p eval -- run --provider mock --out eval 2>&1 | tee /tmp/eval-run.log
           echo "::notice title=eval run::$(grep -c . /tmp/eval-run.log) baris log"
 
+      # E6 (kalibrasi ambang) ikut dijalankan karena tanpanya BAB 5 hanya punya satu
+      # percobaan: grafik perbandingan tidak bisa digambar, dan ambang auto-accept
+      # tetap angka asumsi. Tanpa API key pun ini berjalan (provider mock).
+      - name: Jalankan E6 kalibrasi ambang
+        run: cargo run -p eval -- calibrate --provider mock --out eval
+
       - name: Ringkas hasil ke job summary
         if: always()
         run: |

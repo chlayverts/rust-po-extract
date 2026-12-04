@@ -708,6 +708,37 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         data.len(),
         cli.ocr
     ));
+    // Ringkasan satu baris untuk tabel rekap BAB 5. Presisi didahulukan (aman),
+    // lalu jumlah auto-accept (berguna) — urutan yang sama dengan saran di
+    // bagian "Cara memilih ambang" di bawah.
+    let mut terbaik: Option<(f64, usize, f64)> = None;
+    for t in &kandidat {
+        let auto: Vec<&(f64, bool)> = data.iter().filter(|(skor, _)| skor >= t).collect();
+        if auto.is_empty() {
+            continue;
+        }
+        let benar = auto.iter().filter(|(_, benar)| *benar).count();
+        let presisi = benar as f64 / auto.len() as f64;
+        let lebih_baik = match terbaik {
+            None => true,
+            Some((_, n_lama, p_lama)) => {
+                presisi > p_lama || (presisi == p_lama && auto.len() > n_lama)
+            }
+        };
+        if lebih_baik {
+            terbaik = Some((*t, auto.len(), presisi));
+        }
+    }
+    let ringkas = match terbaik {
+        Some((t, n, p)) => format!(
+            "Sapuan ambang: ambang {t:.2} → {n}/{} dokumen auto-accept, presisi {:.1}%",
+            data.len(),
+            p * 100.0
+        ),
+        None => format!("Sapuan ambang: {} nilai diuji", kandidat.len()),
+    };
+    // Ditulis sebagai kutipan supaya tidak terbaca sebagai bagian tabel ambang.
+    report.push_str(&format!("\n> bab5-ringkas: {ringkas}\n"));
     report.push_str(&baris);
     report.push_str(
         "\n## Cara memilih ambang\n\n\
