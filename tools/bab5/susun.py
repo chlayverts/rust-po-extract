@@ -284,6 +284,35 @@ def baca_laporan_pratinjau(path: Path) -> list[Baris]:
     return urutkan_baris(baris)
 
 
+def ringkas_pratinjau(path: Path) -> tuple[float, int] | None:
+    """Ambil (mikro F1, jumlah dokumen) dari `eval/report_preview.md`.
+
+    Angka pembanding **tidak boleh diketik tangan** di dalam kalimat: pratinjau
+    dibangkitkan ulang oleh `tools/eval/preview.py` setiap kali dijalankan, dan
+    kalimat yang menyebut angka lama akan diam-diam jadi bohong. Bila angka tidak
+    ditemukan, kembalikan `None` dan pemanggil memakai kalimat tanpa angka.
+    """
+    if not path.exists():
+        return None
+    teks = path.read_text(encoding="utf-8")
+
+    mikro = None
+    m = re.search(r"Mikro F1\s*=\s*([0-9.]+)", teks)
+    if m:
+        try:
+            mikro = float(m.group(1))
+        except ValueError:
+            mikro = None
+
+    dok = None
+    m = re.search(r"Dokumen dievaluasi:\s*\*\*(\d+)\*\*", teks)
+    if m:
+        dok = int(m.group(1))
+    if mikro is None or dok is None:
+        return None
+    return mikro, dok
+
+
 def baca_hasil_utama(base: Path) -> tuple[list[Baris], dict | None]:
     """Baca `metrics.csv` + `manifest.json` terakhir (keluaran `eval run`)."""
     metrik = baca_metrics(base / "metrics.csv")
@@ -666,13 +695,23 @@ def susun(base: Path, dst: Path) -> tuple[int, int]:
     # pembaca (dan penulis sendiri) mudah mengutip yang salah: pratinjau lama tampak
     # lebih baik (1,000 vs 0,917) justru karena ia mengukur 24 PDF digital saja.
     if pratinjau and metrik_utama:
+        # Angka pembanding diambil dari berkas pratinjaunya sendiri, bukan diketik di
+        # sini: pratinjau bisa dijalankan ulang kapan saja, dan kalimat yang memuat
+        # angka lama akan terbaca sebagai hasil padahal bukan.
+        ringkas = ringkas_pratinjau(base / "report_preview.md")
+        if ringkas:
+            mikro_p, dok_p = ringkas
+            rincian = f"mengukur {dok_p} PDF digital saja (mikro F1 {fmt(mikro_p)})"
+        else:
+            rincian = "mengukur PDF digital saja"
         bagian.append(
             "> **Sebagai pembanding, bukan hasil:** mirror Python di `"
             + relatif(base / "report_preview.md")
-            + "` mengukur 24 PDF digital saja (mikro F1 1,000). Angka itu **tidak** boleh\n"
-            "> dikutip sebagai hasil; ia hanya menunjukkan bahwa dokumen digital yang rapi\n"
-            "> mudah dibaca. Kesulitan sesungguhnya ada pada dokumen scan/foto yang\n"
-            "> membutuhkan OCR — diukur di E1.\n"
+            + "`\n"
+            + f"> {rincian}.\n"
+            "> Angka itu **tidak** boleh dikutip sebagai hasil; ia hanya menunjukkan\n"
+            "> bahwa dokumen digital yang rapi mudah dibaca. Kesulitan\n"
+            "> sesungguhnya ada pada dokumen scan/foto yang membutuhkan OCR — diukur di E1.\n"
         )
     elif pratinjau:
         bagian.append(
@@ -710,13 +749,28 @@ def susun(base: Path, dst: Path) -> tuple[int, int]:
             "  dokumen scan/foto ikut dinilai.\n"
             "- Gambar: `make bab5-gambar` (membaca `eval/metrics.csv` dan `eval/d4/sus.csv`).\n"
         )
+    if metrik_utama:
+        # Hasil resmi sudah ada: judul "mengisi bagian yang masih kosong" akan
+        # bertentangan dengan tabel di atas yang justru sudah terisi. Yang masih
+        # kurang adalah percobaan lain (OCR, LLM sungguhan, SUS).
+        judul_penutup = (
+            "## Percobaan yang belum dijalankan\n\n"
+            "Tabel di atas hanya berisi percobaan yang manifest-nya ada di "
+            "`eval/experiments/`.\n"
+            "Percobaan berikut masih kosong — dan sebagian pertanyaan skripsi hanya bisa\n"
+            "dijawab oleh percobaan itu, bukan oleh angka E0.\n\n"
+        )
+    else:
+        judul_penutup = (
+            "## Mengisi bagian yang masih kosong\n\n"
+            "Dokumen ini dibangkitkan dari `eval/metrics.csv` dan "
+            "`eval/experiments/*/manifest.json`. Selama keduanya belum ada, tabel di atas "
+            "kosong — itu **status yang benar**, bukan kesalahan alat.\n\n"
+        )
     bagian.append(
         "---\n\n"
-        "## Mengisi bagian yang masih kosong\n\n"
-        "Dokumen ini dibangkitkan dari `eval/metrics.csv` dan "
-        "`eval/experiments/*/manifest.json`. Selama keduanya belum ada, tabel di atas "
-        "kosong — itu **status yang benar**, bukan kesalahan alat.\n\n"
-        "Yang bisa dijalankan **sekarang** (tanpa API key):\n\n"
+        + judul_penutup
+        + "Yang bisa dijalankan **sekarang** (tanpa API key):\n\n"
         "```bash\n"
         "make eval-mock        # E0 baseline, provider mock\n"
         "make eval-validate    # E5 validasi aktif vs dimatikan\n"
@@ -778,6 +832,17 @@ def _self_test() -> int:
         tp, fp, fn = 5 + 8, 0 + 1, 0 + 1
         harap = 2 * tp / (2 * tp + fp + fn)
         cek("mikro F1 dari tabel", abs(p.micro_f1() - harap) < 1e-9, f"dapat {p.micro_f1()}")
+
+        # 2b. Ringkasan pratinjau: angka diambil dari berkasnya, bukan diketik di kode.
+        (tmp_p / "report_preview.md").write_text(
+            "# Pratinjau Evaluasi (mirror Python)\n\n"
+            "- Dokumen dievaluasi: **24** (yang teksnya terbaca tanpa OCR)\n\n"
+            "**Mikro F1 = 1.000** (precision 1.000, recall 1.000)\n",
+            encoding="utf-8",
+        )
+        ringkas = ringkas_pratinjau(tmp_p / "report_preview.md")
+        cek("ringkas pratinjau terbaca", ringkas == (1.0, 24), str(ringkas))
+        cek("ringkas pratinjau kosong → None", ringkas_pratinjau(tmp_p / "tiada.md") is None)
 
         # 3. Folder percobaan kosong → dokumen tetap terbentuk dengan status jelas.
         (tmp_p / "experiments").mkdir()
