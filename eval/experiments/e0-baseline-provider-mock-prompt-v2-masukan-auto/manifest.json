@@ -1,0 +1,57 @@
+{
+  "code": "E0",
+  "label": "baseline provider=mock, prompt=v2, masukan=auto",
+  "started_at": "2026-12-04T14:57:12.006773438+00:00",
+  "finished_at": "2026-12-04T14:57:12.420256218+00:00",
+  "dataset": "data/synthetic/documents",
+  "documents": 54,
+  "config": {
+    "code": "E0",
+    "label": "baseline provider=mock, prompt=v2, masukan=auto",
+    "provider": "mock",
+    "model": "heuristic-v1",
+    "prompt": "v2",
+    "ocr": "auto",
+    "mode": "real"
+  },
+  "environment": {
+    "os": "linux",
+    "tesseract_available": false,
+    "poppler_available": true,
+    "prompt_version": "v2",
+    "app_version": "0.1.0"
+  },
+  "result": {
+    "config": {
+      "code": "E0",
+      "label": "baseline provider=mock, prompt=v2, masukan=auto",
+      "provider": "mock",
+      "model": "heuristic-v1",
+      "prompt": "v2",
+      "ocr": "auto",
+      "mode": "real"
+    },
+    "documents": 54,
+    "documents_exact": 0,
+    "skipped": 0,
+    "f1_micro": 0.9173457508731083,
+    "auto_accept_precision": 1.0,
+    "auto_accept_total": 28,
+    "auto_accept_wrong": 0,
+    "fields_correct": 1576,
+    "fields_total": 1860,
+    "tokens_used": 5992,
+    "mean_latency_ms": 0.2037037037037037,
+    "mean_cer": 0.0,
+    "mean_wer": 0.0,
+    "ocr_source": "synthetic (54)",
+    "blocking_total": 30,
+    "blocking_leaked": 0,
+    "notes": []
+  },
+  "warnings": [
+    "Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.",
+    "Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.",
+    "Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR."
+  ]
+}
