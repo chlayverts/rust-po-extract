@@ -91,6 +91,16 @@ jobs:
             status=$?
             set -e
             python3 tools/ci/annotate_errors.py --tests --max 10 < "/tmp/test-$p.log" || true
+            # Nama tiap uji yang lulus juga dijadikan anotasi. Alasannya praktis: agen
+            # tidak selalu bisa mengunduh log job, tetapi anotasi selalu terbaca lewat
+            # API — dan tanpa daftar ini, "hijau" hanya bisa dipercaya, bukan diperiksa.
+            # Hanya uji dari berkas `tests/` yang dicetak agar tidak membanjiri anotasi
+            # dengan ratusan uji unit.
+            if [ "$status" -eq 0 ]; then
+              grep -E '^test .* \.\.\. ok$' "/tmp/test-$p.log" \
+                | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^test /::notice title=uji lulus::/' \
+                | head -n 25 || true
+            fi
             if [ "$status" -ne 0 ]; then
               echo "::error::crate $p GAGAL (exit $status) — 6 baris terakhir log:"
               sed -e 's/\x1b\[[0-9;]*m//g' "/tmp/test-$p.log" | tail -n 6 \

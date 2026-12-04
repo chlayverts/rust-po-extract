@@ -371,8 +371,21 @@ pub async fn run_job(
     //    Sekarang: `auto_accepted` bila lolos, `needs_review` bila tidak. Yang tidak
     //    berubah adalah aturan kerasnya — **tidak ada jalur ke `approved`**; status itu
     //    hanya bisa diberikan manusia lewat halaman review.
+    // 5b. Tautkan ke supplier di master data.
+    //
+    //     Sebelumnya `analysis_to_new_po(&analysis, None, None)` dipanggil dengan
+    //     `supplier_id = None` dan `po_core::supplier_match` tidak pernah dipakai di
+    //     jalur mana pun (hanya ada uji unitnya sendiri). Akibatnya setiap PO hasil
+    //     ekstraksi tampil dengan "Pemasok: belum dikenali" — ketahuan dari tangkapan
+    //     layar BAB 4 — meski vendornya ada di master data dengan NPWP yang sama.
+    //
+    //     Yang **tidak** berubah: penggabungan otomatis tetap hanya untuk kecocokan kuat
+    //     (NPWP sama atau nama identik, `MatchOutcome::Exact`). Kecocokan samar hanya
+    //     disarankan dan disimpan sebagai catatan, tidak dipakai mengisi kolom.
+    let supplier_id = cocokkan_supplier(pool, &analysis).await?;
+
     let mut po_id = None;
-    if let Some(new_po) = analysis_to_new_po(&analysis, None, None) {
+    if let Some(new_po) = analysis_to_new_po(&analysis, supplier_id, None) {
         let status_awal = analysis.status();
         let kandidat = po_db::models::NewPurchaseOrder {
             status: status_awal.to_string(),
@@ -425,6 +438,51 @@ pub async fn run_job(
         po_id,
         elapsed_ms: started.elapsed().as_millis(),
     })
+}
+
+/// Cocokkan supplier hasil ekstraksi ke master data.
+///
+/// Kegagalan membaca master data tidak boleh menggagalkan seluruh ekstraksi: PO masih
+/// berguna walau vendornya belum dikenali, dan operator bisa memperbaikinya kemudian.
+/// Karena itu galat database di sini dicatat sebagai peringatan, bukan diteruskan.
+///
+/// Nilainya hanya id supplier bila kecocokannya **kuat** (`MatchOutcome::Exact`: NPWP
+/// sama atau nama identik). `Suggested` tidak dipakai — menautkan PO ke vendor yang salah
+/// lebih merusak daripada tidak menautkan sama sekali.
+async fn cocokkan_supplier(
+    pool: &sqlx::SqlitePool,
+    analysis: &Analysis,
+) -> Result<Option<i64>, PipelineError> {
+    let Some(supplier) = analysis.po.supplier.as_ref() else {
+        return Ok(None);
+    };
+
+    let kandidat = match po_db::repo::supplier_candidates(pool).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(error = %e, "master data supplier tidak terbaca; PO tanpa pemasok");
+            return Ok(None);
+        }
+    };
+
+    let hasil = po_core::supplier_match::match_supplier(
+        Some(&supplier.name),
+        supplier.npwp.as_deref(),
+        &kandidat,
+        po_core::supplier_match::MatchConfig::default(),
+    );
+
+    // `Suggested` dicatat agar terlihat di log: operator perlu tahu ada kandidat yang
+    // mirip, tanpa sistem mengambil keputusan sendiri.
+    if let po_core::supplier_match::MatchOutcome::Suggested { name, score, .. } = &hasil {
+        tracing::info!(
+            kandidat = %name,
+            skor = score,
+            "supplier mirip ditemukan; tidak dipakai otomatis (perlu konfirmasi operator)"
+        );
+    }
+
+    Ok(hasil.supplier_id())
 }
 
 /// Ubah [`Analysis`] menjadi data siap simpan (`NewPurchaseOrder`).

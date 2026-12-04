@@ -294,6 +294,20 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
 
             foto(GAMBAR["review"], f"/po/{po_id}/review", "review: nilai mesin vs final")
             foto(GAMBAR["audit"], f"/po/{po_id}", "detail: jejak audit")
+
+            # Pemeriksaan isi, bukan hanya status HTTP: gambar yang "berhasil" tetapi
+            # memuat "Pemasok: belum dikenali" pernah lolos ke repo dan membuat BAB 4
+            # salah. Halaman detail adalah tempat klaim itu terbaca.
+            if "belum dikenali" in page.content():
+                anotasi(
+                    "pemasok tidak dikenali",
+                    "halaman detail menampilkan 'Pemasok: belum dikenali' — PO tidak tertaut "
+                    "ke master data supplier; gambar g4-7 tidak layak dipakai",
+                    "warning",
+                )
+                catatan.append("⚠ pemasok tidak dikenali di halaman detail")
+            else:
+                catatan.append("• pemasok tertaut ke master data")
         else:
             catatan.append(
                 "✘ tidak ada PO di database: jalankan migrasi + seed sebelum mengambil gambar"
