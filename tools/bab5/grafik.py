@@ -508,7 +508,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--percobaan",
         default=None,
-        help="label percobaan untuk judul & grafik per field; default: manifest yang punya metrics.csv",
+        help=(
+            "label percobaan untuk judul & grafik per field; "
+            "default: manifest yang punya metrics.csv"
+        ),
     )
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)

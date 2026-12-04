@@ -2255,6 +2255,19 @@ mod tests {
     }
 
     #[test]
+    fn sel_csv_mengutip_label_yang_memuat_koma() {
+        // Label percobaan berbentuk "baseline provider=mock, prompt=v2, masukan=auto".
+        // Tanpa kutip ganda, satu baris comparison.csv akan bergeser tiga kolom dan
+        // grafik perbandingan membaca angka dari kolom yang salah.
+        let sel = csv_cell("baseline provider=mock, prompt=v2");
+        assert!(sel.starts_with('"') && sel.ends_with('"'), "harus dikutip: {sel}");
+        assert!(sel.contains(", prompt=v2"), "koma harus tetap di dalam kutip: {sel}");
+
+        // Kutip ganda di dalam nilai digandakan (aturan CSV RFC 4180).
+        assert_eq!(csv_cell("a\"b"), "\"a\"\"b\"");
+    }
+
+    #[test]
     fn describe_aman_untuk_csv() {
         assert_eq!(Value::Missing.describe(), "null");
         assert_eq!(Value::Number(42).describe(), "42");
