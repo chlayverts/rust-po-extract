@@ -46,6 +46,9 @@ Thumbs.db
 # responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.
 /eval/d4/
 
+# Demo sidang: database & unggahan yang dibuat `tools/demo/sidang.sh`
+/demo/
+
 # Python
 __pycache__/
 *.pyc
