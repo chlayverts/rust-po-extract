@@ -115,6 +115,13 @@ main { padding: 26px 0 40px; }
 .tbl .strong { font-weight: 700; }
 .tbl a { color: var(--accent); text-decoration: none; font-weight: 500; }
 .tbl a:hover { text-decoration: underline; }
+/* Tombol di dalam tabel tidak boleh ikut aturan tautan di atas.
+   Tanpa ini, `.tbl a` (0,1,1) mengalahkan `.btn` (0,1,0) sehingga teks tombol
+   berwarna biru di atas latar biru — tombol "Tinjau" di dasbor tampil kosong.
+   Ketahuan dari tangkapan layar BAB 4, bukan dari uji otomatis. */
+.tbl a.btn { color: #fff; font-weight: 600; }
+.tbl a.btn.ghost { color: var(--accent); }
+.tbl a.btn:hover { text-decoration: none; }
 .amounts th { font-weight: 400; color: var(--ink-soft); }
 .amounts tr.total th, .amounts tr.total td { font-weight: 700; font-size: 16px; color: var(--ink); }
 .old { color: var(--bad); text-decoration: line-through; font-variant-numeric: tabular-nums; }
