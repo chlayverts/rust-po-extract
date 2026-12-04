@@ -547,7 +547,8 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
-    let mut data: Vec<(f64, bool)> = Vec::new();
+    // (skor dokumen, nilainya tepat, diblokir validasi)
+    let mut data: Vec<(f64, bool, bool)> = Vec::new();
     for doc in &docs {
         let gt_text = std::fs::read_to_string(&doc.expected_path)
             .with_context(|| format!("gagal membaca {}", doc.expected_path.display()))?;
@@ -600,40 +601,69 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         });
         let benar = !kritis_salah;
 
-        data.push((overall, benar));
-        println!("  {} skor {:.3} · {}", doc.id, overall, if benar { "benar" } else { "ADA SELISIH" });
+        // `blocking` = dokumen ini akan **ditolak** oleh validasi, apa pun skornya.
+        // Tanpa ini, sapuan ambang menghitung dokumen yang di pipeline sungguhan
+        // langsung ditolak sebagai "auto-accept", sehingga presisi E6 tidak sebanding
+        // dengan presisi auto-accept di E0 (28/28) pada dokumen yang sama.
+        let blocking = ValidationSummary::from_findings(&findings).is_blocking();
+
+        data.push((overall, benar, blocking));
+        let status = match (blocking, benar) {
+            (true, _) => "ditolak validasi",
+            (false, true) => "benar",
+            (false, false) => "ADA SELISIH",
+        };
+        println!("  {} skor {:.3} · {status}", doc.id, overall);
     }
 
     // Sapu ambang.
-    let mut baris = String::from("| Ambang | Auto-accept | Presisi | Salah terima | Review |\n|---:|---:|---:|---:|---:|\n");
+    let mut baris = String::from(
+        "| Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |\n\
+         |---:|---:|---:|---:|---:|---:|\n",
+    );
     println!();
-    println!("| Ambang | Auto-accept | Presisi | Salah terima | Review |");
-    println!("|---:|---:|---:|---:|---:|");
+    println!("| Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |");
+    println!("|---:|---:|---:|---:|---:|---:|");
 
     for t in &kandidat {
         let total = data.len();
-        let auto: Vec<&(f64, bool)> = data.iter().filter(|(skor, _)| *skor >= *t).collect();
+        let n_tolak = data.iter().filter(|(_, _, blocking)| *blocking).count();
+        let auto: Vec<&(f64, bool, bool)> = data
+            .iter()
+            .filter(|(skor, _, blocking)| !*blocking && *skor >= *t)
+            .collect();
         let n_auto = auto.len();
-        let n_benar = auto.iter().filter(|(_, benar)| *benar).count();
+        let n_benar = auto.iter().filter(|(_, benar, _)| *benar).count();
         let n_salah = n_auto - n_benar;
         let presisi = if n_auto == 0 {
             0.0
         } else {
             n_benar as f64 / n_auto as f64
         };
+        let review = total - n_auto - n_tolak;
         println!(
-            "| {t:.2} | {} | {:.1}% | {} | {} |",
+            "| {t:.2} | {} | {:.1}% | {} | {} | {} |",
             n_auto,
             presisi * 100.0,
             n_salah,
-            total - n_auto
+            n_tolak,
+            review
         );
         baris.push_str(&format!(
-            "| {t:.2} | {} | {:.1}% | {} | {} |\n",
+            "| {t:.2} | {} | {:.1}% | {} | {} | {} |\n",
             n_auto,
             presisi * 100.0,
             n_salah,
-            total - n_auto
+            n_tolak,
+            review
+        ));
+    }
+    let n_tolak_total = data.iter().filter(|(_, _, blocking)| *blocking).count();
+    if n_tolak_total > 0 {
+        baris.push_str(&format!(
+            "\nDokumen yang ditolak validasi (temuan kritis) tidak pernah masuk hitungan \n\
+             auto-accept, berapa pun ambangnya: {n_tolak_total} dari {} dokumen.\n",
+            data.len()
         ));
     }
 
@@ -713,11 +743,14 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     // bagian "Cara memilih ambang" di bawah.
     let mut terbaik: Option<(f64, usize, f64)> = None;
     for t in &kandidat {
-        let auto: Vec<&(f64, bool)> = data.iter().filter(|(skor, _)| skor >= t).collect();
+        let auto: Vec<&(f64, bool, bool)> = data
+            .iter()
+            .filter(|(skor, _, blocking)| !*blocking && skor >= t)
+            .collect();
         if auto.is_empty() {
             continue;
         }
-        let benar = auto.iter().filter(|(_, benar)| *benar).count();
+        let benar = auto.iter().filter(|(_, benar, _)| *benar).count();
         let presisi = benar as f64 / auto.len() as f64;
         let lebih_baik = match terbaik {
             None => true,
@@ -740,6 +773,14 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     // Ditulis sebagai kutipan supaya tidak terbaca sebagai bagian tabel ambang.
     report.push_str(&format!("\n> bab5-ringkas: {ringkas}\n"));
     report.push_str(&baris);
+    if n_tolak_total > 0 {
+        report.push_str(&format!(
+            "\nKolom **Ditolak validasi** berisi dokumen yang punya temuan kritis, sehingga\n\
+             pipeline menolaknya sebelum sempat auto-accept ({n_tolak_total} dokumen pada\n\
+             percobaan ini). Dokumen itu tidak masuk hitungan presisi: presisinya adalah\n\
+             presisi *di antara yang benar-benar lolos*, bukan di antara seluruh dokumen.\n"
+        ));
+    }
     report.push_str(
         "\n## Cara memilih ambang\n\n\
          Kriteria dipilih **sebelum** melihat hasil, mis. \"presisi ≥ 98% dengan auto-accept \
@@ -2142,6 +2183,41 @@ mod tests {
         assert_eq!(u.mean_latency_ms(2), 1000.0);
         // Tanpa laporan token, biaya tidak boleh dikarang.
         assert!(Usage::default().cost_usd(PricePerMillion::GPT_4O).is_none());
+    }
+
+    #[test]
+    fn ambang_otomatis_tidak_menghitung_dokumen_yang_ditolak_validasi() {
+        // E6 sempat melaporkan "ambang 0.70 → 54/54 auto-accept, presisi 59.3%",
+        // padahal E0 pada dokumen yang sama mencatat 28/28 auto-accept benar.
+        // Sebabnya: sapuan ambang hanya memeriksa skor, sedangkan pipeline menolak
+        // dokumen bertemuan kritis sebelum auto-accept. Akibatnya presisi E6 tidak
+        // sebanding dengan presisi auto-accept E0 — dan ambang "terbaik" bisa salah.
+        //
+        // (skor, nilai tepat, diblokir validasi)
+        let data = vec![(0.99, true, false), (0.98, true, false), (0.97, false, true)];
+        let mut terbaik: Option<(f64, usize, f64)> = None;
+        for t in [0.85_f64, 0.95] {
+            let auto: Vec<&(f64, bool, bool)> = data
+                .iter()
+                .filter(|(skor, _, blocking)| !*blocking && skor >= &t)
+                .collect();
+            assert!(!auto.is_empty(), "ambang {t} harus punya auto-accept");
+            let benar = auto.iter().filter(|(_, b, _)| *b).count();
+            let presisi = benar as f64 / auto.len() as f64;
+            let lebih_baik = match terbaik {
+                None => true,
+                Some((_, n_lama, p_lama)) => {
+                    presisi > p_lama || (presisi == p_lama && auto.len() > n_lama)
+                }
+            };
+            if lebih_baik {
+                terbaik = Some((t, auto.len(), presisi));
+            }
+        }
+        let (ambang, n, presisi) = terbaik.unwrap();
+        assert_eq!(n, 2, "dokumen yang ditolak validasi tidak boleh ikut dihitung");
+        assert!((presisi - 1.0).abs() < 1e-9, "presisi harus 1.0, dapat {presisi}");
+        assert!((ambang - 0.85).abs() < 1e-9 || (ambang - 0.95).abs() < 1e-9);
     }
 
     #[test]
