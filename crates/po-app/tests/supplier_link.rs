@@ -39,7 +39,7 @@ fn pdf_po() -> Vec<u8> {
     ];
     let mut content = String::from("BT /F1 12 Tf 40 780 Td 16 TL\n");
     for l in lines {
-        content.push_str(&format!("({l}) Tj T*\\n"));
+        content.push_str(&format!("({l}) Tj T*\n"));
     }
     content.push_str("ET");
 
@@ -113,9 +113,13 @@ async fn po_hasil_ekstraksi_tertaut_ke_supplier_yang_cocok() {
     let llm = po_llm::provider_from_config("mock", Some("uji"), po_llm::LlmOptions::default())
         .expect("LLM mock");
 
-    let hasil = po_app::run_job(&pool, &berkas, &*ocr, &*llm)
-        .await
-        .expect("pipeline selesai");
+    // Galat pipeline **dicetak**, bukan hanya di-`expect`: anotasi CI memotong pesan
+    // panjang, dan tanpa sebab yang spesifik satu-satunya cara mengetahuinya adalah
+    // mengunduh log job — yang tidak selalu bisa dari sandbox.
+    let hasil = match po_app::run_job(&pool, &berkas, &*ocr, &*llm).await {
+        Ok(v) => v,
+        Err(e) => panic!("pipeline gagal: {e:?}"),
+    };
 
     let po_id = hasil
         .po_id
