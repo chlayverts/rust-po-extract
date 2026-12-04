@@ -10,17 +10,18 @@ dari commit tertentu, setiap gambar bisa ditelusuri asalnya.
 
 ## Yang diambil (dan mengapa)
 
-| Berkas | Halaman | Alasan ada di skripsi |
+| Berkas (di `docs/bab5/gambar/bab4/`) | Halaman | Alasan ada di skripsi |
 |---|---|---|
-| `web-login.png` | `/login` | bukti autentikasi + pesan seragam (tidak membocorkan akun) |
-| `web-dasbor.png` | `/` | ringkasan angka & antrean tinjauan |
-| `web-unggah.png` | `/upload` | batas ukuran, jenis berkas, nama simpan = hash |
-| `web-review.png` | `/po/:id/review` | **inti**: nilai mesin vs final + badge keyakinan |
-| `web-audit.png` | `/po/:id` | jejak audit setelah koreksi |
+| `web-login.png` (g4-3) | `/login` | bukti autentikasi + pesan seragam (tidak membocorkan akun) |
+| `web-dasbor.png` (g4-4) | `/` | ringkasan angka & antrean tinjauan |
+| `web-unggah.png` (g4-5) | `/upload` | batas ukuran, jenis berkas, nama simpan = hash |
+| `web-review.png` (g4-6) | `/po/:id/review` | **inti**: nilai mesin vs final + badge keyakinan |
+| `web-audit.png` (g4-7) | `/po/:id` | jejak audit setelah koreksi |
 
 ## Batasan yang harus disebut di skripsi
 
-Data berasal dari `db/seed.sql` + dataset sintetis, bukan PO nyata. Label waktu di
+Data berasal dari `db/seed.sql` + satu dokumen dataset sintetis yang diunggah lewat
+formulir dan diekstraksi lewat `extract-queue`, bukan PO nyata. Label waktu di
 halaman akan menunjukkan waktu pengambilan gambar; itu wajar dan tidak perlu disunting.
 
 Pemakaian:
@@ -33,7 +34,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -47,12 +47,16 @@ ROOT = Path(__file__).resolve().parents[2]
 # di halaman A4. Diambil penuh (full_page) agar tabel item yang panjang tidak terpotong.
 VIEWPORT = {"width": 1280, "height": 900}
 
-HALAMAN = [
-    # (nama berkas, jalur, keterangan)
-    ("web-login.png", "/login", "halaman masuk"),
-    ("web-dasbor.png", "/", "dasbor: angka & antrean"),
-    ("web-unggah.png", "/upload", "halaman unggah"),
-]
+# Nama berkas mengikuti `docs/bab5/lampiran-gambar.md` (g4-3 … g4-7). Dulu skrip ini
+# menulis ke `docs/bab5/gambar/` sehingga gambar yang dihasilkan tidak pernah cocok
+# dengan jalur yang dirujuk dokumen. Sekarang ditulis ke tempat yang dirujuk.
+GAMBAR = {
+    "login": "web-login.png",
+    "dasbor": "web-dasbor.png",
+    "unggah": "web-unggah.png",
+    "review": "web-review.png",
+    "audit": "web-audit.png",
+}
 
 
 def tunggu_server(base: str, batas_detik: int = 90) -> bool:
@@ -83,6 +87,16 @@ def cari_po_id(html: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def cari_semua_po_id(html: str) -> list[int]:
+    """Semua id PO di halaman daftar, urut seperti tampil (tanpa duplikat)."""
+    hasil: list[int] = []
+    for m in re.finditer(r"/po/(\d+)/review", html):
+        v = int(m.group(1))
+        if v not in hasil:
+            hasil.append(v)
+    return hasil
+
+
 def ambil(base: str, keluar: Path, app: Path) -> int:
     """Ambil seluruh tangkapan layar. Mengembalikan jumlah berkas yang berhasil."""
     from playwright.sync_api import sync_playwright  # impor lokal: self-test tidak butuh
@@ -102,7 +116,16 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             try:
                 resp = page.goto(url, wait_until="networkidle", timeout=30_000)
                 kode = resp.status if resp else 0
-                page.screenshot(path=str(keluar / nama), full_page=True)
+                # "/" dirapikan: `http://host/` vs `http://host` bukan pengalihan.
+                if page.url.rstrip("/") != url.rstrip("/"):
+                    # Terjadi bila sesi kedaluwarsa: yang difoto adalah /login, bukan
+                    # halaman yang diminta. Lebih baik gagal terang-terangan daripada
+                    # menghasilkan gambar yang salah tempel di skripsi.
+                    catatan.append(f"✘ {nama:<18} dialihkan ke {page.url} (sesi tidak aktif)")
+                    return False
+                tujuan = keluar / "bab4" / nama
+                tujuan.parent.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(tujuan), full_page=True)
                 berhasil += 1
                 catatan.append(f"✔ {nama:<18} HTTP {kode}  {keterangan}")
                 return True
@@ -111,7 +134,7 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                 return False
 
         # --- halaman publik -------------------------------------------------
-        foto("web-login.png", "/login", "halaman masuk")
+        foto(GAMBAR["login"], "/login", "halaman masuk")
 
         # --- masuk sebagai admin dari seed -----------------------------------
         # Akun seed memakai kata sandi placeholder, jadi akun nyata dibuat lebih dulu
@@ -131,8 +154,8 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             catatan.append("⚠ PO_PASSWORD kosong: halaman internal kemungkinan dialihkan ke /login")
 
         # --- halaman internal ------------------------------------------------
-        foto("web-dasbor.png", "/", "dasbor: angka & antrean")
-        foto("web-unggah.png", "/upload", "halaman unggah")
+        foto(GAMBAR["dasbor"], "/", "dasbor: angka & antrean")
+        foto(GAMBAR["unggah"], "/upload", "halaman unggah")
 
         # --- unggah satu PO sintetis supaya review/audit punya isi -------------
         # Berkasnya PDF digital (text layer), jadi pipeline tidak perlu Tesseract.
@@ -160,16 +183,28 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             )
 
         # --- halaman review & audit: butuh id PO -----------------------------
+        # Daftar diurutkan `po_date DESC, id DESC`, jadi PO hasil ekstraksi belum tentu
+        # yang pertama. Memilih "yang pertama" pernah menghasilkan gambar halaman review
+        # tanpa berkas sumber dan tanpa nilai mesin. Karena itu: pilih PO pertama yang
+        # **benar-benar punya dokumen** (`/po/:id/document` → 200).
         page.goto(f"{base}/po", wait_until="networkidle")
-        html_daftar = page.content()
-        po_id = cari_po_id(html_daftar)
-        if po_id is None:
-            page.goto(f"{base}/po", wait_until="networkidle")
-            po_id = cari_po_id(page.content())
+        kandidat = cari_semua_po_id(page.content())
+        po_id = None
+        for kandidat_id in kandidat:
+            try:
+                r = page.request.get(f"{base}/po/{kandidat_id}/document")
+                if r.status == 200:
+                    po_id = kandidat_id
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+        if po_id is None and kandidat:
+            po_id = kandidat[0]
+            catatan.append("⚠ tidak ada PO dengan dokumen; memakai PO pertama (gambar kurang kuat)")
 
         if po_id:
-            foto("web-review.png", f"/po/{po_id}/review", "review: nilai mesin vs final")
-            foto("web-audit.png", f"/po/{po_id}", "detail: jejak audit")
+            foto(GAMBAR["review"], f"/po/{po_id}/review", "review: nilai mesin vs final")
+            foto(GAMBAR["audit"], f"/po/{po_id}", "detail: jejak audit")
         else:
             catatan.append(
                 "✘ tidak ada PO di database: jalankan migrasi + seed sebelum mengambil gambar"
@@ -205,7 +240,11 @@ def _self_test() -> int:
         "id pertama dipakai bila ada beberapa",
         cari_po_id('/po/7/review /po/9/review') == 7,
     )
-    cek("daftar halaman memuat review & audit", len(HALAMAN) == 3)
+    cek("lima berkas gambar terdaftar", len(GAMBAR) == 5)
+    cek(
+        "semua id PO terambil berurutan tanpa duplikat",
+        cari_semua_po_id('/po/9/review<a href="/po/4/review">/po/9/review') == [9, 4],
+    )
     cek("viewport desktop", VIEWPORT["width"] >= 1024)
 
     print()
