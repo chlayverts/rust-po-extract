@@ -191,7 +191,6 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             catatan.append("⚠ PO_PASSWORD kosong: halaman internal kemungkinan dialihkan ke /login")
 
         # --- halaman internal ------------------------------------------------
-        foto(GAMBAR["dasbor"], "/", "dasbor: angka & antrean")
         foto(GAMBAR["unggah"], "/upload", "halaman unggah")
 
         # --- unggah satu PO sintetis supaya review/audit punya isi -------------
@@ -229,6 +228,12 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             catatan.append(
                 "⚠ data/synthetic tidak ada: jalankan `make dataset` agar halaman review berisi"
             )
+
+        # --- dasbor & antrean ------------------------------------------------
+        # Difoto **setelah** unggah + extract-queue. Kalau difoto lebih dulu, angka
+        # "diterima otomatis" masih 0 dan antrean belum memuat PO hasil ekstraksi —
+        # gambar yang benar tetapi menceritakan hal yang salah.
+        foto(GAMBAR["dasbor"], "/", "dasbor: angka & antrean setelah ekstraksi")
 
         # --- halaman review & audit: butuh id PO -----------------------------
         # Daftar diurutkan `po_date DESC, id DESC`, jadi PO hasil ekstraksi belum tentu
