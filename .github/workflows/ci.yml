@@ -20,6 +20,10 @@ on:
         description: "Simpan/perbarui tangkapan layar di repo (sekali pakai)"
         type: boolean
         default: false
+      simpan_eval:
+        description: "Jalankan E0 baseline (provider mock) dan commit hasilnya ke eval/ — angka resmi BAB 5"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -388,6 +392,76 @@ jobs:
   #
   # Halaman diisi data contoh (seed) lebih dulu supaya tidak ada tangkapan layar kosong.
   # ---------------------------------------------------------------------------
+  # E0 baseline (provider mock) → hasil resmi BAB 5 masuk repo.
+  #
+  # Mengapa di CI dan bukan di laptop: sandbox pengembangan tidak punya `cargo`, dan
+  # `crates.io` tidak terjangkau, sehingga `make eval-mock` tidak bisa dijalankan di sana.
+  # CI punya toolchain asli; hasilnya dikembalikan ke repo supaya `make bab5` bisa
+  # memakai angka sungguhan alih-alih pratinjau Python.
+  #
+  # Hanya berjalan lewat dispatch (`simpan_eval=true`) karena setiap run menghasilkan
+  # manifest bertimestamp baru; commit otomatis pada setiap push akan membuat riwayat
+  # penuh percobaan duplikat.
+  eval-mock:
+    name: eval E0 baseline (provider mock)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_eval }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Poppler untuk jalur PDF; Tesseract tidak dipasang karena E0 memakai teks dari
+      # text layer PDF (dokumen digital). Dokumen scan otomatis dilewati, dan itu
+      # dicatat di manifest sebagai peringatan — bukan disembunyikan.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dataset sintetis
+        run: |
+          make setup-py
+          make dataset
+
+      - name: Jalankan E0 baseline
+        run: |
+          cargo run -p eval -- run --provider mock --out eval 2>&1 | tee /tmp/eval-run.log
+          echo "::notice title=eval run::$(grep -c . /tmp/eval-run.log) baris log"
+
+      - name: Ringkas hasil ke job summary
+        if: always()
+        run: |
+          {
+            echo "### E0 baseline (mock)"
+            echo '```'
+            find eval/experiments -name metrics.csv -newermt '-30 minutes' -print -exec cat {} \;
+            echo '--- log (40 baris terakhir) ---'
+            tail -n 40 /tmp/eval-run.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit hasil ke repo
+        if: success()
+        run: |
+          git config user.name "ci-eval"
+          git config user.email "ci@users.noreply.github.com"
+          # Hanya keluaran eval yang di-commit; dataset sintetis dibangun ulang di CI
+          # dan besar, jadi tidak ikut.
+          git add eval/experiments eval/metrics.csv eval/report.md 2>/dev/null || git add eval
+          if git diff --cached --quiet; then
+            echo "tidak ada perubahan eval untuk disimpan"
+            exit 0
+          fi
+          git commit -m "docs(eval): hasil E0 baseline (mock) dari CI"
+          git push
+
   tangkapan-layar:
     name: tangkapan layar (lampiran BAB 4)
     runs-on: ubuntu-latest
