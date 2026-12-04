@@ -801,12 +801,18 @@ def susun(base: Path, dst: Path) -> tuple[int, int]:
         # Hasil resmi sudah ada: judul "mengisi bagian yang masih kosong" akan
         # bertentangan dengan tabel di atas yang justru sudah terisi. Yang masih
         # kurang adalah percobaan lain (OCR, LLM sungguhan, SUS).
+        # Percobaan yang sudah ada disebut ulang di sini: kalau tidak, pembaca bisa
+        # mengira E6 juga belum dijalankan hanya karena daftar di bawah menyebut
+        # perintahnya. Yang benar-benar kosong: E1 (OCR), E2/E3/E4b (LLM & API key),
+        # E5 (validasi), E6b (ketahanan berkas), dan D4 (SUS).
+        sudah = ", ".join(f"`{q.kode}`" for q in percobaan)
         judul_penutup = (
             "## Percobaan yang belum dijalankan\n\n"
             "Tabel di atas hanya berisi percobaan yang manifest-nya ada di "
             "`eval/experiments/`.\n"
-            "Percobaan berikut masih kosong — dan sebagian pertanyaan skripsi hanya bisa\n"
-            "dijawab oleh percobaan itu, bukan oleh angka E0.\n\n"
+            f"Yang sudah ada pada dokumen ini: {sudah}. Sisanya masih kosong — dan\n"
+            "sebagian pertanyaan skripsi hanya bisa dijawab oleh percobaan itu, bukan\n"
+            "oleh angka E0.\n\n"
         )
     else:
         judul_penutup = (

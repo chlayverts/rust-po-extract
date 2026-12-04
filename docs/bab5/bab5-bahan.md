@@ -130,8 +130,9 @@ jangan sunting tabelnya dengan tangan karena akan tertimpa.
 ## Percobaan yang belum dijalankan
 
 Tabel di atas hanya berisi percobaan yang manifest-nya ada di `eval/experiments/`.
-Percobaan berikut masih kosong — dan sebagian pertanyaan skripsi hanya bisa
-dijawab oleh percobaan itu, bukan oleh angka E0.
+Yang sudah ada pada dokumen ini: `E0`, `E6`. Sisanya masih kosong — dan
+sebagian pertanyaan skripsi hanya bisa dijawab oleh percobaan itu, bukan
+oleh angka E0.
 
 Yang bisa dijalankan **sekarang** (tanpa API key):
 
