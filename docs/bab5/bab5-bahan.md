@@ -9,39 +9,40 @@ nilai yang diketik tangan.
 
 ## Angka kunci
 
-**Belum ada hasil resmi.** Yang tersedia baru pratinjau Python (baseline heuristik, PDF digital): mikro F1 **1.000**. Jalankan `make eval-mock` di mesin ber-Rust untuk angka resmi; `make bab5` menggantinya otomatis.
+- Mikro F1 keluaran `eval run`: **0.917**
+- Field diukur: **15**
+- Dokumen: **54**
+- Percobaan: `E0` — baseline provider=mock, prompt=v2, masukan=auto
 
 ## Metrik per field (keluaran eval run)
 
-> **Belum ada data.** Jalankan percobaan yang menghasilkan `eval/metrics.csv`, lalu susun ulang bahan ini (`make bab5`).
-
-## Bahan latihan — pratinjau Python (BUKAN hasil resmi)
-
-Sumber: `eval/report_preview.md`
+Sumber: `eval/metrics.csv`
 
 | Field | N | TP | FP | FN | Precision | Recall | F1 | Keyakinan |
 |---|---|---|---|---|---|---|---|---|
-| `po_number` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `po_date` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `supplier.name` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `supplier.npwp` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `subtotal` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `tax_amount` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `total_amount` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items.count` | 24 | 24 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items[].description` | 117 | 117 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items[].qty` | 117 | 117 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items[].unit` | 117 | 117 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items[].unit_price` | 117 | 117 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items[].line_total` | 117 | 117 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `po_number` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `po_date` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `supplier.name` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `supplier.npwp` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `subtotal` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `tax_amount` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `total_amount` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items.count` | 43 | 43 | 11 | 0 | 0.796 | 1.000 | 0.887 | — |
+| `items[].description` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
+| `items[].qty` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
+| `items[].unit` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
+| `items[].unit_price` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
+| `items[].line_total` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
+| `discount` | 54 | 0 | 0 | 54 | 0.000 | 0.000 | 0.000 | — |
+| `shipping` | 54 | 0 | 0 | 54 | 0.000 | 0.000 | 0.000 | — |
 
-**Mikro F1 = 1.000** (TP 777, FP 0, FN 0)
+**Mikro F1 = 0.917** (TP 1576, FP 11, FN 273)
 
 
-> **Jangan kutip sebagai hasil.** Angka di atas berasal dari mirror Python
-> (`tools/eval/preview.py`, baseline heuristik pada PDF digital) dan hanya untuk
-> melatih tabel. Hasil resmi BAB 5 berasal dari `cargo run -p eval`.
-> Dokumen scan/foto tidak ikut diukur di pratinjau karena membutuhkan Tesseract.
+> **Sebagai pembanding, bukan hasil:** mirror Python di `eval/report_preview.md` mengukur 24 PDF digital saja (mikro F1 1,000). Angka itu **tidak** boleh
+> dikutip sebagai hasil; ia hanya menunjukkan bahwa dokumen digital yang rapi
+> mudah dibaca. Kesulitan sesungguhnya ada pada dokumen scan/foto yang
+> membutuhkan OCR — diukur di E1.
 
 ## Definisi metrik yang dipakai
 
@@ -56,7 +57,7 @@ Sumber: `eval/report_preview.md`
 | F1 | rata-rata harmonik precision & recall |
 | Mikro F1 | dihitung dari total TP/FP/FN seluruh field — field dengan banyak contoh (item) berbobot lebih besar |
 
-Jumlah contoh pada laporan ini: **192** untuk field tingkat dokumen dan **585** untuk field tingkat item. Toleransi nominal: —.
+Jumlah contoh pada laporan ini: **529** untuk field tingkat dokumen dan **1320** untuk field tingkat item. Toleransi nominal: —.
 
 > **Mengapa mikro, bukan makro saja.** Field item punya ratusan contoh sedangkan
 > field dokumen hanya puluhan. Rerata biasa (makro) akan memberi bobot sama pada
@@ -67,7 +68,7 @@ Jumlah contoh pada laporan ini: **192** untuk field tingkat dokumen dan **585** 
 
 | Kode | Konfigurasi | Dokumen | Mikro F1 | Dokumen tepat | Auto-accept benar | Peringatan |
 |---|---|---|---|---|---|---|
-| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.000 | 0.0% | 28/28 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
+| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.917 | 0.0% | 28/28 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
 
 Setiap baris dapat dibuka ulang:
 - `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
@@ -107,6 +108,19 @@ Selain itu, batas berikut berlaku terlepas dari hasil angka:
    indikatif, bukan generalisasi populasi.
 5. **Satu pengguna konkuren.** Server demo berjalan di satu mesin; belum diuji
    dengan banyak pengguna serentak.
+
+---
+
+## Memperbarui angka ini
+
+Dokumen ini dibangkitkan ulang dari `eval/` setiap kali `make bab5` dijalankan;
+jangan sunting tabelnya dengan tangan karena akan tertimpa.
+
+- Angka resmi: `cargo run -p eval -- run --provider mock --out eval` (atau
+  provider sungguhan dengan API key).
+- Bila Tesseract tersedia, jalankan E1 (`make eval-ocr`) agar CER/WER terukur dan
+  dokumen scan/foto ikut dinilai.
+- Gambar: `make bab5-gambar` (membaca `eval/metrics.csv` dan `eval/d4/sus.csv`).
 
 ---
 

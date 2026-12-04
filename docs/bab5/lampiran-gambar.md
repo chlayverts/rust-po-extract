@@ -34,7 +34,7 @@ Sisanya menambah kelengkapan, bukan syarat.
 | g4-6 | ✅ | otomatis: job CI (paling penting) |
 | g4-7 | ✅ | otomatis: job CI `tangkapan-layar` |
 | g4-8 | ⬜ | screenshot terminal |
-| g5-1 | ⬜ | otomatis: `make bab5-gambar` dari metrics.csv |
+| g5-1 | ✅ | otomatis: `make bab5-gambar` dari metrics.csv |
 | g5-2 | ⬜ | otomatis: `make bab5-gambar` (≥2 percobaan) |
 | g5-3 | ⬜ | butuh Tesseract |
 | g5-4 | ⬜ | dari eval calibrate |

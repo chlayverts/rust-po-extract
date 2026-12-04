@@ -318,7 +318,9 @@ bab5:
 	python3 tools/bab5/susun.py --out eval --dst docs/bab5
 	@# Gambar BAB 5 hanya dibuat bila datanya ada. Tanpa data, langkah ini menolak
 	@# dengan pesan — lebih baik tidak ada gambar daripada gambar tanpa sumber.
-	@python3 tools/bab5/grafik.py || true
+	@# Kegagalan di sini tidak boleh menggagalkan `make bab5`: dokumen tetap berguna
+	@# tanpa gambar, dan matplotlib memang dependensi opsional (`make setup-py`).
+	@python3 tools/bab5/grafik.py || echo "  (gambar dilewati: pasang matplotlib lewat 'make setup-py')"
 
 bab5-test:
 	python3 tools/bab5/susun.py --self-test

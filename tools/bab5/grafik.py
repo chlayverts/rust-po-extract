@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -45,16 +46,36 @@ MERAH = "#c0392b"
 HIJAU = "#1e8449"
 
 
-def baca_metrics(path: Path) -> list[dict]:
-    """Baca metrics.csv; kembalikan daftar baris. Kolom hilang → galat jelas."""
+def baca_metrics(path: Path, percobaan: str | None = None) -> list[dict]:
+    """Baca metrics.csv dan beri label percobaan pada tiap baris.
+
+    Dua bentuk diterima:
+
+    1. **Keluaran biner `eval`** (`eval/metrics.csv`): hanya metrik per field. Tidak ada
+       kolom `percobaan`, sehingga labelnya diambil dari nama folder manifest
+       (`e0-baseline-…`) — atau dari argumen `percobaan` bila diberikan.
+    2. **Gabungan** (`docs/bab5/metrics.csv`): kolom `percobaan` sudah ada.
+
+    Kolom yang benar-benar wajib adalah metriknya (`field`, `n`, `tp`, `fp`, `fn`). Dulu
+    `percobaan` ikut diwajibkan, sehingga bentuk biner — bentuk yang justru dipakai angka
+    resmi pertama — ditolak.
+    """
     if not path.exists():
         return []
     with path.open(encoding="utf-8", newline="") as f:
         baris = list(csv.DictReader(f))
-    wajib = {"percobaan", "field", "n", "tp", "fp", "fn"}
-    if baris and not wajib.issubset(baris[0].keys()):
+    if not baris:
+        return []
+
+    wajib = {"field", "n", "tp", "fp", "fn"}
+    if not wajib.issubset(baris[0].keys()):
         hilang = wajib - set(baris[0].keys())
         raise SystemExit(f"✘ {path} kehilangan kolom: {', '.join(sorted(hilang))}")
+
+    if "percobaan" not in baris[0] or not baris[0].get("percobaan"):
+        label = percobaan or "E0"
+        for b in baris:
+            b["percobaan"] = label
     return baris
 
 
@@ -257,8 +278,29 @@ def gambar_sus(responden: list[dict], keluar: Path) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def label_percobaan(sumber: Path) -> str | None:
+    """Label percobaan untuk sumbu/judul grafik.
+
+    Diambil dari `label` di manifest (mis. "baseline provider=mock, prompt=v2,
+    masukan=auto"), bukan nama folder — nama folder panjang dan memenuhi judul gambar.
+    Dipakai saat `metrics.csv` berbentuk keluaran biner (satu berkas = satu percobaan).
+    """
+    folder = sumber / "experiments"
+    if not folder.is_dir():
+        return None
+    kandidat = sorted(p for p in folder.iterdir() if (p / "manifest.json").exists())
+    for p in reversed(kandidat):
+        try:
+            m = json.loads((p / "manifest.json").read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if m.get("label"):
+            return str(m["label"])
+    return None
+
+
 def bangun(sumber: Path, keluar: Path, sus: Path) -> int:
-    baris = baca_metrics(sumber / "metrics.csv")
+    baris = baca_metrics(sumber / "metrics.csv", percobaan=label_percobaan(sumber))
     responden = baca_sus(sus)
 
     if not baris and not responden:
@@ -330,6 +372,20 @@ def _self_test() -> int:
     cek("ringkasan hanya memuat percobaan terpilih", [x[0] for x in r] == ["po_date", "total_amount"])
     cek("ringkasan urut F1 menaik", r[0][1] < r[1][1], str(r))
     cek("daftar percobaan urut kemunculan", daftar_percobaan(contoh) == ["E0", "E2"])
+
+    # Bentuk keluaran biner `eval` (tanpa kolom `percobaan`) harus terbaca.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "metrics.csv"
+        f.write_text(
+            "field,n,tp,fp,fn,tn,precision,recall,f1,mean_confidence\n"
+            "po_date,54,50,1,3,0,0.98,0.93,0.95,0.91\n",
+            encoding="utf-8",
+        )
+        biner = baca_metrics(f, percobaan="E0-x")
+        cek("metrics biner diberi label percobaan", biner and biner[0]["percobaan"] == "E0-x")
+        cek("ringkasan biner tidak kosong", bool(ringkas_per_field(biner, "E0-x")))
 
     print()
     if gagal == 0:

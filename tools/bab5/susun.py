@@ -88,6 +88,9 @@ class Baris:
     recall: float
     f1: float
     mean_confidence: float | None
+    # Hanya ada di bentuk gabungan; kosong pada keluaran biner.
+    percobaan: str = ""
+    dokumen: str = ""
 
 
 @dataclass
@@ -117,18 +120,35 @@ class Percobaan:
         return self.manifest.get("result", {})
 
     def micro_f1(self) -> float:
-        """Mikro F1 dihitung ulang dari baris field — bukan dibaca dari ringkasan.
+        """Mikro F1: dihitung ulang dari baris field bila ada, dibaca dari manifest bila tidak.
 
-        Alasan: bila ringkasan dan tabel tidak sepakat, yang benar adalah tabel. Angka
-        rerata tertimbang support (bukan rerata biasa) karena field item punya ratusan
-        contoh sedangkan field dokumen hanya puluhan.
+        Alasan menghitung ulang: bila ringkasan dan tabel tidak sepakat, yang benar adalah
+        tabel. Rumusnya rerata tertimbang support (bukan rerata biasa) karena field item
+        punya ratusan contoh sedangkan field dokumen hanya puluhan.
+
+        **Cadangan yang penting**: biner `eval` menulis `metrics.csv` di `eval/` (bukan di
+        dalam folder percobaan), sehingga `self.metrik` sering kosong. Dulu fungsi ini
+        langsung mengembalikan 0,0 dan rekap percobaan menampilkan **Mikro F1 0.000**
+        padahal manifest menyimpan 0,917 — angka yang salah, bukan angka yang hilang.
         """
         tp = sum(b.tp for b in self.metrik)
         fp = sum(b.fp for b in self.metrik)
         fn = sum(b.fn for b in self.metrik)
         if tp + fp + fn == 0:
-            return 0.0
+            nilai = self.result.get("f1_micro")
+            try:
+                return float(nilai) if nilai is not None else 0.0
+            except (TypeError, ValueError):
+                return 0.0
         return 2 * tp / (2 * tp + fp + fn)
+
+    def mikro_dari_manifest(self) -> bool:
+        """True bila angka mikro berasal dari manifest (tabel field tidak tersedia).
+
+        Dipakai untuk menandai sumber angka di dokumen: pembaca harus tahu apakah angka
+        dihitung ulang dari tabel atau dibaca dari ringkasan.
+        """
+        return not self.metrik
 
 
 # ---------------------------------------------------------------------------
@@ -138,7 +158,17 @@ class Percobaan:
 
 def baca_metrics(path: Path) -> list[Baris]:
     """Baca metrics.csv. Kolom hilang atau nilai kosong tidak membuat skrip gagal —
-    sebuah baris yang tidak terbaca dilewati dan dilaporkan."""
+    sebuah baris yang tidak terbaca dilewati dan dilaporkan.
+
+    Dua bentuk diterima, karena keduanya nyata di repo:
+
+    1. **Keluaran biner `eval`** (`eval/metrics.csv`): hanya metrik per field, tanpa
+       kolom percobaan — konteksnya ada di manifest percobaan.
+    2. **Gabungan** (`docs/bab5/metrics.csv`): kolom `percobaan`/`dokumen` ditambahkan.
+
+    Dulu fungsi ini hanya menerima bentuk (2), sehingga angka resmi pertama yang masuk
+    repo justru membuat `make bab5` berhenti dengan "kehilangan kolom: percobaan".
+    """
     if not path.exists():
         return []
 
@@ -162,6 +192,8 @@ def baca_metrics(path: Path) -> list[Baris]:
                             if (row.get("mean_confidence") or "").strip()
                             else None
                         ),
+                        percobaan=(row.get("percobaan") or "").strip(),
+                        dokumen=(row.get("dokumen") or "").strip(),
                     )
                 )
             except (TypeError, ValueError):
@@ -628,7 +660,21 @@ def susun(base: Path, dst: Path) -> tuple[int, int]:
 
     # Pratinjau Python bukan hasil resmi, tetapi berguna sebagai bahan latihan menulis
     # dan untuk memastikan tabelnya sudah benar sebelum percobaan berbiaya dijalankan.
-    if pratinjau:
+    #
+    # Bila hasil resmi sudah ada, pratinjau **dipindahkan ke lampiran** dan disebut
+    # sebagai pembanding. Menampilkan dua tabel F1 berdampingan tanpa urutan membuat
+    # pembaca (dan penulis sendiri) mudah mengutip yang salah: pratinjau lama tampak
+    # lebih baik (1,000 vs 0,917) justru karena ia mengukur 24 PDF digital saja.
+    if pratinjau and metrik_utama:
+        bagian.append(
+            "> **Sebagai pembanding, bukan hasil:** mirror Python di `"
+            + relatif(base / "report_preview.md")
+            + "` mengukur 24 PDF digital saja (mikro F1 1,000). Angka itu **tidak** boleh\n"
+            "> dikutip sebagai hasil; ia hanya menunjukkan bahwa dokumen digital yang rapi\n"
+            "> mudah dibaca. Kesulitan sesungguhnya ada pada dokumen scan/foto yang\n"
+            "> membutuhkan OCR — diukur di E1.\n"
+        )
+    elif pratinjau:
         bagian.append(
             tabel_metrik(
                 pratinjau,
@@ -650,6 +696,20 @@ def susun(base: Path, dst: Path) -> tuple[int, int]:
 
     # Bagian penutup ditulis oleh skrip (bukan manual) supaya tetap ada setiap kali
     # dokumen ini dibangkitkan ulang — `make bab5` menimpa seluruh berkas.
+    if metrik_utama:
+        # Hasil resmi sudah ada: instruksi "mengisi bagian kosong" tidak lagi relevan.
+        # Yang dibutuhkan pembaca justru cara memperbarui angka dan apa yang belum diukur.
+        bagian.append(
+            "---\n\n"
+            "## Memperbarui angka ini\n\n"
+            "Dokumen ini dibangkitkan ulang dari `eval/` setiap kali `make bab5` dijalankan;\n"
+            "jangan sunting tabelnya dengan tangan karena akan tertimpa.\n\n"
+            "- Angka resmi: `cargo run -p eval -- run --provider mock --out eval` (atau\n"
+            "  provider sungguhan dengan API key).\n"
+            "- Bila Tesseract tersedia, jalankan E1 (`make eval-ocr`) agar CER/WER terukur dan\n"
+            "  dokumen scan/foto ikut dinilai.\n"
+            "- Gambar: `make bab5-gambar` (membaca `eval/metrics.csv` dan `eval/d4/sus.csv`).\n"
+        )
     bagian.append(
         "---\n\n"
         "## Mengisi bagian yang masih kosong\n\n"
@@ -765,6 +825,35 @@ def _self_test() -> int:
         )
         jumlah, _ = susun(tmp_p, tmp_p / "keluar2")
         dok2 = (tmp_p / "keluar2" / "bab5-bahan.md").read_text(encoding="utf-8")
+        # Bentuk keluaran biner `eval` (tanpa kolom `percobaan`) harus terbaca.
+        bin_csv = tmp_p / "biner" / "metrics.csv"
+        bin_csv.parent.mkdir(parents=True, exist_ok=True)
+        bin_csv.write_text(
+            "field,n,tp,fp,fn,tn,precision,recall,f1,mean_confidence\n"
+            "po_date,54,50,1,3,0,0.9804,0.9259,0.9524,0.9100\n",
+            encoding="utf-8",
+        )
+        baris_biner = baca_metrics(bin_csv)
+        cek("metrics biner (tanpa kolom percobaan) terbaca", len(baris_biner) == 1)
+
+        # Cadangan mikro F1 dari manifest saat tabel field tidak tersedia.
+        p_manifest = Percobaan(
+            kode="E0",
+            label="uji",
+            folder=tmp_p,
+            manifest={"result": {"f1_micro": 0.9173}},
+        )
+        cek("mikro F1 jatuh ke manifest", abs(p_manifest.micro_f1() - 0.9173) < 1e-9)
+        cek("ditandai berasal dari manifest", p_manifest.mikro_dari_manifest())
+        p_tabel = Percobaan(
+            kode="E0",
+            label="uji",
+            folder=tmp_p,
+            manifest={"result": {"f1_micro": 0.0}},
+            metrik=[Baris("po_date", 10, 5, 0, 5, 0, 1.0, 0.5, 0.6667, None)],
+        )
+        cek("mikro F1 dihitung dari tabel bila ada", abs(p_tabel.micro_f1() - 0.6667) < 1e-3)
+
         cek("percobaan terbaca", jumlah == 1)
         cek("kode & konfigurasi di rekap", "`E2`" in dok2 and "gpt-4o-mini" in dok2)
         cek("auto-accept salah ditandai", "⚠" in dok2)
