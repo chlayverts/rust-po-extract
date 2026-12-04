@@ -224,8 +224,18 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             except Exception:  # noqa: BLE001
                 continue
         if po_id is None and kandidat:
+            # Jangan diam-diam memakai PO tanpa berkas: gambar seperti itu pernah lolos
+            # ke repo dan menampilkan "tidak ada nilai mesin" untuk semua field.
             po_id = kandidat[0]
-            catatan.append("⚠ tidak ada PO dengan dokumen; memakai PO pertama (gambar kurang kuat)")
+            catatan.append(
+                "⚠ tidak ada PO dengan dokumen; memakai PO pertama (gambar tidak layak dipakai)"
+            )
+            anotasi(
+                "PO tanpa dokumen",
+                "tidak ada PO yang menjawab 200 di /po/:id/document; kemungkinan unggah atau "
+                "extract-queue gagal. Gambar yang dihasilkan tidak boleh dipakai di skripsi.",
+                "warning",
+            )
 
         if po_id:
             foto(GAMBAR["review"], f"/po/{po_id}/review", "review: nilai mesin vs final")
