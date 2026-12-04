@@ -7,3 +7,6 @@
 # dan ground truth deterministik (seeded), bukan memanggil model apa pun.
 Pillow>=10.0
 reportlab>=4.0
+# Dibaca `tools/eval/preview.py` (pratinjau evaluasi + bahan BAB 5). Tanpa pypdf,
+# pratinjau tidak dapat membuka text layer PDF dan `make bab5` kehilangan bahan latihan.
+pypdf>=4.0
