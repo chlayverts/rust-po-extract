@@ -60,7 +60,15 @@ pub async fn po_detail(
     body.push_str("<section class=\"card\">");
     body.push_str("<h2>Identitas dokumen</h2><dl class=\"kv\">");
     let kv = |k: &str, v: String| format!("<dt>{k}</dt><dd>{v}</dd>");
-    body.push_str(&kv("Pemasok", esc(supplier_name.as_deref().unwrap_or("belum dikenali"))));
+    // Bila belum tertaut ke master data, tampilkan nama yang **terbaca dari dokumen**
+    // (disimpan di `notes` oleh pipeline) alih-alih "belum dikenali". Dua kegagalan
+    // berbeda — "tidak ada di dokumen" vs "ada tetapi belum dicocokkan" — tidak boleh
+    // terlihat sama, karena tindakan operatornya berbeda.
+    let pemasok_tampil = match supplier_name.as_deref() {
+        Some(n) => n.to_string(),
+        None => nama_terbaca(&po.notes).unwrap_or_else(|| "belum dikenali".to_string()),
+    };
+    body.push_str(&kv("Pemasok", esc(&pemasok_tampil)));
     body.push_str(&kv("Pembeli", esc(po.buyer_name.as_deref().unwrap_or("—"))));
     body.push_str(&kv("NPWP pembeli", esc(po.buyer_npwp.as_deref().unwrap_or("—"))));
     body.push_str(&kv("Mata uang", esc(&po.currency)));
@@ -293,4 +301,15 @@ mod tests {
         let x = audit_action_label("<img>");
         assert!(!x.contains("<img>"));
     }
+}
+
+/// Ambil "Pemasok terbaca: X" dari catatan PO (lihat `pipeline::catatan_dengan_pemasok`).
+fn nama_terbaca(notes: &Option<String>) -> Option<String> {
+    notes.as_deref()?.lines().find_map(|baris| {
+        baris
+            .trim()
+            .strip_prefix("Pemasok terbaca:")
+            .map(|nama| nama.trim().to_string())
+            .filter(|nama| !nama.is_empty())
+    })
 }
