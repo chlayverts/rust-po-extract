@@ -272,10 +272,23 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             # tentang human-in-the-loop, padahal itu inti BAB 4 dan 5.
             try:
                 page.goto(f"{base}/po/{po_id}/review", wait_until="networkidle")
-                page.fill("input[name=payment_terms]", "50% DP, 50% setelah barang diterima")
+                # Nilainya **harus berbeda** dari hasil ekstraksi: formulir hanya mencatat
+                # field yang berubah ("Hanya field yang berubah yang dicatat"). Percobaan
+                # pertama mengisi nilai yang sama, sehingga tidak ada entri audit dan
+                # panel jejak tetap kosong — padahal skrip sudah mengaku "koreksi disimpan".
+                page.fill("input[name=payment_terms]", "30% DP, 70% setelah barang diterima")
                 page.click('form[action="/po/%d/review"] button[type=submit]' % po_id)
                 page.wait_for_load_state("networkidle")
-                catatan.append("• 1 koreksi disimpan (syarat pembayaran)")
+
+                # Verifikasi, bukan asumsi: baca halaman detail dan pastikan jejak audit
+                # tidak lagi berbunyi "belum ada koreksi".
+                halaman_detail = page.request.get(f"{base}/po/{po_id}")
+                isi = halaman_detail.text()
+                if "Belum ada koreksi" in isi:
+                    catatan.append("⚠ koreksi tidak tercatat (nilai mungkin sama)")
+                    anotasi("koreksi tidak tercatat", "halaman detail masih tanpa entri audit", "warning")
+                else:
+                    catatan.append("• 1 koreksi tersimpan dan tercatat di jejak audit")
             except Exception as e:  # noqa: BLE001
                 catatan.append(f"⚠ koreksi contoh gagal: {e}")
 
