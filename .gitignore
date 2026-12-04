@@ -46,6 +46,9 @@ Thumbs.db
 # responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.
 /eval/d4/
 
+# Ruang kerja sementara untuk skill (tiket lokal, catatan) — bukan bagian repo
+/.scratch/
+
 # Demo sidang: database & unggahan yang dibuat `tools/demo/sidang.sh`
 /demo/
 
