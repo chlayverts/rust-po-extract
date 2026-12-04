@@ -361,3 +361,66 @@ jobs:
           path: /tmp/e2e/*.log
           if-no-files-found: ignore
           retention-days: 5
+
+  # ---------------------------------------------------------------------------
+  # Tangkapan layar untuk lampiran skripsi (BAB 4 & 5).
+  #
+  # Alasannya praktis: halaman web harus dilihat penguji, dan sandbox pengembangan tidak
+  # punya peramban. Daripada mengandalkan tangkapan layar manual di laptop (yang mudah
+  # terlewat saat sibuk), server dijalankan di runner lalu hasilnya difoto dengan Chromium
+  # headless. Artefaknya berupa PNG yang bisa langsung dipakai di dokumen — dan karena
+  # berasal dari commit tertentu, gambar di skripsi dapat ditelusuri asalnya.
+  #
+  # Halaman diisi data contoh (seed) lebih dulu supaya tidak ada tangkapan layar kosong.
+  # ---------------------------------------------------------------------------
+  tangkapan-layar:
+    name: tangkapan layar (lampiran BAB 4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Chromium headless (Playwright, tanpa Node project)
+        run: |
+          python3 -m pip install --quiet --user playwright
+          python3 -m playwright install --with-deps chromium
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      - name: Ambil tangkapan layar
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/shot/app.db
+          UPLOAD_DIR: /tmp/shot/uploads
+          BIND_ADDR: 127.0.0.1:3211
+          PO_PASSWORD: tangkapan-layar-123
+        run: |
+          mkdir -p /tmp/shot
+          python3 tools/demo/tangkapan_layar.py --keluar docs/bab5/gambar 2>&1 | tee /tmp/shot/log.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Tangkapan layar"
+            echo '```'
+            tail -n 40 /tmp/shot/log.txt 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah tangkapan layar
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tangkapan-layar
+          path: docs/bab5/gambar/
+          if-no-files-found: warn
+          retention-days: 14

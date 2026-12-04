@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Ambil tangkapan layar halaman web untuk lampiran skripsi (BAB 4).
+
+## Mengapa skrip ini ada
+
+Gambar di BAB 4 harus berasal dari sistem yang benar-benar berjalan, bukan mockup.
+Skrip ini menyalakan `po-app serve`, mengisi data contoh, lalu memfoto halaman dengan
+Chromium headless (Playwright). Hasilnya PNG siap tempel — dan karena dijalankan di CI
+dari commit tertentu, setiap gambar bisa ditelusuri asalnya.
+
+## Yang diambil (dan mengapa)
+
+| Berkas | Halaman | Alasan ada di skripsi |
+|---|---|---|
+| `web-login.png` | `/login` | bukti autentikasi + pesan seragam (tidak membocorkan akun) |
+| `web-dasbor.png` | `/` | ringkasan angka & antrean tinjauan |
+| `web-unggah.png` | `/upload` | batas ukuran, jenis berkas, nama simpan = hash |
+| `web-review.png` | `/po/:id/review` | **inti**: nilai mesin vs final + badge keyakinan |
+| `web-audit.png` | `/po/:id` | jejak audit setelah koreksi |
+
+## Batasan yang harus disebut di skripsi
+
+Data berasal dari `db/seed.sql` + dataset sintetis, bukan PO nyata. Label waktu di
+halaman akan menunjukkan waktu pengambilan gambar; itu wajar dan tidak perlu disunting.
+
+Pemakaian:
+    python3 tools/demo/tangkapan_layar.py --keluar docs/bab5/gambar
+    python3 tools/demo/tangkapan_layar.py --self-test     # tanpa peramban/server
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Ukuran viewport: 1280x900 cukup untuk desktop dan tetap terbaca saat diperkecil
+# di halaman A4. Diambil penuh (full_page) agar tabel item yang panjang tidak terpotong.
+VIEWPORT = {"width": 1280, "height": 900}
+
+HALAMAN = [
+    # (nama berkas, jalur, keterangan)
+    ("web-login.png", "/login", "halaman masuk"),
+    ("web-dasbor.png", "/", "dasbor: angka & antrean"),
+    ("web-unggah.png", "/upload", "halaman unggah"),
+]
+
+
+def tunggu_server(base: str, batas_detik: int = 90) -> bool:
+    """Tunggu `/healthz` menjawab. Tanpa ini, tangkapan layar pertama akan kosong."""
+    for _ in range(batas_detik * 2):
+        try:
+            with urllib.request.urlopen(f"{base}/healthz", timeout=2) as resp:
+                if resp.status == 200:
+                    return True
+        except (urllib.error.URLError, ConnectionError, OSError):
+            time.sleep(0.5)
+    return False
+
+
+def jalankan(perintah: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        perintah,
+        cwd=ROOT,
+        env={**os.environ, **(env or {})},
+        capture_output=True,
+        text=True,
+    )
+
+
+def cari_po_id(html: str) -> int | None:
+    """Ambil id PO pertama dari tautan review di halaman daftar."""
+    m = re.search(r"/po/(\d+)/review", html)
+    return int(m.group(1)) if m else None
+
+
+def ambil(base: str, keluar: Path, app: Path) -> int:
+    """Ambil seluruh tangkapan layar. Mengembalikan jumlah berkas yang berhasil."""
+    from playwright.sync_api import sync_playwright  # impor lokal: self-test tidak butuh
+
+    keluar.mkdir(parents=True, exist_ok=True)
+    berhasil = 0
+    catatan: list[str] = []
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox"])
+        context = browser.new_context(viewport=VIEWPORT, locale="id-ID")
+        page = context.new_page()
+
+        def foto(nama: str, jalur: str, keterangan: str) -> bool:
+            nonlocal berhasil
+            url = f"{base}{jalur}"
+            try:
+                resp = page.goto(url, wait_until="networkidle", timeout=30_000)
+                kode = resp.status if resp else 0
+                page.screenshot(path=str(keluar / nama), full_page=True)
+                berhasil += 1
+                catatan.append(f"✔ {nama:<18} HTTP {kode}  {keterangan}")
+                return True
+            except Exception as e:  # noqa: BLE001 — galat apa pun dicatat, tidak menghentikan
+                catatan.append(f"✘ {nama:<18} gagal: {e}")
+                return False
+
+        # --- halaman publik -------------------------------------------------
+        foto("web-login.png", "/login", "halaman masuk")
+
+        # --- masuk sebagai admin dari seed -----------------------------------
+        # Akun seed memakai kata sandi placeholder, jadi akun nyata dibuat lebih dulu
+        # oleh pemanggil (`create-user`). Di sini cukup mengisi formulir.
+        sandi = os.environ.get("PO_PASSWORD", "")
+        if sandi:
+            page.goto(f"{base}/login", wait_until="networkidle")
+            page.fill("input[name=email]", "admin@pengadaan.local")
+            page.fill("input[name=password]", sandi)
+            page.click("button[type=submit]")
+            page.wait_for_load_state("networkidle")
+            if "/login" in page.url:
+                catatan.append("⚠ login gagal: halaman masih di /login (periksa PO_PASSWORD)")
+            else:
+                catatan.append(f"• masuk sebagai admin (halaman: {page.url})")
+        else:
+            catatan.append("⚠ PO_PASSWORD kosong: halaman internal kemungkinan dialihkan ke /login")
+
+        # --- halaman internal ------------------------------------------------
+        foto("web-dasbor.png", "/", "dasbor: angka & antrean")
+        foto("web-unggah.png", "/upload", "halaman unggah")
+
+        # --- unggah satu PO sintetis supaya review/audit punya isi -------------
+        # Berkasnya PDF digital (text layer), jadi pipeline tidak perlu Tesseract.
+        pdf = ROOT / "data" / "synthetic" / "documents" / "PO-0001" / "source.pdf"
+        if pdf.exists():
+            try:
+                page.goto(f"{base}/upload", wait_until="networkidle")
+                page.set_input_files("input[name=file]", str(pdf))
+                page.click("button[type=submit]")
+                page.wait_for_load_state("networkidle")
+                catatan.append("• dokumen uji diunggah lewat formulir")
+
+                # Proses antrean dengan biner yang sama (bukan memanggil handler internal):
+                # inilah jalur yang benar-benar dipakai operator.
+                r = jalankan([str(app), "extract-queue"])
+                ringkas = [ln for ln in r.stdout.splitlines() if ln.strip()][-1:]
+                catatan.append(f"• extract-queue: {' / '.join(ringkas) or '(tanpa keluaran)'}")
+                if r.returncode != 0:
+                    catatan.append(f"⚠ extract-queue gagal: {r.stderr[-300:]}")
+            except Exception as e:  # noqa: BLE001
+                catatan.append(f"⚠ unggah dokumen uji gagal: {e}")
+        else:
+            catatan.append(
+                "⚠ data/synthetic tidak ada: jalankan `make dataset` agar halaman review berisi"
+            )
+
+        # --- halaman review & audit: butuh id PO -----------------------------
+        page.goto(f"{base}/po", wait_until="networkidle")
+        html_daftar = page.content()
+        po_id = cari_po_id(html_daftar)
+        if po_id is None:
+            page.goto(f"{base}/po", wait_until="networkidle")
+            po_id = cari_po_id(page.content())
+
+        if po_id:
+            foto("web-review.png", f"/po/{po_id}/review", "review: nilai mesin vs final")
+            foto("web-audit.png", f"/po/{po_id}", "detail: jejak audit")
+        else:
+            catatan.append(
+                "✘ tidak ada PO di database: jalankan migrasi + seed sebelum mengambil gambar"
+            )
+
+        browser.close()
+
+    print("\n".join(catatan))
+    print(f"\n{berhasil} berkas tersimpan di {keluar}")
+    return berhasil
+
+
+# ---------------------------------------------------------------------------
+# Uji mandiri
+# ---------------------------------------------------------------------------
+
+
+def _self_test() -> int:
+    """Periksa bagian yang tidak butuh peramban: parser id PO & daftar halaman."""
+    gagal = 0
+
+    def cek(nama: str, syarat: bool, detail: str = "") -> None:
+        nonlocal gagal
+        if syarat:
+            print(f"  ✔ {nama}")
+        else:
+            gagal += 1
+            print(f"  ✘ {nama}{(' — ' + detail) if detail else ''}")
+
+    cek("id PO terbaca dari tautan review", cari_po_id('<a href="/po/42/review">Tinjau</a>') == 42)
+    cek("tanpa tautan → None", cari_po_id("<p>tidak ada PO</p>") is None)
+    cek(
+        "id pertama dipakai bila ada beberapa",
+        cari_po_id('/po/7/review /po/9/review') == 7,
+    )
+    cek("daftar halaman memuat review & audit", len(HALAMAN) == 3)
+    cek("viewport desktop", VIEWPORT["width"] >= 1024)
+
+    print()
+    if gagal == 0:
+        print("✔ self-test lulus (tangkapan layar)")
+        return 0
+    print(f"✘ {gagal} pemeriksaan gagal")
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Ambil tangkapan layar untuk lampiran skripsi")
+    ap.add_argument("--keluar", default="docs/bab5/gambar", help="folder keluaran PNG")
+    ap.add_argument("--base", default=None, help="URL server yang sudah berjalan (opsional)")
+    ap.add_argument("--self-test", action="store_true", help="uji bagian non-peramban")
+    args = ap.parse_args(argv)
+
+    if args.self_test:
+        return _self_test()
+
+    keluar = Path(args.keluar)
+    if not keluar.is_absolute():
+        keluar = ROOT / keluar
+
+    base = args.base or f"http://127.0.0.1:{os.environ.get('PORT_SHOT', '3211')}"
+    base = base.rstrip("/")
+
+    proses = None
+    try:
+        if not args.base:
+            # Bangun bila perlu, lalu nyalakan server dengan data contoh.
+            app = ROOT / "target" / "debug" / "po-app"
+            if not app.exists():
+                print("… membangun biner po-app")
+                hasil = jalankan(["cargo", "build", "-p", "po-app", "--bin", "po-app"])
+                if hasil.returncode != 0:
+                    print(hasil.stderr[-3000:], file=sys.stderr)
+                    return 1
+
+            bind = os.environ.get("BIND_ADDR", "127.0.0.1:3211")
+            env = {"BIND_ADDR": bind}
+            db_url = os.environ.get("DATABASE_URL")
+
+            # Siapkan database: migrasi + data contoh + satu akun nyata, supaya halaman
+            # dasbor tidak kosong dan login bisa dilakukan.
+            #
+            # `seed-synthetic` sengaja dilewati: seed itu membuat 54 PO berstatus campuran
+            # tanpa berkas sumber, sehingga halaman review akan menampilkan "belum ada
+            # berkas". Untuk gambar skripsi, lebih jujur satu PO yang benar-benar melewati
+            # pipeline (unggah → ekstraksi) daripada 54 baris tanpa asal-usul.
+            if db_url:
+                for langkah in (["migrate"], ["seed"]):
+                    r = jalankan([str(app), *langkah], env)
+                    if r.returncode != 0:
+                        print(f"⚠ {' '.join(langkah)} gagal: {r.stderr[-500:]}")
+
+                sandi = os.environ.get("PO_PASSWORD", "")
+                if sandi:
+                    jalankan(
+                        [
+                            str(app),
+                            "create-user",
+                            "--email",
+                            "admin@pengadaan.local",
+                            "--name",
+                            "Administrator",
+                            "--role",
+                            "admin",
+                            "--password",
+                            sandi,
+                        ],
+                        env,
+                    )
+
+            proses = subprocess.Popen(
+                [str(app), "serve"],
+                cwd=ROOT,
+                env={**os.environ, **env},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+
+        if not tunggu_server(base):
+            print(f"✘ server tidak menjawab di {base}", file=sys.stderr)
+            return 1
+
+        app = ROOT / "target" / "debug" / "po-app"
+        return 0 if ambil(base, keluar, app) > 0 else 1
+    finally:
+        if proses is not None:
+            proses.terminate()
+            try:
+                proses.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proses.kill()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

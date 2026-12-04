@@ -56,6 +56,9 @@ help:
 	@echo "    make seed-synthetic   po-app seed-synthetic (54 PO sintetis)"
 	@echo "    make status           ringkasan PO per status"
 	@echo "    make serve            jalankan server web (0.0.0.0:3000)"
+	@echo "    make demo             siapkan demo sidang + nyalakan server (OCR/LLM mock)"
+	@echo "    make demo-siapkan     siapkan demo tanpa menyalakan server"
+	@echo "    make demo-bersihkan   hapus database demo (mulai dari nol)"
 	@echo "    make user             buat akun admin (butuh PO_PASSWORD)"
 	@echo "    make queue            ekstrak antrean unggahan (extract-queue)"
 	@echo ""
@@ -115,9 +118,22 @@ annotate-errors:
 	python3 tools/ci/annotate_errors.py --self-test
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test annotate-errors
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
+
+# ---------------------------------------------------------------- demo sidang
+# Satu perintah untuk menyiapkan semuanya (database + akun + satu PO hasil ekstraksi).
+# Rinciannya di tools/demo/sidang.sh; alur presentasinya di docs/12.
+.PHONY: demo demo-siapkan demo-bersihkan
+demo:
+	bash tools/demo/sidang.sh
+
+demo-siapkan:
+	bash tools/demo/sidang.sh --siapkan
+
+demo-bersihkan:
+	bash tools/demo/sidang.sh --bersihkan
 
 # ---------------------------------------------------------------- ekstraksi
 .PHONY: doctor
@@ -303,6 +319,11 @@ bab5:
 
 bab5-test:
 	python3 tools/bab5/susun.py --self-test
+
+# Uji bagian non-peramban dari alat tangkapan layar (parser id PO, daftar halaman).
+# Pengambilan gambar sungguhan butuh Chromium, jadi hanya dijalankan di CI.
+demo-test:
+	python3 tools/demo/tangkapan_layar.py --self-test
 
 .PHONY: eval-summary
 eval-summary:
