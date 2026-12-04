@@ -47,6 +47,17 @@ async fn build(dir: &std::path::Path, url: &str) -> (Router, sqlx::SqlitePool) {
     let pool = po_db::connect(url).await.expect("koneksi sqlite");
     po_db::run_migrations(&pool).await.expect("migrasi");
 
+    // Master data supplier, seperti `db/seed.sql`. Tanpa ini uji alur penuh tidak bisa
+    // membedakan "supplier tidak tertaut" dari "tidak ada supplier untuk dicocokkan".
+    sqlx::query(
+        "INSERT INTO suppliers (name, name_norm, npwp, status)
+         VALUES ('CV Mitra Listrik Nusantara', 'mitra listrik nusantara',
+                 '02.345.678.9-013.000', 'verified')",
+    )
+    .execute(&pool)
+    .await
+    .expect("master data supplier");
+
     let uploads = dir.join("uploads");
     std::fs::create_dir_all(&uploads).expect("folder unggahan");
     // Nilai OCR/model ditampilkan di /healthz & halaman status; untuk uji, nilainya
@@ -281,6 +292,22 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
             .await
             .expect("job tercatat");
     assert_eq!(job_status, outcome.status, "status job konsisten di database");
+
+    // Pemasok harus tertaut: dokumen uji memuat "CV Mitra Listrik Nusantara" yang ada di
+    // master data. Sebelum diperbaiki, kolom ini NULL sehingga halaman menampilkan
+    // "belum dikenali" — terlihat di tangkapan layar BAB 4 (g4-7).
+    if let Some(po_id) = job_po_id.or(outcome.po_id) {
+        let (supplier_id,): (Option<i64>,) =
+            sqlx::query_as("SELECT supplier_id FROM purchase_orders WHERE id = ?1")
+                .bind(po_id)
+                .fetch_one(&pool)
+                .await
+                .expect("PO terbaca");
+        assert!(
+            supplier_id.is_some(),
+            "PO hasil ekstraksi harus tertaut ke master data supplier, bukan NULL"
+        );
+    }
 
     // --- 7. Halaman review & persetujuan ----------------------------------------
     // PO **wajib** ada di kedua kemungkinan hasil: lolos ambang (auto_accepted) maupun
