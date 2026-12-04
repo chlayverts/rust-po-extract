@@ -158,12 +158,29 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             page.goto(f"{base}/login", wait_until="networkidle")
             page.fill("input[name=email]", "admin@pengadaan.local")
             page.fill("input[name=password]", sandi)
-            page.click("button[type=submit]")
+            # Selector **wajib dibatasi ke formulir login**. Setiap halaman punya
+            # <form action="/logout"><button type="submit">Keluar</button></form> di
+            # header, dan tombol itu lebih dulu muncul di DOM. `button[type=submit]`
+            # yang polos karena itu menekan "Keluar" — login "berhasil" tetapi sesi
+            # langsung berakhir, lalu semua halaman berikutnya dialihkan ke /login.
+            page.click('form[action="/login"] button[type=submit]')
             page.wait_for_load_state("networkidle")
-            if "/login" in page.url:
-                catatan.append("⚠ login gagal: halaman masih di /login (periksa PO_PASSWORD)")
+
+            # Verifikasi sesi lewat permintaan yang memang butuh login, bukan lewat
+            # teks halaman: /po tanpa sesi menjawab 3xx ke /login.
+            cek_sesi = page.request.get(f"{base}/po")
+            if "/login" in page.url or cek_sesi.status >= 300:
+                catatan.append(
+                    f"✘ login gagal (URL={page.url}, /po={cek_sesi.status}); periksa PO_PASSWORD"
+                )
+                anotasi(
+                    "login gagal",
+                    f"halaman={page.url}, GET /po={cek_sesi.status}. Sesi tidak aktif, "
+                    "gambar internal tidak akan terbuka.",
+                    "warning",
+                )
             else:
-                catatan.append(f"• masuk sebagai admin (halaman: {page.url})")
+                catatan.append(f"• masuk sebagai admin (GET /po={cek_sesi.status})")
         else:
             catatan.append("⚠ PO_PASSWORD kosong: halaman internal kemungkinan dialihkan ke /login")
 
@@ -178,7 +195,8 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
             try:
                 page.goto(f"{base}/upload", wait_until="networkidle")
                 page.set_input_files("input[name=file]", str(pdf))
-                page.click("button[type=submit]")
+                # Sama seperti login: batasi ke formulir unggah.
+                page.click('form[action="/upload"] button[type=submit]')
                 page.wait_for_load_state("networkidle")
                 catatan.append("• dokumen uji diunggah lewat formulir")
                 isi_halaman = page.content()
