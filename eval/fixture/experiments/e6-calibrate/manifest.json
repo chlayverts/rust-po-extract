@@ -1,0 +1,62 @@
+{
+  "code": "E6",
+  "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+  "started_at": "2026-12-05T02:47:28.724360455+00:00",
+  "finished_at": "2026-12-05T02:47:28.724442306+00:00",
+  "dataset": "data/synthetic/documents",
+  "documents": 200,
+  "config": {
+    "code": "E6",
+    "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+    "provider": "mock",
+    "model": "heuristic-v1",
+    "prompt": "v2",
+    "ocr": "auto",
+    "mode": "calibrate"
+  },
+  "environment": {
+    "os": "linux",
+    "tesseract_available": false,
+    "poppler_available": true,
+    "prompt_version": "v2",
+    "app_version": "0.1.0"
+  },
+  "result": {
+    "config": {
+      "code": "E6",
+      "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+      "provider": "mock",
+      "model": "heuristic-v1",
+      "prompt": "v2",
+      "ocr": "auto",
+      "mode": "calibrate"
+    },
+    "documents": 200,
+    "documents_exact": 0,
+    "skipped": 0,
+    "f1_micro": 0.0,
+    "auto_accept_precision": null,
+    "auto_accept_total": 0,
+    "auto_accept_wrong": 0,
+    "fields_correct": 0,
+    "fields_total": 0,
+    "tokens_used": 0,
+    "mean_latency_ms": 0.0,
+    "mean_cer": null,
+    "mean_wer": null,
+    "ocr_source": null,
+    "blocking_total": 0,
+    "blocking_leaked": 0,
+    "notes": [],
+    "urgent_truth": 0,
+    "urgent_detected": 0,
+    "urgent_false": 0,
+    "normal_truth": 0,
+    "score_min": null,
+    "score_max": null,
+    "score_below_one": 0
+  },
+  "warnings": [
+    "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi."
+  ]
+}
