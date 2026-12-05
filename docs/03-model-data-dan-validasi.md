@@ -23,6 +23,24 @@ erDiagram
 
 DDL lengkap ada di `db/schema.sql`.
 
+### 1.1 Prioritas dokumen (migrasi 0003)
+
+`PURCHASE_ORDERS` mendapat dua kolom, **bukan satu**:
+
+| Kolom | Isi | Dipakai untuk |
+|---|---|---|
+| `priority` | `normal` \| `urgent` | filter & urutan antrean (`(priority='urgent') DESC, po_date DESC`) |
+| `priority_source` | `dokumen` \| `manual` \| `dataset` \| NULL | memeriksa dari mana label itu berasal |
+
+Alasannya kejujuran pengukuran: presisi deteksi prioritas (E7) hanya boleh dihitung dari
+baris ber-`priority_source = 'dokumen'`. Bila asal tidak dicatat, "deteksi berhasil" bisa
+berarti operator sudah menandainya lebih dulu — dan angka E7 menjadi tidak bermakna.
+
+Keputusan diambil `po_core::priority::decide(label_llm, teks_dokumen)` dengan lima hasil:
+`Sepakat`, `DariLlm`, `DariDokumen`, `TanpaPenanda` (→ sumber `TidakDiketahui`), dan
+`Konflik`. `Konflik` tidak dipaksa menjadi salah satu nilai; ia disimpan sebagai temuan
+sehingga bisa dilaporkan, bukan disembunyikan.
+
 ## 2. Skema JSON hasil ekstraksi (kontrak LLM ↔ aplikasi)
 
 Ini **kontrak paling penting** di skripsi ini. Semua prompt, validasi, dan pengujian merujuk ke sini.
@@ -110,6 +128,12 @@ Ini **kontrak paling penting** di skripsi ini. Semua prompt, validasi, dan pengu
 | V6 | `tax_amount ≈ tax_rate × DPP` (toleransi Rp 1) | tinggi | kuning |
 | V7 | `total_amount ≈ subtotal + tax + shipping − discount` (toleransi Rp 1) | kritis | merah |
 | V8 | Tidak ada duplikat `po_number` di DB (kecuali dokumen yang sama) | kritis | blokir simpan |
+
+Prioritas **tidak** divalidasi sebagai V-rule: salah menandai "mendesak" tidak membuat
+dokumennya salah secara aritmatika, dan memaksa `needs_review` untuk setiap label yang
+meragukan akan menenggelamkan antrean. Yang dilakukan sistem adalah mencatat konflik
+(LLM vs label di dokumen) dan menyimpan asalnya, lalu E7 mengukur seberapa sering
+keputusan itu benar.
 
 **Confidence per field** (bukan dari LLM):
 
