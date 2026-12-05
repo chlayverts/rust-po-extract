@@ -1,6 +1,6 @@
 # Ringkasan Sesi — BAB 4 & 5 + Demo
 
-Diperbarui: 2026-12-05 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `f30d6d3`
+Diperbarui: 2026-12-05 · Branch: `arena/9b14e39d-rust-po-extract` · PR #1
 
 ---
 
@@ -100,10 +100,19 @@ commit → run → commit.
 
 ## 6. Kondisi CI terakhir
 
-PR #1, commit `d9dd390`: **6 job** — 5 wajib hijau (build+test, verify-all, e2e web,
-tangkapan layar, lint penasihat), job `eval E0 baseline` **skipped** karena hanya jalan
-lewat dispatch `simpan_eval=true`. Anotasi: 0 pada empat job; 3 **notice** pada job
-tangkapan layar (laporan langkah, bukan masalah).
+PR #1: **6 job** — 5 wajib hijau (build+test, verify-all, e2e web, tangkapan layar,
+lint penasihat), job `eval E0 baseline` **skipped** karena hanya jalan lewat dispatch
+`simpan_eval=true`. Anotasi: 0 pada empat job; 3 **notice** pada job tangkapan layar
+(laporan langkah, bukan masalah).
+
+Dispatch `simpan_eval=true` terakhir menjalankan E0, E6, dan **E6b** lalu meng-commit
+hasilnya balik ke repo. Dua catatan operasional yang sempat memakan waktu:
+
+- commit hasil eval di CI memakai `github-actor`, sehingga push lokal selalu ditolak
+  (`non-fast-forward`); `git fetch` + `rebase` sebelum push adalah langkah rutin, bukan
+  tanda ada yang rusak;
+- `concurrency: cancel-in-progress` membatalkan run lama ketika ada push baru. Run eval
+  yang terlihat `cancelled` di tengah jalan biasanya karena itu — bukan kegagalan.
 
 Commit yang hanya berisi PNG/eval tidak memicu run baru (`paths-ignore`) — tidak ada
 check-run untuk commit itu, dan memang begitu yang diinginkan.
