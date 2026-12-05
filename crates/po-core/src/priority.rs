@@ -231,8 +231,15 @@ pub fn read_priority(text: &str) -> PriorityReading {
 /// dibandingkan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PriorityDecision {
-    /// Kedua sisi sepakat (termasuk sama-sama "tidak disebut").
+    /// Kedua sisi menyebut prioritas dan nilainya sama.
     Sepakat(Priority),
+    /// **Tidak ada** label prioritas di kedua sisi.
+    ///
+    /// Dibedakan dari `Sepakat(Normal)` dengan sengaja: hasilnya memang "normal", tetapi
+    /// tidak ada bukti tertulis apa pun. Kalau keduanya dianggap sama, dokumen tanpa label
+    /// akan tercatat "prioritas terbaca dari dokumen" — dan presisi deteksi di BAB 5
+    /// menggelembung karena pembilangnya berisi dokumen yang bukan hasil deteksi.
+    TanpaPenanda,
     /// Hanya LLM yang menyebut (label dokumen tidak terbaca).
     DariLlm(Priority),
     /// Hanya dokumen yang menyebut.
@@ -253,6 +260,7 @@ impl PriorityDecision {
         match self {
             PriorityDecision::Sepakat(p) | PriorityDecision::DariLlm(p) => *p,
             PriorityDecision::DariDokumen(p) => *p,
+            PriorityDecision::TanpaPenanda => Priority::Normal,
             PriorityDecision::Konflik { llm, dokumen, .. } => {
                 if llm.is_urgent() || dokumen.is_urgent() {
                     Priority::Urgent
@@ -268,6 +276,7 @@ impl PriorityDecision {
             PriorityDecision::Sepakat(_) | PriorityDecision::DariDokumen(_) => {
                 PrioritySource::Dokumen
             }
+            PriorityDecision::TanpaPenanda => PrioritySource::TidakDiketahui,
             PriorityDecision::DariLlm(_) => PrioritySource::Manual,
             // Konflik belum diputuskan mesin; sumbernya dibiarkan tidak diketahui sampai
             // operator memilih. Mencatatnya sebagai `dokumen` akan menggelembungkan
@@ -283,6 +292,7 @@ impl PriorityDecision {
     /// Catatan untuk ditampilkan di halaman tinjauan (bukan untuk disimpan sebagai error).
     pub fn note(&self) -> Option<String> {
         match self {
+            PriorityDecision::TanpaPenanda => None,
             PriorityDecision::Konflik {
                 llm,
                 dokumen,
@@ -307,7 +317,7 @@ pub fn decide(llm: Option<Priority>, text: &str) -> PriorityDecision {
         (Some(l), false) => PriorityDecision::DariLlm(l),
         (Some(l), true) if l == reading.priority => PriorityDecision::Sepakat(l),
         (None, true) => PriorityDecision::DariDokumen(reading.priority),
-        (None, false) => PriorityDecision::Sepakat(Priority::Normal),
+        (None, false) => PriorityDecision::TanpaPenanda,
         (Some(l), true) => PriorityDecision::Konflik {
             llm: l,
             dokumen: reading.priority,
@@ -404,10 +414,16 @@ TOTAL Rp 2.519.700";
     }
 
     #[test]
-    fn tanpa_penanda_di_kedua_sisi_berarti_normal() {
+    fn tanpa_penanda_di_kedua_sisi_normal_tetapi_bukan_bukti_dokumen() {
+        // Regresi: dulu kasus ini mengembalikan `Sepakat(Normal)`, yang sumbernya
+        // `Dokumen` — dokumen tanpa label apa pun tercatat "prioritas terbaca dari
+        // dokumen" dan menggelembungkan presisi deteksi di BAB 5.
         let d = decide(None, "No. PO : PO/2026/4");
-        assert_eq!(d, PriorityDecision::Sepakat(Priority::Normal));
+        assert_eq!(d, PriorityDecision::TanpaPenanda);
+        assert_eq!(d.priority(), Priority::Normal);
+        assert_eq!(d.source(), PrioritySource::TidakDiketahui);
         assert!(!d.is_conflict());
+        assert!(d.note().is_none());
     }
 
     #[test]
