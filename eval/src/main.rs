@@ -978,19 +978,33 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     // menghasilkannya (tanggal, model, ambang) — persis masalah yang dicegah harness D2.
     let dir = cli.out.join("experiments").join("e6-calibrate");
     std::fs::create_dir_all(&dir)?;
+    // Kode percobaan dibedakan: E6 memakai teks sintetis (skor rapat), E6b memakai data
+    // dirusak (skor menyebar). Keduanya berbagi perintah yang sama, dan tanpa pembeda ini
+    // dua percobaan berbeda tampil sebagai dua baris `E6` yang sama di rekap BAB 5.
+    let kode = if cli.fixture { "E6b" } else { "E6" };
     let cfg = RunConfig {
-        code: "E6".into(),
-        label: format!(
-            "kalibrasi provider={}, model={}, masukan={}",
-            provider.name(),
-            provider.model(),
-            cli.ocr
-        ),
+        code: kode.into(),
+        label: if cli.fixture {
+            format!(
+                "kalibrasi fixture provider={}, model={}, drop {:.0}%/flip {:.0}%",
+                provider.name(),
+                provider.model(),
+                cli.drop_field * 100.0,
+                cli.digit_flip * 100.0
+            )
+        } else {
+            format!(
+                "kalibrasi provider={}, model={}, masukan={}",
+                provider.name(),
+                provider.model(),
+                cli.ocr
+            )
+        },
         provider: cli.provider.clone(),
         model: provider.model().to_string(),
         prompt: cli.prompt.clone(),
         ocr: cli.ocr.clone(),
-        mode: "calibrate".into(),
+        mode: if cli.fixture { "fixture".into() } else { "calibrate".into() },
     };
     let manifest = Manifest {
         code: cfg.code.clone(),
@@ -1051,7 +1065,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     // adalah keluaran utama E6, bukan pelengkap.
     let dasar = std::fs::read_to_string(&laporan).unwrap_or_else(|_| {
         format!(
-            "# Percobaan E6 — kalibrasi\n\nProvider `{}`, model `{}`, {} dokumen.\n",
+            "# Percobaan {kode} — kalibrasi\n\nProvider `{}`, model `{}`, {} dokumen.\n",
             provider.name(),
             provider.model(),
             data.len()

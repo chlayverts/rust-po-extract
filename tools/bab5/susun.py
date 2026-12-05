@@ -226,12 +226,16 @@ def baca_penanda(folder: Path) -> str:
     return ""
 
 
-def baca_percobaan(base: Path) -> list[Percobaan]:
-    """Baca seluruh `experiments/*/manifest.json` di bawah `base`, terurut waktu."""
-    exp_root = base / "experiments"
+# Folder percobaan yang letaknya bukan di bawah `out/experiments` (suite tambahan).
+# E6b ditulis ke `out/fixture/experiments` supaya tidak menimpa E6 yang memakai jalur
+# teks sintetis; keduanya harus muncul berdampingan di rekap BAB 5.
+SUITE_TAMBAHAN = ("fixture",)
+
+
+def _percobaan_di(exp_root: Path) -> list[Percobaan]:
+    """Baca `manifest.json` di bawah satu folder `experiments/`."""
     if not exp_root.is_dir():
         return []
-
     hasil: list[Percobaan] = []
     for folder in sorted(exp_root.iterdir()):
         man_path = folder / "manifest.json"
@@ -252,11 +256,25 @@ def baca_percobaan(base: Path) -> list[Percobaan]:
                 catatan=baca_penanda(folder),
             )
         )
+    return hasil
 
-    # Urutkan: kode E0, E1, ... lalu waktu mulai.
-    def kunci(p: Percobaan) -> tuple[int, str]:
+
+def baca_percobaan(base: Path) -> list[Percobaan]:
+    """Baca seluruh `experiments/*/manifest.json` di bawah `base`, terurut waktu.
+
+    Ikut membaca suite tambahan (`fixture/experiments`). Tanpa itu, E6b yang sengaja
+    ditulis terpisah tidak pernah sampai ke dokumen — percobaannya berjalan, angkanya
+    tersimpan, tetapi tidak muncul di tabel rekap.
+    """
+    hasil = _percobaan_di(base / "experiments")
+    for nama in SUITE_TAMBAHAN:
+        hasil.extend(_percobaan_di(base / nama / "experiments"))
+
+    # Urutkan: kode E0, E1, ... lalu waktu mulai. `E6b` setelah `E6` karena akhiran
+    # huruf dibandingkan sebagai teks.
+    def kunci(p: Percobaan) -> tuple[int, str, str]:
         m = re.match(r"E(\d+)", p.kode)
-        return (int(m.group(1)) if m else 99, str(p.manifest.get("started_at", "")))
+        return (int(m.group(1)) if m else 99, p.kode, str(p.manifest.get("started_at", "")))
 
     return sorted(hasil, key=kunci)
 
