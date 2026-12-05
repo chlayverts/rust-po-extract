@@ -114,9 +114,23 @@ async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response 
     // lapisan Axum, bukan oleh handler kita. Handler selalu menulis tipe isi sendiri
     // (HTML atau JSON), dan menimpanya di sini akan menghapus pesan yang lebih spesifik
     // (mis. `E6-TOO-LARGE` untuk berkas 21 MB, atau `E6-ENCRYPTED`).
-    let buatan_axum = !resp.headers().contains_key(header::CONTENT_TYPE);
+    // `JsonRejection` dari Axum mengirim `text/plain`, jadi keberadaan `Content-Type`
+    // saja tidak cukup untuk membedakan "sudah ditangani handler" dari "ditolak lapisan".
+    // Pembeda yang dipakai: handler API selalu menjawab `application/json`, dan handler
+    // HTML selalu menjawab `text/html`.
+    let tipe = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let sudah_rapi = !tipe.is_empty()
+        && (tipe.starts_with("text/html")
+            || tipe.starts_with("application/json")
+            || tipe.starts_with("application/pdf")
+            || tipe.starts_with("image/"));
     let perlu_diterjemahkan = status == StatusCode::PAYLOAD_TOO_LARGE
-        || (status.is_client_error() && buatan_axum);
+        || (status.is_client_error() && !sudah_rapi);
     if !perlu_diterjemahkan {
         return resp;
     }

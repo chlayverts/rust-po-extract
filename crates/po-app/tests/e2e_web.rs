@@ -894,15 +894,24 @@ async fn nilai_tidak_masuk_akal_ditolak_dengan_pesan_per_field() {
     .await
     .expect("item uji");
 
+    // Yang diuji bukan kalimatnya, melainkan bahwa (a) statusnya 400 dan (b) pesannya
+    // menyebut **field** yang salah — bukan "terjadi kesalahan" yang tidak dapat
+    // ditindaklanjuti operator.
     let kasus = [
-        ("total_amount=99999999999999999999", "batas wajar"),
-        ("notes=<panjang>", "terlalu panjang"),
-        ("item_1_qty=999999999999999999999999999999", "di luar rentang"),
-        ("item_1_qty=5000000", "batas wajar"),
+        // Angka 20 digit tidak dapat dinyatakan sebagai rupiah → ditolak parser.
+        ("total_amount=99999999999999999999", "Total"),
+        ("notes=<panjang>", "Catatan"),
+        // 30 digit masih terwakili `f64` tetapi jauh di atas batas wajar.
+        ("item_1_qty=999999999999999999999999999999", "Qty item 1"),
+        ("item_1_qty=5000000", "Qty item 1"),
+        // 400 digit → `f64` menjadi `inf`; ini yang dijaga `is_finite`.
+        ("item_1_qty=<inf>", "di luar rentang"),
     ];
     for (uji, harapan) in kasus {
         let body = if uji.contains("<panjang>") {
             format!("notes={}", "a".repeat(2500))
+        } else if uji.contains("<inf>") {
+            format!("item_1_qty={}", "9".repeat(400))
         } else {
             uji.to_string()
         };

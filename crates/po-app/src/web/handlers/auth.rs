@@ -88,6 +88,18 @@ impl LoginLimiter {
         v.len() > self.maks
     }
 
+    /// Apakah IP ini sedang diblokir (tanpa menambah hitungan).
+    pub fn diblokir(&self, ip: &str) -> bool {
+        let Ok(peta) = self.catatan.lock() else {
+            return false;
+        };
+        let Some(v) = peta.get(ip) else {
+            return false;
+        };
+        let sekarang = std::time::Instant::now();
+        v.iter().filter(|t| sekarang.duration_since(**t) < self.jendela).count() > self.maks
+    }
+
     /// Login berhasil → lupakan kegagalan IP ini.
     pub fn lupakan(&self, ip: &str) {
         if let Ok(mut peta) = self.catatan.lock() {
@@ -175,6 +187,16 @@ pub async fn login_submit(
 
     if email.is_empty() || password.is_empty() {
         return Ok(Redirect::to("/login?err=kosong").into_response());
+    }
+
+    // Blokir **sebelum** memeriksa kata sandi. Kalau pemeriksaan dilakukan lebih dulu,
+    // kata sandi yang kebetulan benar tetap diterima meski IP-nya sudah diblokir — artinya
+    // pembatas hanya memperlambat tebakan yang salah, bukan menghentikan percobaan.
+    if state.login_limiter.diblokir(&ip) {
+        tracing::warn!(ip = %ip, "login dari IP yang diblokir ditolak");
+        return Err(WebError::TooManyRequests(
+            "Terlalu banyak percobaan masuk. Coba lagi dalam 15 menit.".into(),
+        ));
     }
 
     let outcome =
@@ -364,6 +386,17 @@ mod tests {
             !l.catat_gagal_pada("10.0.0.1", t0 + Duration::from_secs(120)),
             "jendela geser harus membebaskan IP setelah lewat"
         );
+
+        // Status blokir dapat ditanyakan tanpa menambah hitungan, dan itulah yang
+        // diperiksa sebelum kata sandi diverifikasi.
+        let l2 = LoginLimiter::dengan_batas(Duration::from_secs(60), 2);
+        assert!(!l2.diblokir("ip"));
+        l2.catat_gagal_pada("ip", t0);
+        l2.catat_gagal_pada("ip", t0);
+        assert!(!l2.diblokir("ip"), "dua kegagalan dari batas tiga belum memblokir");
+        l2.catat_gagal_pada("ip", t0);
+        assert!(l2.diblokir("ip"), "melewati batas harus memblokir");
+        assert!(!l2.diblokir("ip"), "pemeriksaan status tidak menambah hitungan");
 
         // Login berhasil menghapus catatan.
         let _ = l.catat_gagal_pada("10.0.0.3", t0);
