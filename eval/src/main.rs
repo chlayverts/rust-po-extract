@@ -787,7 +787,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         // menghasilkan skor yang sama rapatnya dengan E6 tanpa fixture — persis kesalahan
         // yang ingin dihindari: percobaan yang tampak berjalan padahal tidak menguji apa pun.
         let keluaran = if cli.fixture {
-            MockProvider::with_fixture_dir(
+            MockProvider::with_fixture_doc(
                 &doc.dir,
                 po_llm::mock::Perturbation {
                     drop_field: cli.drop_field,
@@ -909,6 +909,14 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
              {} nilai berbeda)",
             data.len(),
             jumlah_skor_unik(&data)
+        );
+    }
+    // Nol dokumen bukan "tidak ada dokumen lagi", melainkan tanda setiap dokumen gagal
+    // diproses. Dulu hal ini hanya terlihat sebagai tabel berisi nol di semua baris.
+    if data.is_empty() {
+        println!(
+            "\n⚠ tidak satu pun dokumen berhasil dinilai ({} dimuat). Lihat pesan galat di atas.",
+            docs.len()
         );
     }
     let peringatan = peringatan_daya_pisah(&data, &kandidat, cli.fixture);
@@ -1535,17 +1543,17 @@ async fn run_all(
                 report.skew_n += 1;
             }
             if cli.fixture {
-            // Mode fixture: provider mock membaca ground truth lalu merusaknya. Dipakai
-            // untuk menguji jalur evaluasi & kalibrasi tanpa biaya API.
-            let p = MockProvider::with_fixture_dir(
-                &doc.dir,
-                po_llm::mock::Perturbation {
-                    drop_field: cli.drop_field,
-                    digit_flip: cli.digit_flip,
-                    drop_unit: 0.2,
-                },
-            );
-            p.extract(&input_text).await
+                // Mode fixture: provider mock membaca ground truth lalu merusaknya. Dipakai
+                // untuk menguji jalur evaluasi & kalibrasi tanpa biaya API.
+                let p = MockProvider::with_fixture_doc(
+                    &doc.dir,
+                    po_llm::mock::Perturbation {
+                        drop_field: cli.drop_field,
+                        digit_flip: cli.digit_flip,
+                        drop_unit: 0.2,
+                    },
+                );
+                p.extract(&input_text).await
             } else {
                 provider.extract(&input_text).await
             }
