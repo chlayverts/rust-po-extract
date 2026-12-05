@@ -396,7 +396,15 @@ mod tests {
         assert!(!l2.diblokir("ip"), "dua kegagalan dari batas tiga belum memblokir");
         l2.catat_gagal_pada("ip", t0);
         assert!(l2.diblokir("ip"), "melewati batas harus memblokir");
-        assert!(!l2.diblokir("ip"), "pemeriksaan status tidak menambah hitungan");
+        // Bertanya berulang tidak melepas blokir (dan tidak menambah hitungan).
+        assert!(l2.diblokir("ip"), "pemeriksaan berulang tetap memblokir");
+        // Bukti bahwa `diblokir` tidak menambah hitungan: IP dengan tepat `maks`
+        // kegagalan tetap di bawah batas, berapa kali pun statusnya ditanyakan.
+        let l3 = LoginLimiter::dengan_batas(Duration::from_secs(60), 2);
+        l3.catat_gagal_pada("c", t0);
+        l3.catat_gagal_pada("c", t0);
+        assert!(!l3.diblokir("c"), "tepat di batas belum memblokir");
+        assert!(!l3.diblokir("c"), "pemeriksaan tidak menambah hitungan");
 
         // Login berhasil menghapus catatan.
         let _ = l.catat_gagal_pada("10.0.0.3", t0);
