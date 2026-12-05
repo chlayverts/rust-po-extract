@@ -1,6 +1,6 @@
 # Ringkasan Sesi — BAB 4 & 5 + Demo
 
-Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract`
+Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `d9dd390`
 
 ---
 
@@ -8,7 +8,8 @@ Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract`
 
 | Bagian | Berkas | Status |
 |---|---|---|
-| Bahan BAB 5 | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dibangkitkan `make bab5` |
+| Bahan BAB 5 (angka resmi) | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dari `eval/metrics.csv` + manifest, mikro F1 0.917 (§7) |
+| Hasil biner E0 & E6 | `eval/metrics.csv`, `eval/report.md`, `eval/experiments/*` | ✅ di-commit balik oleh CI, bukan diketik tangan |
 | Daftar gambar | `docs/bab5/lampiran-gambar.md` | ✅ + status per gambar |
 | Gambar g4-3 … g4-7 | `docs/bab5/gambar/bab4/*.png` | ✅ otomatis dari CI, **5/5 ada** |
 | Panduan sidang | `docs/12-panduan-demo-sidang.md` | ✅ 10 menit, per menit |
@@ -59,10 +60,15 @@ job `build-test` sekarang mencetak tiap uji yang lulus sebagai anotasi.
 
 | Hal | Cara menyelesaikan |
 |---|---|
-| Angka resmi BAB 5 | `make eval-mock` di mesin ber-Rust → `make bab5` |
+| ~~Angka resmi BAB 5~~ | ✅ selesai lewat job CI `eval-mock` (§7) |
 | g4-8 (antrean di terminal) | tangkapan manual: `po-app extract-queue` |
 | g4-1, g4-2 (arsitektur, skema) | draw.io / dbdiagram |
-| g5-1 … g5-5 | dibuat dari `eval/metrics.csv` & `eval/d4/sus.csv` |
+| g5-1 | ✅ `docs/bab5/gambar/bab5/f1-per-field.png` |
+| g5-2 (`perbandingan.png`) | butuh ≥2 percobaan **bermetrik**: E1/E2/E3/E4b belum jalan |
+| g5-3 (`ocr-cer.png`) | butuh Tesseract (`make eval-ocr`) |
+| g5-4 (`kalibrasi.png`) | E6 sudah jalan; grafiknya belum dibuat dari tabel ambang |
+| g5-5 (`sus.png`) | butuh `eval/d4/sus.csv` berisi jawaban responden |
+| E1, E2, E3, E4b, E5, E6b, D4 | dijalankan di laptop (Tesseract / API key / responden) |
 | Pratinjau dokumen di g4-6 | kosong karena Chromium headless tanpa penampil PDF; ambil manual lewat `make demo` bila ingin terisi |
 
 ## 4. Yang harus dinyatakan di teks (jangan disembunyikan)
@@ -80,7 +86,12 @@ make demo-siapkan    # hanya menyiapkan
 make demo-bersihkan  # hapus database demo
 make bab5            # bangkitkan bahan BAB 5 + status gambar
 make verify-all      # semua pemeriksaan yang tidak butuh Rust
+make setup-venv      # dependensi Python di .venv (bila `pip install` global ditolak)
 ```
+
+Di mesin dengan PEP 668 (`externally managed environment`), `make setup` gagal di
+`pip install`. Pakai `make setup-venv`; `make bab5` sudah mencari `.venv/bin/python`
+lebih dulu sehingga grafik F1 tetap dibuat.
 
 Mengambil ulang gambar g4-3…g4-7: dispatch workflow dengan `simpan_gambar=true`.
 Job hanya menyimpan bila `docs/bab5/gambar/` belum berisi — supaya tidak ada lingkaran
@@ -88,8 +99,54 @@ commit → run → commit.
 
 ## 6. Kondisi CI terakhir
 
-Commit `947333b`: 5 job hijau (build+test, lint penasihat, verify-all, e2e web,
-tangkapan layar). Anotasi: 0 pada empat job; 3 **notice** pada job tangkapan layar
-(laporan langkah, bukan masalah). Commit `9583d92` hanya berisi PNG, di luar `paths-ignore`,
-sehingga tidak memicu run baru — tidak ada check-run untuk commit itu, dan itu memang
-yang diinginkan.
+PR #1, commit `d9dd390`: **6 job** — 5 wajib hijau (build+test, verify-all, e2e web,
+tangkapan layar, lint penasihat), job `eval E0 baseline` **skipped** karena hanya jalan
+lewat dispatch `simpan_eval=true`. Anotasi: 0 pada empat job; 3 **notice** pada job
+tangkapan layar (laporan langkah, bukan masalah).
+
+Commit yang hanya berisi PNG/eval tidak memicu run baru (`paths-ignore`) — tidak ada
+check-run untuk commit itu, dan memang begitu yang diinginkan.
+
+## 7. Angka resmi E0 (dari CI, bukan pratinjau)
+
+Dijalankan `cargo run -p eval -- run --provider mock --out eval` di runner
+(`eval-mock`, dispatch `simpan_eval=true`), hasilnya di-commit balik ke repo sehingga
+`make bab5` memakai angka sungguhan.
+
+| Metrik | Nilai |
+|---|---|
+| Dokumen / field | 54 / 15 |
+| Mikro F1 | **0.917** (TP 1576, FP 11, FN 273) |
+| Makro F1 | 0.837 |
+| Dokumen tepat 100% | 0.0% (0/54) |
+| Presisi auto-accept | 100.0% (28/28) |
+| Temuan kritis | 30 pada 26 dokumen; **0 lolos** (tertahan 100%) |
+| Keputusan | otomatis 28 · wajib dikoreksi 26 |
+
+F1 = 1.000: `po_number`, `po_date`, `supplier.name`, `supplier.npwp`, `subtotal`,
+`tax_amount`, `total_amount`. F1 = 0.933: seluruh `items[].*` (n=264), `items.count`
+0.887. F1 = 0.000: `discount`, `shipping` (tidak pernah diisi dokumen — bukan kesalahan
+sistem). **E6 kalibrasi**: ambang 0.70–0.85 → 28/54 dokumen auto-accept, presisi 100%,
+26 dokumen ditolak validasi; ambang 0.90+ → 0 auto-accept.
+
+Tiga peringatan yang wajib ikut di tabel BAB 5: provider `mock` = **baseline pembanding**
+bukan LLM; teks sintetis = **batas atas**, bukan akurasi OCR; Tesseract tidak ada di
+runner sehingga **hanya PDF digital** yang dinilai.
+
+## 8. Tiga bug yang ditemukan karena angka resmi pertama masuk
+
+Angka asli mengungkap cacat yang tidak mungkin terlihat dari pratinjau:
+
+1. **`metrics.csv` bentuk biner ditolak.** `baca_metrics` mewajibkan kolom `percobaan`,
+   padahal keluaran `eval run` menulis metrik per field saja (konteks percobaan ada di
+   manifest). `make bab5` berhenti dengan "kehilangan kolom".
+2. **Mikro F1 tampil 0.000.** Dihitung dari tabel field yang kosong untuk bentuk biner,
+   bukan dari `result.f1_micro` di manifest. Nol di kolom itu terbaca sebagai kegagalan
+   total — sekarang ada cadangan ke manifest.
+3. **E6 tidak sejalan dengan E0.** E6 melaporkan "54/54 auto-accept, presisi 59,3%" pada
+   dokumen yang sama dengan E0 "28/28 benar", karena sapuan ambang menghitung dokumen
+   yang di pipeline sudah **ditolak validasi**. Sekarang kolom `blocking` dipakai dan
+   ditampilkan terpisah sebagai "Ditolak validasi" — ada uji yang mengunci perilaku ini.
+
+Pelajaran: angka yang datang dari jalur sungguhan langsung mempertentangkan alat ukur
+sendiri. Itu bukan kerugian — justru cara termurah menemukan alat ukur yang salah.

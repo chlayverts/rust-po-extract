@@ -12,6 +12,7 @@ help:
 	@echo ""
 	@echo "  Setup"
 	@echo "    make setup            pasang dependensi Python + buat .env dari contoh"
+	@echo "    make setup-venv       dependensi Python di .venv (bila pip global ditolak)"
 	@echo "    make build            cargo build --workspace"
 	@echo "    make check            cargo check + clippy + fmt check"
 	@echo ""
@@ -75,6 +76,15 @@ setup: setup-py
 .PHONY: setup-py
 setup-py:
 	python3 -m pip install -r tools/requirements.txt
+
+# Venv lokal. Dipakai bila `pip install` global ditolak (PEP 668: "externally managed
+# environment"), yang kini lazim di Ubuntu/Debian/Fedora. `make bab5` sudah mencari
+# `.venv/bin/python` lebih dulu, jadi grafik F1 tetap terbentuk setelah ini.
+.PHONY: setup-venv
+setup-venv:
+	python3 -m venv .venv
+	./.venv/bin/pip install -q -r tools/requirements.txt
+	@echo "✔ venv siap. Aktifkan dengan: source .venv/bin/activate"
 
 .PHONY: build
 build:
@@ -326,7 +336,7 @@ bab5:
 	 if [ -x .venv/bin/python ] && .venv/bin/python -c "import matplotlib" 2>/dev/null; then \
 	   PY=.venv/bin/python; \
 	 fi; \
-	 $$PY -c "import matplotlib" 2>/dev/null || { echo "  (gambar dilewati: pasang matplotlib lewat 'make setup-py')"; exit 0; }; \
+	 $$PY -c "import matplotlib" 2>/dev/null || { echo "  (gambar dilewati: jalankan 'make setup-venv' atau 'make setup-py')"; exit 0; }; \
 	 $$PY tools/bab5/grafik.py || echo "  (gambar dilewati: lihat pesan di atas)"
 
 bab5-test:
