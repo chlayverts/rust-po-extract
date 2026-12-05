@@ -690,3 +690,314 @@ fn multipart_file(name: &str, mime: &str, bytes: &[u8]) -> (String, Vec<u8>) {
     body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
     (format!("multipart/form-data; boundary={BOUNDARY}"), body)
 }
+
+// ---------------------------------------------------------------------------
+// QA & security checkpoint — regresi untuk temuan audit
+// ---------------------------------------------------------------------------
+
+/// Ambil cookie sesi untuk akun staf baru, lalu kembalikan (app, pool, dir, cookie).
+async fn siapkan_staf(nama: &str) -> (Router, sqlx::SqlitePool, std::path::PathBuf, String) {
+    let (dir, url) = temp_db(nama);
+    let (app, pool) = build(&dir, &url).await;
+    po_auth::create_user(
+        &pool,
+        "qa@pengadaan.local",
+        "QA",
+        "qa-rahasia-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun staf QA");
+    let cookie = login(&app, &pool, "qa@pengadaan.local", "qa-rahasia-123").await;
+    (app, pool, dir, cookie)
+}
+
+/// `?page=` berasal dari pengguna. Nilai raksasa pernah membuat `(page-1)*per_page`
+/// meluap: panic (500) di build debug, offset negatif di release.
+#[tokio::test]
+async fn nomor_halaman_raksasa_tidak_membuat_server_gagal() {
+    let (app, _pool, dir, cookie) = siapkan_staf("halaman").await;
+
+    for kueri in [
+        "/po?page=9223372036854775807",
+        "/po?page=-1",
+        "/po?page=abc",
+        "/api/pos?page=9223372036854775807&per_page=9223372036854775807",
+    ] {
+        let (status, _, body) = send(&app, Method::GET, kueri, Some(&cookie), None).await;
+        assert!(
+            status.is_success(),
+            "{kueri} harus dijawab dengan halaman kosong, bukan {status}"
+        );
+        // Halaman yang diminta di luar batas tetap tampil sebagai halaman 1.
+        assert!(
+            !body.contains("Terjadi kesalahan"),
+            "{kueri} memicu halaman galat: {body:.200}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `po_number` punya indeks UNIQUE. Sebelum audit, bentroknya keluar sebagai HTTP 500
+/// ("Terjadi kesalahan") sehingga operator tidak tahu bahwa nilai yang ia ketik sudah
+/// dipakai — dan mencoba berulang kali.
+#[tokio::test]
+async fn nomor_po_kembar_dijawab_409_dengan_pesan_jelas() {
+    let (app, pool, dir, cookie) = siapkan_staf("kembar").await;
+
+    for nomor in ["PO/2026/80001", "PO/2026/80002"] {
+        sqlx::query(
+            "INSERT INTO purchase_orders
+               (po_number, po_date, subtotal, tax_amount, total_amount, status, created_by)
+             VALUES (?1, '2026-11-01', 1000, 110, 1110, 'needs_review', 1)",
+        )
+        .bind(nomor)
+        .execute(&pool)
+        .await
+        .expect("PO uji");
+    }
+    let (id,): (i64,) = sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
+        .bind("PO/2026/80002")
+        .fetch_one(&pool)
+        .await
+        .expect("id PO kedua");
+
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        &format!("/po/{id}/review"),
+        Some(&cookie),
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"po_number=PO%2F2026%2F80001".to_vec(),
+        )),
+    )
+    .await;
+
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "nomor PO kembar harus 409, bukan 500 — badan: {body:.300}"
+    );
+    assert!(
+        body.contains("sudah ada") || body.contains("tidak dapat disimpan"),
+        "pesan harus menjelaskan sebabnya: {body:.300}"
+    );
+
+    // Nilai lama tidak boleh berubah karena penyimpanan gagal.
+    let (nomor,): (String,) = sqlx::query_as("SELECT po_number FROM purchase_orders WHERE id = ?1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("nomor PO");
+    assert_eq!(nomor, "PO/2026/80002", "kegagalan simpan tidak mengubah data");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Keputusan akhir hanya untuk PO yang masih menunggu. Tanpa aturan ini, PO yang sudah
+/// disetujui bisa "ditolak" belakangan dan jejak auditnya menyesatkan.
+#[tokio::test]
+async fn keputusan_kedua_ditolak_409_dan_audit_tidak_ditimpa() {
+    let (app, pool, dir, cookie) = siapkan_staf("keputusan").await;
+
+    sqlx::query(
+        "INSERT INTO purchase_orders
+           (po_number, po_date, subtotal, tax_amount, total_amount, status, created_by)
+         VALUES ('PO/2026/81001', '2026-11-01', 1000, 110, 1110, 'needs_review', 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("PO uji");
+    let (id,): (i64,) = sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
+        .bind("PO/2026/81001")
+        .fetch_one(&pool)
+        .await
+        .expect("id PO");
+
+    let kirim = |keputusan: &'static str| {
+        let app = app.clone();
+        let cookie = cookie.clone();
+        async move {
+            send(
+                &app,
+                Method::POST,
+                &format!("/po/{id}/approve"),
+                Some(&cookie),
+                Some((
+                    "application/x-www-form-urlencoded".into(),
+                    format!("decision={keputusan}").into_bytes(),
+                )),
+            )
+            .await
+        }
+    };
+
+    let (status, _, _) = kirim("approved").await;
+    assert!(status.is_redirection(), "keputusan pertama diterima: {status}");
+
+    let (status, _, body) = kirim("rejected").await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "keputusan kedua harus ditolak, dapat {status}: {body:.200}"
+    );
+    assert!(
+        body.contains("sudah berstatus"),
+        "pesan menyebut status yang berlaku: {body:.300}"
+    );
+
+    let (s,): (String,) = sqlx::query_as("SELECT status FROM purchase_orders WHERE id = ?1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("status");
+    assert_eq!(s, "approved", "status tidak boleh berubah oleh keputusan kedua");
+
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("hitung audit");
+    assert_eq!(n, 1, "jejak audit keputusan pertama tetap utuh");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Nilai yang tidak masuk akal harus ditolak **sebelum** masuk database, dengan pesan
+/// yang menyebut field-nya. Termasuk inf/NaN dari qty dan nominal di luar batas.
+#[tokio::test]
+async fn nilai_tidak_masuk_akal_ditolak_dengan_pesan_per_field() {
+    let (app, pool, dir, cookie) = siapkan_staf("nilai").await;
+
+    sqlx::query(
+        "INSERT INTO purchase_orders
+           (po_number, po_date, subtotal, tax_amount, total_amount, status, created_by)
+         VALUES ('PO/2026/82001', '2026-11-01', 1000, 110, 1110, 'needs_review', 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("PO uji");
+    let (id,): (i64,) = sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
+        .bind("PO/2026/82001")
+        .fetch_one(&pool)
+        .await
+        .expect("id PO");
+    sqlx::query(
+        "INSERT INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total)
+         VALUES (?1, 1, 'Kabel', 2, 'pcs', 500, 1000)",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .expect("item uji");
+
+    let kasus = [
+        ("total_amount=99999999999999999999", "batas wajar"),
+        ("notes=<panjang>", "terlalu panjang"),
+        ("item_1_qty=999999999999999999999999999999", "di luar rentang"),
+        ("item_1_qty=5000000", "batas wajar"),
+    ];
+    for (uji, harapan) in kasus {
+        let body = if uji.contains("<panjang>") {
+            format!("notes={}", "a".repeat(2500))
+        } else {
+            uji.to_string()
+        };
+        let (status, _, teks) = send(
+            &app,
+            Method::POST,
+            &format!("/po/{id}/review"),
+            Some(&cookie),
+            Some((
+                "application/x-www-form-urlencoded".into(),
+                body.into_bytes(),
+            )),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "kasus '{uji}' harus ditolak (dapat {status}): {teks:.200}"
+        );
+        assert!(
+            teks.contains(harapan),
+            "pesan untuk '{uji}' harus memuat '{harapan}': {teks:.300}"
+        );
+    }
+
+    // Tidak satu pun nilai rusak masuk database.
+    let (total,): (i64,) =
+        sqlx::query_as("SELECT total_amount FROM purchase_orders WHERE id = ?1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("total");
+    assert_eq!(total, 1110, "total tidak berubah setelah semua permintaan ditolak");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Rute `/api/*` harus menjawab JSON juga saat permintaannya salah bentuk. Klien Leptos
+/// yang menerima halaman HTML galat tidak bisa menampilkan apa pun.
+#[tokio::test]
+async fn galat_api_berbentuk_json() {
+    let (app, _pool, dir, cookie) = siapkan_staf("apijson").await;
+
+    // JSON rusak ke endpoint yang mengharapkan JSON.
+    let (status, headers, body) = send(
+        &app,
+        Method::POST,
+        "/api/pos/1/review",
+        Some(&cookie),
+        Some(("application/json".into(), b"{bukan json".to_vec())),
+    )
+    .await;
+    assert!(
+        status.is_client_error(),
+        "JSON rusak harus 4xx, bukan 500 (dapat {status})"
+    );
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        Some("application/json"),
+        "jawaban galat API harus JSON: {body:.200}"
+    );
+    assert!(
+        body.contains("\"status\""),
+        "badan galat memuat kode status: {body:.200}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Unggahan yang lebih besar dari batas aplikasi harus ditolak dengan pesan yang
+/// menyebut angka batasnya — bukan "length limit exceeded" dari lapisan transport.
+#[tokio::test]
+async fn unggahan_terlalu_besar_ditolak_dengan_pesan_batas() {
+    let (app, _pool, dir, cookie) = siapkan_staf("besar").await;
+
+    // 20 MB + 1 byte: tepat di atas MAX_FILE_BYTES, masih di bawah batas badan (22 MB).
+    // Dengan begitu yang menjawab harus aturan aplikasi, bukan lapisan transport.
+    let mut besar = b"%PDF-1.4\n".to_vec();
+    besar.resize(po_core::robustness::MAX_FILE_BYTES + 1, b' ');
+    besar.extend_from_slice(b"%%EOF");
+    let (ctype, body) = multipart_file("besar.pdf", "application/pdf", &besar);
+
+    let (status, _, teks) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "berkas kebesaran ditolak");
+    assert!(
+        teks.contains("melebihi batas") || teks.contains("E6-TOO-LARGE"),
+        "pesan menyebut batas ukuran: {teks:.300}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

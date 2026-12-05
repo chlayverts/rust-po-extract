@@ -67,6 +67,10 @@ pub async fn review_form(
     let audit_count = audit_count(&state, po_id).await?;
 
     let read_only = !sess.role.can_write();
+    // Keputusan akhir hanya masuk akal untuk PO yang masih menunggu. Menampilkan tombol
+    // "Setujui" pada PO yang sudah disetujui mengundang klik yang pasti gagal (sekarang
+    // dijawab 409) — jadi tombolnya diganti keterangan, bukan dibiarkan menipu.
+    let bisa_memutuskan = DECIDABLE.contains(&po.status.as_str());
 
     let mut body = String::with_capacity(16384);
     body.push_str("<section class=\"pagehead\"><div>");
@@ -259,7 +263,15 @@ pub async fn review_form(
     body.push_str("</form>");
 
     // --- Setujui / tolak (form terpisah: tindakan berbeda, tombol berbeda) ---
-    if !read_only {
+    if !read_only && !bisa_memutuskan {
+        body.push_str(&format!(
+            "<section class=\"card decision\"><h2>Keputusan akhir</h2>\
+             <p class=\"sub\">PO ini sudah berstatus {}. Keputusan akhir tidak ditampilkan \
+             karena sudah diberikan; jejaknya ada di riwayat audit pada \
+             <a href=\"/po/{po_id}\">halaman detail</a>.</p></section>",
+            status_badge(&po.status)
+        ));
+    } else if !read_only {
         body.push_str("<section class=\"card decision\"><h2>Keputusan akhir</h2>");
         body.push_str("<p class=\"sub\">Langkah ini menandai PO sebagai hasil tinjauan manusia. Lakukan setelah koreksi di atas tersimpan.</p>");
         body.push_str("<div class=\"formactions\">");
@@ -672,10 +684,27 @@ pub async fn approve(
         .await?
         .ok_or_else(|| WebError::NotFound(format!("Purchase Order #{po_id}")))?;
 
+    // Keputusan akhir hanya berlaku untuk PO yang masih menunggu keputusan. Tombol di
+    // halaman memang sudah berubah, tetapi tombol bukan aturan: permintaan yang dibuat
+    // langsung (curl, atau halaman yang dibiarkan terbuka sejak lama) harus tetap ditolak
+    // dengan pesan yang jelas — bukan diterima lalu menimpa keputusan sebelumnya.
+    if !DECIDABLE.contains(&po.status.as_str()) {
+        return Err(WebError::Conflict(format!(
+            "PO ini sudah berstatus '{}'. Keputusan akhir hanya dapat diberikan pada PO yang \
+             masih menunggu tinjauan.",
+            po.status
+        )));
+    }
+
+    // Status diubah **sebelum** audit ditulis: kalau penulisan audit gagal, pengguna
+    // melihat galat tetapi statusnya sudah berubah tanpa jejak. Urutan sebaliknya lebih
+    // buruk, karena jejak audit akan mencatat keputusan yang tidak pernah tersimpan.
+    // Karena itu kegagalan audit setelah status berubah dicatat sebagai galat internal
+    // yang eksplisit — bukan diabaikan diam-diam.
     po_db::repo::set_status(&state.db, po_id, status).await?;
 
     let job_id = latest_job(&state, po_id).await?.map(|j| j.id);
-    po_db::repo::insert_audit(
+    if let Err(e) = po_db::repo::insert_audit(
         &state.db,
         job_id,
         Some(po_id),
@@ -685,7 +714,13 @@ pub async fn approve(
         Some(status),
         action,
     )
-    .await?;
+    .await
+    {
+        tracing::error!(po_id, error = %e, "status berubah tetapi audit gagal ditulis");
+        return Err(WebError::Internal(format!(
+            "status PO berubah menjadi '{status}', tetapi jejak audit gagal ditulis: {e}"
+        )));
+    }
 
     tracing::info!(
         po_id,
