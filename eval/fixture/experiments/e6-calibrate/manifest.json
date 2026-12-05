@@ -1,10 +1,10 @@
 {
   "code": "E6",
   "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
-  "started_at": "2026-12-05T02:47:28.724360455+00:00",
-  "finished_at": "2026-12-05T02:47:28.724442306+00:00",
+  "started_at": "2026-12-05T02:52:37.580267486+00:00",
+  "finished_at": "2026-12-05T02:52:37.580322369+00:00",
   "dataset": "data/synthetic/documents",
-  "documents": 200,
+  "documents": 0,
   "config": {
     "code": "E6",
     "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
@@ -31,7 +31,7 @@
       "ocr": "auto",
       "mode": "calibrate"
     },
-    "documents": 200,
+    "documents": 0,
     "documents_exact": 0,
     "skipped": 0,
     "f1_micro": 0.0,
@@ -57,6 +57,7 @@
     "score_below_one": 0
   },
   "warnings": [
-    "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi."
+    "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.",
+    "Mode fixture: ground truth dirusak (drop_field 10%, digit_flip 10%)."
   ]
 }
