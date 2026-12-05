@@ -32,6 +32,9 @@
 # Tesseract traineddata (besar, unduh sendiri)
 *.traineddata
 
+# Python venv lokal (`make setup-venv`) — berisi matplotlib/Pillow, bukan bagian repo
+/.venv/
+
 # Editor / OS
 .vscode/
 .idea/
