@@ -130,6 +130,24 @@ PAYMENT_TERMS = [
     "COD",
 ]
 
+# Penanda prioritas dokumen. Nilainya ditulis apa adanya ke dokumen **dan** ke ground
+# truth (`to_ground_truth`), sehingga sistem yang membaca labelnya bisa dibandingkan
+# dengan kebenaran tanpa perantara.
+#
+# `normal` sengaja tetap dicetak sebagai baris "Prioritas : Normal" — bukan dikosongkan —
+# supaya keputusan "tidak mendesak" pun punya bukti di dokumen, bukan hanya kesimpulan
+# dari tidak adanya tanda. Yang membedakan dokumen mendesak adalah **banner** di atas
+# judul; itu sinyal yang juga terlihat oleh manusia saat memindai tumpukan kertas.
+PRIORITY_NORMAL = "normal"
+PRIORITY_URGENT = "urgent"
+
+PRIORITY_LABEL = {
+    PRIORITY_NORMAL: "Normal",
+    PRIORITY_URGENT: "SEGERA (mendesak)",
+}
+
+PRIORITY_BANNER = "*** SEGERA - PRIORITAS TINGGI ***"
+
 NOTE_POOL = [
     "Barang dikirim dalam keadaan baik dan berfungsi.",
     "Harga sudah termasuk ongkos kirim ke alamat pemesan.",
@@ -180,6 +198,7 @@ class PoDocument:
     currency: str = "IDR"
     payment_terms: str = ""
     delivery_date: Optional[date] = None
+    priority: str = PRIORITY_NORMAL
     notes: Optional[str] = None
 
     # --- format tampilan ------------------------------------------------
@@ -234,6 +253,7 @@ class PoDocument:
             "payment_terms": self.payment_terms,
             "delivery_date": self.delivery_date.isoformat() if self.delivery_date else None,
             "notes": self.notes,
+            "priority": self.priority,
         }
 
     # --- SQL ------------------------------------------------------------
@@ -247,13 +267,13 @@ class PoDocument:
 INSERT INTO purchase_orders
   (po_number, po_date, supplier_id, buyer_name, buyer_npwp, subtotal, tax_rate,
    tax_amount, shipping, discount, total_amount, currency, payment_terms,
-   delivery_date, notes, status, created_by)
+   delivery_date, notes, priority, status, created_by)
 VALUES
   ('{esc(self.po_number)}', '{self.po_date.isoformat()}', {supplier_ref},
    '{esc(self.buyer_name)}', '{esc(self.buyer_npwp)}', {self.subtotal}, {self.tax_rate},
    {self.tax_amount}, {self.shipping}, {self.discount}, {self.total_amount},
    '{self.currency}', '{esc(self.payment_terms)}', {delivery}, {notes},
-   'approved', {created_by});
+   '{self.priority}', 'approved', {created_by});
 """
 
     def to_items_sql(self, po_id_expr: str) -> str:
@@ -286,6 +306,7 @@ def generate_document(
     tax_rate: float = 0.11,
     with_discount: bool = False,
     with_shipping: bool = False,
+    priority: str = PRIORITY_NORMAL,
 ) -> PoDocument:
     vendor = rng.choice(VENDORS)
     buyer = rng.choice(BUYERS)
@@ -343,7 +364,14 @@ def generate_document(
     tax_amount = int(round(taxable * tax_rate))
     total = taxable + tax_amount + shipping
 
-    delivery = po_date + timedelta(days=rng.randint(3, 21))
+    # Dokumen mendesak meminta pengiriman lebih cepat. Bukan hiasan: kalau tanggal
+    # kirim dokumen mendesak sama saja dengan dokumen biasa, tidak ada satu pun field
+    # selain label prioritas yang membedakan keduanya — dan pembaca laporan berhak
+    # bertanya apakah "mendesak" hanya tempelan teks.
+    if priority == PRIORITY_URGENT:
+        delivery = po_date + timedelta(days=rng.randint(1, 5))
+    else:
+        delivery = po_date + timedelta(days=rng.randint(3, 21))
 
     return PoDocument(
         po_number=po_number,
@@ -366,6 +394,7 @@ def generate_document(
         payment_terms=rng.choice(PAYMENT_TERMS),
         delivery_date=delivery,
         notes=rng.choice(NOTE_POOL) if rng.random() < 0.5 else None,
+        priority=priority,
     )
 
 
@@ -412,6 +441,16 @@ def render_pdf(doc: PoDocument, *, variant: str = "clean", seed: int = 0) -> byt
     c.line(left, y, right, y)
     y -= 8 * mm
 
+    # Banner prioritas di atas judul: satu-satunya sinyal yang terlihat saat orang
+    # memindai tumpukan berkas. Huruf kapital + bingkai dibuat agar tetap terbaca pada
+    # kategori foto/rusak, tempat teks kecil paling dulu hilang.
+    if doc.priority == PRIORITY_URGENT:
+        c.setLineWidth(1.2)
+        c.rect(left, y - 4 * mm, right - left, 7 * mm)
+        c.setFont("Helvetica-Bold", 12)
+        c.drawCentredString(width / 2, y - 1 * mm, PRIORITY_BANNER)
+        y -= 12 * mm
+
     c.setFont("Helvetica-Bold", 15)
     c.drawCentredString(width / 2, y, "PURCHASE ORDER")
     y -= 8 * mm
@@ -431,6 +470,7 @@ def render_pdf(doc: PoDocument, *, variant: str = "clean", seed: int = 0) -> byt
         ("No. PO", doc.po_number),
         ("Tanggal", date_line),
         ("Kepada", doc.supplier_name),
+        ("Prioritas", PRIORITY_LABEL[doc.priority]),
     ]
     for label, value in info:
         c.setFont("Helvetica-Bold", 9)
@@ -594,6 +634,13 @@ def render_png(doc: PoDocument, *, variant: str = "clean", dpi: int = 150) -> by
     d.line([(left, y), (right, y)], fill="black", width=max(1, int(1.2 * scale)))
     y += 22 * scale
 
+    if doc.priority == PRIORITY_URGENT:
+        x0, y0 = left, y - 4 * scale
+        x1, y1 = right, y + 14 * scale
+        d.rectangle([x0, y0, x1, y1], outline="black", width=max(1, int(1.2 * scale)))
+        text(W / 2, y, PRIORITY_BANNER, f_brand, anchor="ma")
+        y += 26 * scale
+
     text(W / 2, y, "PURCHASE ORDER", f_title, anchor="ma")
     y += 22 * scale
 
@@ -611,6 +658,7 @@ def render_png(doc: PoDocument, *, variant: str = "clean", dpi: int = 150) -> by
         ("Tanggal", date_line),
         ("Kepada", doc.supplier_name),
         ("Dari", doc.buyer_name),
+        ("Prioritas", PRIORITY_LABEL[doc.priority]),
     ]
     for label, value in rows:
         text(left, y, label, f_bold)

@@ -101,6 +101,7 @@ main { padding: 26px 0 40px; }
 .stat .v .money { font-size: 19px; }
 .stat .n { font-size: 12px; color: var(--ink-soft); }
 .stat.tone-warn { border-left: 3px solid var(--warn); }
+.stat.tone-bad { border-left: 3px solid var(--bad); }
 .stat.tone-ok { border-left: 3px solid var(--ok); }
 
 /* --- tabel --- */

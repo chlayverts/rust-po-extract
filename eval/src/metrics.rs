@@ -152,6 +152,18 @@ pub struct Report {
     /// Dokumen yang dilewati (berkas tidak terbaca / provider menolak). Dilaporkan agar
     /// penyebut metrik tidak tampak lebih besar daripada jumlah dokumen yang benar-benar diuji.
     pub skipped: u64,
+    /// --- Deteksi prioritas mendesak (E7) ---
+    /// Dokumen yang di ground truth **mendesak**.
+    pub urgent_truth: u64,
+    /// Dari jumlah itu, yang juga dinyatakan mendesak oleh sistem.
+    pub urgent_detected: u64,
+    /// Dokumen normal yang **salah** dinyatakan mendesak (alarm palsu).
+    pub urgent_false: u64,
+    /// Dokumen normal menurut ground truth.
+    pub normal_truth: u64,
+    /// Hubungan label prioritas LLM vs label yang terbaca di dokumen.
+    pub priority_agree: u64,
+    pub priority_conflict: u64,
 }
 
 impl Report {
@@ -246,12 +258,73 @@ impl Report {
         }
     }
 
+    /// Recall deteksi dokumen mendesak. `None` bila dataset tidak punya dokumen mendesak —
+    /// "tidak ada yang perlu dideteksi" bukan "deteksi sempurna".
+    pub fn urgent_recall(&self) -> Option<f64> {
+        if self.urgent_truth == 0 {
+            None
+        } else {
+            Some(self.urgent_detected as f64 / self.urgent_truth as f64)
+        }
+    }
+
+    /// Presisi deteksi: dari semua dokumen yang **disebut** sistem mendesak, berapa yang
+    /// memang mendesak menurut ground truth.
+    pub fn urgent_precision(&self) -> Option<f64> {
+        let disebut = self.urgent_detected + self.urgent_false;
+        if disebut == 0 {
+            None
+        } else {
+            Some(self.urgent_detected as f64 / disebut as f64)
+        }
+    }
+
+    /// Akurasi biner deteksi prioritas atas seluruh dokumen yang dibandingkan.
+    pub fn urgent_accuracy(&self) -> Option<f64> {
+        let total = self.urgent_truth + self.normal_truth;
+        if total == 0 {
+            None
+        } else {
+            Some((self.urgent_detected + (self.normal_truth - self.urgent_false)) as f64
+                / total as f64)
+        }
+    }
+
     pub fn document_success_rate(&self) -> f64 {
         if self.documents == 0 {
             0.0
         } else {
             self.documents_exact as f64 / self.documents as f64
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_prioritas {
+    use super::Report;
+
+    #[test]
+    fn recall_dan_presisi_prioritas_dihitung_dari_penyebut_yang_benar() {
+        let mut r = Report::default();
+        r.urgent_truth = 10;
+        r.urgent_detected = 8; // 8 dari 10 dokumen mendesak ditemukan
+        r.urgent_false = 2; // 2 dokumen normal disebut mendesak
+        r.normal_truth = 30; // 28 sisanya benar disebut normal
+
+        assert_eq!(r.urgent_recall(), Some(0.8));
+        // Presisi memakai penyebut "yang disebut sistem mendesak" (8+2), bukan 10.
+        assert_eq!(r.urgent_precision(), Some(0.8));
+        assert_eq!(r.urgent_accuracy(), Some(0.9));
+    }
+
+    #[test]
+    fn dataset_tanpa_dokumen_mendesak_tidak_menghasilkan_recall_sempurna() {
+        // Regresi halus: 0/0 harus `None`, bukan 1.0. Kalau tidak, dataset yang tidak
+        // punya satu pun dokumen mendesak akan menampilkan "recall 100%".
+        let r = Report::default();
+        assert_eq!(r.urgent_recall(), None);
+        assert_eq!(r.urgent_precision(), None);
+        assert_eq!(r.urgent_accuracy(), None);
     }
 }
 

@@ -117,6 +117,23 @@ pub fn status_badge(status: &str) -> String {
     )
 }
 
+/// Badge prioritas dokumen.
+///
+/// Sengaja memakai teks, bukan hanya warna: dokumen mendesak harus tetap terbedakan saat
+/// dicetak hitam-putih atau dibaca oleh pengguna dengan buta warna. Atribut `data-priority`
+/// dipakai uji e2e untuk memeriksa urutan antrean tanpa bergantung pada CSS.
+pub fn priority_badge(priority: &str) -> String {
+    match priority {
+        "urgent" => "<span class=\"badge danger\" data-priority=\"urgent\">mendesak</span>".into(),
+        "normal" => "<span class=\"badge\" data-priority=\"normal\">normal</span>".into(),
+        other => format!(
+            "<span class=\"badge\" data-priority=\"{}\">{}</span>",
+            esc(other),
+            esc(other)
+        ),
+    }
+}
+
 /// Halaman galat sederhana.
 pub fn error_page(status_code: u16, title: &str, detail: &str, session: Option<&SessionView>) -> String {
     let body = format!(
@@ -184,6 +201,19 @@ mod tests {
         }
         // status tak dikenal tetap ditampilkan, bukan panik
         assert!(status_badge("entah").contains("entah"));
+    }
+
+    #[test]
+    fn badge_prioritas_selalu_memuat_teks_dan_atribut() {
+        let mendesak = priority_badge("urgent");
+        assert!(mendesak.contains("data-priority=\"urgent\""));
+        assert!(mendesak.contains("mendesak"));
+        // Teks harus ada: warna saja tidak terbaca saat dicetak hitam-putih.
+        assert!(!mendesak.contains("badge danger\"></span>"));
+
+        assert!(priority_badge("normal").contains("data-priority=\"normal\""));
+        // Nilai tak dikenal tetap ditampilkan, tidak panik dan tidak disembunyikan.
+        assert!(priority_badge("entah").contains("entah"));
     }
 
     #[test]

@@ -105,8 +105,8 @@ pub async fn insert_po(pool: &SqlitePool, new: &NewPurchaseOrder) -> Result<i64,
         "INSERT INTO purchase_orders
            (po_number, po_date, supplier_id, buyer_name, buyer_npwp, subtotal, tax_rate,
             tax_amount, shipping, discount, total_amount, currency, payment_terms,
-            delivery_date, notes, status, created_by)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+            delivery_date, notes, priority, priority_source, status, created_by)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
     )
     .bind(&new.po_number)
     .bind(new.po_date.format("%Y-%m-%d").to_string())
@@ -123,6 +123,8 @@ pub async fn insert_po(pool: &SqlitePool, new: &NewPurchaseOrder) -> Result<i64,
     .bind(&new.payment_terms)
     .bind(new.delivery_date.map(|d| d.format("%Y-%m-%d").to_string()))
     .bind(&new.notes)
+    .bind(new.priority.as_str())
+    .bind(new.priority_source.to_db())
     .bind(&new.status)
     .bind(new.created_by)
     .execute(&mut *tx)
@@ -206,6 +208,31 @@ pub const PO_STATUSES: [&str; 6] = [
     "approved",
     "rejected",
 ];
+
+/// Tetapkan prioritas PO. Hanya dipakai untuk penetapan **manual** oleh operator; hasil
+/// bacaan mesin masuk lewat `insert_po` bersama field lain.
+///
+/// Menaikkan ke `urgent` selalu boleh (dokumen hanya diperiksa lebih awal), sedangkan
+/// penurunan ke `normal` sengaja tidak dibatasi kode — keputusan politik pengadaan,
+/// bukan keputusan sistem. Yang dijaga: setiap perubahan harus lewat jalur ini supaya
+/// `priority_source` ikut tercatat dan tidak ada nilai `urgent` tanpa asal-usul.
+pub async fn set_priority(
+    pool: &SqlitePool,
+    po_id: i64,
+    priority: po_core::Priority,
+    source: po_core::PrioritySource,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE purchase_orders SET priority = ?1, priority_source = ?2,
+         updated_at = datetime('now') WHERE id = ?3",
+    )
+    .bind(priority.as_str())
+    .bind(source.to_db())
+    .bind(po_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 pub async fn set_status(pool: &SqlitePool, po_id: i64, status: &str) -> Result<(), DbError> {
     if !PO_STATUSES.contains(&status) {
@@ -500,25 +527,10 @@ pub async fn list_pos(
     filter: &PoFilter,
 ) -> Result<Vec<PoListEntry>, DbError> {
     let mut sql = String::from("SELECT po.* FROM purchase_orders po");
-    let mut conditions: Vec<String> = Vec::new();
-
-    if filter.status.is_some() {
-        conditions.push("po.status = ?".to_string());
-    }
-    if filter.search.is_some() {
-        conditions.push("po.po_number LIKE ?".to_string());
-    }
-    if filter.date_from.is_some() {
-        conditions.push("po.po_date >= ?".to_string());
-    }
-    if filter.date_to.is_some() {
-        conditions.push("po.po_date <= ?".to_string());
-    }
-    if !conditions.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&conditions.join(" AND "));
-    }
-    sql.push_str(" ORDER BY po.po_date DESC, po.id DESC LIMIT ? OFFSET ?");
+    sql.push_str(&filter.where_clause());
+    // Mendesak selalu di atas, berapa pun tanggalnya: itulah inti fitur prioritas.
+    // Urutan kedua tetap tanggal terbaru supaya antrean normal tidak berubah perilakunya.
+    sql.push_str(" ORDER BY (po.priority = 'urgent') DESC, po.po_date DESC, po.id DESC LIMIT ? OFFSET ?");
 
     let mut q = sqlx::query_as::<_, PurchaseOrderRow>(&sql);
     if let Some(status) = &filter.status {
@@ -532,6 +544,9 @@ pub async fn list_pos(
     }
     if let Some(to) = &filter.date_to {
         q = q.bind(to);
+    }
+    if let Some(p) = filter.priority {
+        q = q.bind(p.as_str());
     }
     q = q.bind(filter.limit).bind(filter.offset);
 
@@ -559,8 +574,46 @@ pub struct PoFilter {
     pub search: Option<String>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
+    /// `Some(Priority::Urgent)` → hanya dokumen mendesak.
+    pub priority: Option<po_core::Priority>,
     pub limit: i64,
     pub offset: i64,
+}
+
+impl PoFilter {
+    /// Kondisi `WHERE` yang dipakai **bersama** oleh `list_pos` dan `count_pos`.
+    ///
+    /// Dulu keduanya menyusun kondisi sendiri-sendiri; begitu satu filter ditambahkan di
+    /// satu tempat saja, jumlah baris tidak lagi cocok dengan isi halaman dan paginasi
+    /// menampilkan halaman kosong di ujung. Sekarang hanya ada satu sumber.
+    fn conditions(&self) -> Vec<&'static str> {
+        let mut c = Vec::new();
+        if self.status.is_some() {
+            c.push("po.status = ?");
+        }
+        if self.search.is_some() {
+            c.push("po.po_number LIKE ?");
+        }
+        if self.date_from.is_some() {
+            c.push("po.po_date >= ?");
+        }
+        if self.date_to.is_some() {
+            c.push("po.po_date <= ?");
+        }
+        if self.priority.is_some() {
+            c.push("po.priority = ?");
+        }
+        c
+    }
+
+    fn where_clause(&self) -> String {
+        let c = self.conditions();
+        if c.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", c.join(" AND "))
+        }
+    }
 }
 
 impl PoFilter {
@@ -576,23 +629,7 @@ impl PoFilter {
 /// Hitung jumlah PO yang cocok dengan filter (untuk paginasi).
 pub async fn count_pos(pool: &SqlitePool, filter: &PoFilter) -> Result<i64, DbError> {
     let mut sql = String::from("SELECT COUNT(*) FROM purchase_orders po");
-    let mut conditions: Vec<String> = Vec::new();
-    if filter.status.is_some() {
-        conditions.push("po.status = ?".to_string());
-    }
-    if filter.search.is_some() {
-        conditions.push("po.po_number LIKE ?".to_string());
-    }
-    if filter.date_from.is_some() {
-        conditions.push("po.po_date >= ?".to_string());
-    }
-    if filter.date_to.is_some() {
-        conditions.push("po.po_date <= ?".to_string());
-    }
-    if !conditions.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&conditions.join(" AND "));
-    }
+    sql.push_str(&filter.where_clause());
 
     let mut q = sqlx::query_as::<_, (i64,)>(&sql);
     if let Some(status) = &filter.status {
@@ -606,6 +643,9 @@ pub async fn count_pos(pool: &SqlitePool, filter: &PoFilter) -> Result<i64, DbEr
     }
     if let Some(to) = &filter.date_to {
         q = q.bind(to);
+    }
+    if let Some(p) = filter.priority {
+        q = q.bind(p.as_str());
     }
     Ok(q.fetch_one(pool).await?.0)
 }
@@ -688,10 +728,27 @@ pub struct DashboardStats {
     pub mean_confidence: Option<f64>,
     pub audit_corrections: i64,
     pub audit_accepted: i64,
+    /// PO bertanda mendesak yang menunggu tinjauan. Ditampilkan terpisah di dasbor:
+    /// "12 menunggu tinjauan" tidak memberi tahu apakah ada yang harus didahulukan.
+    pub urgent_waiting: i64,
+}
+
+/// Jumlah PO mendesak yang masih menunggu tinjauan — angka yang dipakai dasbor untuk
+/// memutuskan apakah perlu peringatan. Dihitung terpisah dari `list_pos` karena dasbor
+/// menampilkan **seluruh** antrean mendesak, bukan satu halaman.
+pub async fn urgent_waiting(pool: &SqlitePool) -> Result<i64, DbError> {
+    let row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM purchase_orders
+         WHERE priority = 'urgent' AND status = 'needs_review'",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0)
 }
 
 pub async fn dashboard_stats(pool: &SqlitePool) -> Result<DashboardStats, DbError> {
     let counts = count_by_status(pool).await?;
+    let urgent_waiting = urgent_waiting(pool).await?;
     let (total_po, total_value): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), COALESCE(SUM(total_amount), 0) FROM purchase_orders",
     )
@@ -730,6 +787,7 @@ pub async fn dashboard_stats(pool: &SqlitePool) -> Result<DashboardStats, DbErro
         mean_confidence,
         audit_corrections,
         audit_accepted,
+        urgent_waiting,
     })
 }
 
@@ -784,6 +842,19 @@ pub async fn update_po_from_review(
             changes.push(("notes".into(), old, v.clone()));
             set_clause.push("notes = ?".into());
             text_binds.push(v.clone());
+        }
+    }
+    if let Some(v) = patch.priority {
+        let old = po_core::Priority::from_db_lenient(Some(current.priority.as_str()));
+        if v != old {
+            // Dua kolom sekaligus: nilainya **dan** asal-usulnya. Mengubah prioritas
+            // tanpa memperbarui sumbernya akan membuat baris lama tetap mengaku
+            // "terbaca dari dokumen" padahal manusia yang menetapkannya.
+            changes.push(("priority".into(), old.to_string(), v.to_string()));
+            set_clause.push("priority = ?".into());
+            text_binds.push(v.as_str().to_string());
+            set_clause.push("priority_source = ?".into());
+            text_binds.push("manual".to_string());
         }
     }
 
@@ -925,6 +996,9 @@ pub async fn update_po_from_review(
 #[derive(Debug, Clone, Default)]
 pub struct PoPatch {
     pub po_number: Option<String>,
+    /// Prioritas hasil tindakan manusia di halaman tinjauan. Bila diisi, asal-usulnya
+    /// selalu dicatat sebagai `manual` — operator yang memutuskan, bukan mesin.
+    pub priority: Option<po_core::Priority>,
     pub po_date: Option<String>,
     pub payment_terms: Option<String>,
     pub notes: Option<String>,

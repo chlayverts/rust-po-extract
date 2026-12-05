@@ -5,7 +5,7 @@ use axum::response::Html;
 
 use crate::web::auth_mw::{view_of, CurrentUser};
 use crate::web::handlers::WebError;
-use crate::web::templates::{esc, layout, status_badge};
+use crate::web::templates::{esc, layout, priority_badge, status_badge};
 use crate::web::AppState;
 
 pub async fn dashboard(
@@ -19,7 +19,9 @@ pub async fn dashboard(
 
     let stats = po_db::repo::dashboard_stats(&state.db).await?;
 
-    // Antrean tinjauan: yang berstatus needs_review, terbaru dulu.
+    // Antrean tinjauan: yang berstatus needs_review, **mendesak lebih dulu** lalu
+    // tanggal terbaru (urutan ini dijaga `repo::list_pos`, bukan disusun di sini —
+    // kalau disusun di sini, tabel /po dan dasbor bisa berbeda urutan).
     let mut filter = po_db::repo::PoFilter::page(1, 8);
     filter.status = Some("needs_review".to_string());
     let queue = po_db::repo::list_pos(&state.db, &filter).await?;
@@ -59,6 +61,19 @@ pub async fn dashboard(
         "butuh keputusan operator",
         "tone-warn",
     ));
+    // Kartu prioritas: angka "menunggu tinjauan" tidak memberi tahu apakah ada yang
+    // harus didahulukan. Nol ditampilkan sebagai nol (bukan "—") karena itu kabar baik
+    // yang perlu terlihat.
+    body.push_str(&card(
+        "Mendesak di antrean",
+        stats.urgent_waiting.to_string(),
+        "PO bertanda SEGERA",
+        if stats.urgent_waiting > 0 {
+            "tone-bad"
+        } else {
+            "tone-ok"
+        },
+    ));
     body.push_str(&card(
         "Diterima otomatis",
         stats.auto_accepted.to_string(),
@@ -92,6 +107,14 @@ pub async fn dashboard(
         "<li>Status <em>disetujui</em> saat ini {} dokumen.</li>",
         stats.approved
     ));
+    if stats.urgent_waiting > 0 {
+        body.push_str(&format!(
+            "<li class=\"warn-text\"><strong>{} PO mendesak</strong> menunggu tinjauan. \
+             Antrean di bawah sudah mendahulukannya; tautan \"Lihat semua\" memakai urutan \
+             yang sama.</li>",
+            stats.urgent_waiting
+        ));
+    }
     if stats.failed_jobs > 0 {
         body.push_str(&format!(
             "<li class=\"warn-text\">{} pekerjaan ekstraksi gagal — periksa log pipeline.</li>",
@@ -107,7 +130,7 @@ pub async fn dashboard(
     if queue.is_empty() {
         body.push_str("<p class=\"empty\">Tidak ada PO yang menunggu tinjauan. 🎉</p>");
     } else {
-        body.push_str("<table class=\"tbl\"><thead><tr><th>Nomor PO</th><th>Tanggal</th><th>Pemasok</th><th class=\"num\">Total</th><th>Status</th><th></th></tr></thead><tbody>");
+        body.push_str("<table class=\"tbl\"><thead><tr><th>Nomor PO</th><th>Prioritas</th><th>Tanggal</th><th>Pemasok</th><th class=\"num\">Total</th><th>Status</th><th></th></tr></thead><tbody>");
         for entry in &queue {
             let po = &entry.po;
             body.push_str("<tr>");
@@ -116,6 +139,7 @@ pub async fn dashboard(
                 po.id,
                 esc(&po.po_number)
             ));
+            body.push_str(&format!("<td>{}</td>", priority_badge(&po.priority)));
             body.push_str(&format!("<td>{}</td>", esc(&po.po_date)));
             body.push_str(&format!(
                 "<td>{}</td>",

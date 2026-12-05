@@ -7,7 +7,7 @@ use axum::response::Html;
 
 use crate::web::auth_mw::{view_of, CurrentUser};
 use crate::web::handlers::WebError;
-use crate::web::templates::{esc, layout, status_badge};
+use crate::web::templates::{esc, layout, priority_badge, status_badge};
 use crate::web::AppState;
 
 const PER_PAGE: i64 = 20;
@@ -47,9 +47,15 @@ pub async fn po_list(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && s.len() <= 100);
 
+    // Filter prioritas: hanya dua nilai sah. Nilai lain (termasuk "semua") diabaikan,
+    // sehingga URL aneh tidak menghasilkan daftar kosong yang membingungkan.
+    let priority_raw = params.get("priority").map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    let priority = po_core::Priority::parse(&priority_raw);
+
     let mut filter = po_db::repo::PoFilter::page(page, PER_PAGE);
     filter.status = status.clone();
     filter.search = search.clone();
+    filter.priority = priority;
 
     let total = po_db::repo::count_pos(&state.db, &filter).await?;
     let rows = po_db::repo::list_pos(&state.db, &filter).await?;
@@ -81,6 +87,19 @@ pub async fn po_list(
         ));
     }
     body.push_str("</select></div>");
+    body.push_str("<div class=\"field\"><label for=\"priority\">Prioritas</label>");
+    body.push_str("<select id=\"priority\" name=\"priority\"><option value=\"\">Semua prioritas</option>");
+    for (val, label) in [("urgent", "Mendesak saja"), ("normal", "Normal saja")] {
+        let sel = if priority.map(|p| p.as_str()) == Some(val) {
+            " selected"
+        } else {
+            ""
+        };
+        body.push_str(&format!(
+            "<option value=\"{val}\"{sel}>{label}</option>"
+        ));
+    }
+    body.push_str("</select></div>");
     body.push_str("<div class=\"field actions\"><button class=\"btn\" type=\"submit\">Terapkan</button>");
     body.push_str("<a class=\"btn ghost\" href=\"/po\">Reset</a></div>");
     body.push_str("</form>");
@@ -89,7 +108,7 @@ pub async fn po_list(
         body.push_str("<section class=\"card\"><p class=\"empty\">Tidak ada PO yang cocok. Coba longgarkan filter.</p></section>");
     } else {
         body.push_str("<section class=\"card\"><table class=\"tbl\"><thead><tr>");
-        body.push_str("<th>Nomor PO</th><th>Tanggal</th><th>Pemasok</th>");
+        body.push_str("<th>Nomor PO</th><th>Prioritas</th><th>Tanggal</th><th>Pemasok</th>");
         body.push_str("<th class=\"num\">Subtotal</th><th class=\"num\">PPN</th><th class=\"num\">Total</th>");
         body.push_str("<th>Status</th><th></th></tr></thead><tbody>");
         for entry in &rows {
@@ -100,6 +119,7 @@ pub async fn po_list(
                 po.id,
                 esc(&po.po_number)
             ));
+            body.push_str(&format!("<td>{}</td>", priority_badge(&po.priority)));
             body.push_str(&format!("<td>{} </td>", esc(&po.po_date)));
             body.push_str(&format!(
                 "<td>{}</td>",
@@ -130,6 +150,9 @@ pub async fn po_list(
                 }
                 if let Some(q) = &search {
                     url.push_str(&format!("&q={}", urlencode(q)));
+                }
+                if let Some(p) = priority {
+                    url.push_str(&format!("&priority={}", p.as_str()));
                 }
                 format!("<a class=\"btn ghost small\" href=\"{url}\">{label}</a>")
             };

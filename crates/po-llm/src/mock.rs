@@ -281,6 +281,12 @@ pub fn heuristic_extract(ocr_text: &str) -> Value {
 
     let items = heuristic_items(ocr_text);
 
+    // Prioritas dibaca dari label yang **tercetak** (banner "SEGERA" atau baris
+    // "Prioritas : ..."). Bila tidak ada label sama sekali, hasilnya null — bukan
+    // "normal": baseline yang tidak bisa membedakan "tidak disebut" dari "tidak
+    // mendesak" akan terlihat sempurna pada dokumen normal tanpa alasan.
+    let priority = po_core::priority::read_priority(ocr_text);
+
     json!({
         "po_number": po_number,
         "po_date": po_date,
@@ -303,6 +309,11 @@ pub fn heuristic_extract(ocr_text: &str) -> Value {
         "payment_terms": labeled_text(ocr_text, &["syarat pembayaran", "syarat", "termin", "payment"]),
         "delivery_date": Value::Null,
         "notes": Value::Null,
+        "priority": if priority.mentioned {
+            json!(priority.priority.as_str())
+        } else {
+            Value::Null
+        },
     })
 }
 
@@ -509,6 +520,7 @@ fn perturb(gt: Value, p: Perturbation, doc_dir: &Path) -> Value {
             "payment_terms",
             "delivery_date",
             "notes",
+            "priority",
         ] {
             new.insert(
                 key.to_string(),
@@ -645,6 +657,28 @@ Syarat Pembayaran : 30 hari setelah invoice";
             .filter(|f| f.severity == po_core::validate::Severity::Critical)
             .collect();
         assert!(kritis.is_empty(), "temuan kritis: {kritis:#?}");
+    }
+
+    #[tokio::test]
+    async fn heuristik_membaca_prioritas_mendesak() {
+        let teks = "\
+*** SEGERA - PRIORITAS TINGGI ***
+PURCHASE ORDER
+No. PO : PO/2026/00123
+Prioritas : SEGERA (mendesak)
+TOTAL Rp 2.519.700";
+        let out = MockProvider::deterministic().extract(teks).await.unwrap();
+        let v: Value = serde_json::from_str(&out.raw).unwrap();
+        assert_eq!(v["priority"], "urgent");
+    }
+
+    #[tokio::test]
+    async fn heuristik_tidak_menebak_normal_tanpa_label() {
+        // SAMPLE (di atas) tidak memuat baris Prioritas: baseline harus menjawab null,
+        // dan nilainya menjadi `Normal` hanya setelah normalisasi.
+        let out = MockProvider::deterministic().extract(SAMPLE).await.unwrap();
+        let v: Value = serde_json::from_str(&out.raw).unwrap();
+        assert!(v["priority"].is_null(), "priority = {}", v["priority"]);
     }
 
     #[test]

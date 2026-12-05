@@ -39,6 +39,12 @@ Keluaran Anda akan langsung diproses mesin, sehingga kesalahan format = kegagala
     ("No", "Deskripsi", "Qty", "Harga"), baris subtotal, atau baris pajak.
 11. Jika kolom tabel bergeser (harga masuk ke deskripsi), pisahkan berdasarkan tipe:
     deskripsi = teks, qty = angka kecil tanpa pemisah ribuan, unit_price = angka besar.
+12. PRIORITAS: isi `priority` dengan "urgent" bila dokumen memuat penanda mendesak —
+    banner "SEGERA"/"URGENT"/"PRIORITAS TINGGI" di kop, atau baris "Prioritas : SEGERA".
+    Isi "normal" bila dokumen **menyatakan** normal (mis. "Prioritas : Normal").
+    Isi null bila tidak ada keterangan prioritas sama sekali. JANGAN menyimpulkan
+    prioritas dari besarnya nominal, tenggat pengiriman yang dekat, atau nada catatan —
+    hanya dari penanda yang tertulis.')
 
 ### CONTOH (few-shot)
 
@@ -58,11 +64,13 @@ OUTPUT:
 "items":[{"line_no":1,"description":"Kabel NYM 2x1.5 mm","qty":100,"unit":"meter","unit_price":12500,"line_total":1250000},
          {"line_no":2,"description":"MCB 10A Schneider","qty":12,"unit":"pcs","unit_price":85000,"line_total":1020000}],
 "subtotal":2270000,"tax_rate":0.11,"tax_amount":249700,"shipping":null,"discount":null,
-"total_amount":2519700,"currency":"IDR","payment_terms":null,"delivery_date":null,"notes":null}
+"total_amount":2519700,"currency":"IDR","payment_terms":null,"delivery_date":null,"notes":null,
+"priority":null}
 
 ### SKEMA
 Sama seperti v1 (po_number, po_date, supplier{}, buyer{}, items[], subtotal, tax_rate,
-tax_amount, shipping, discount, total_amount, currency, payment_terms, delivery_date, notes).
+tax_amount, shipping, discount, total_amount, currency, payment_terms, delivery_date, notes)
+ditambah `priority` ("urgent" | "normal" | null).
 
 ## USER
 

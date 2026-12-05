@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 use crate::web::auth_mw::{view_of, CurrentUser};
 use crate::web::handlers::{parse_id, WebError};
-use crate::web::templates::{confidence_badge, esc, layout, status_badge};
+use crate::web::templates::{confidence_badge, esc, layout, priority_badge, status_badge};
 use crate::web::AppState;
 use po_db::models::{ExtractionFieldRow, PoItemRow};
 
@@ -71,10 +71,11 @@ pub async fn review_form(
     let mut body = String::with_capacity(16384);
     body.push_str("<section class=\"pagehead\"><div>");
     body.push_str(&format!(
-        "<h1>Tinjau {}</h1><p class=\"sub\">Tanggal {} · {}</p></div>",
+        "<h1>Tinjau {}</h1><p class=\"sub\">Tanggal {} · {} · {}</p></div>",
         esc(&po.po_number),
         esc(&po.po_date),
-        status_badge(&po.status)
+        status_badge(&po.status),
+        priority_badge(&po.priority)
     ));
     body.push_str(&format!(
         "<div class=\"head-actions\"><a class=\"btn ghost\" href=\"/po/{}\">Lihat detail</a></div></section>",
@@ -122,6 +123,19 @@ pub async fn review_form(
     }
     body.push_str("<p class=\"sub\">Aturan sistem: hasil ekstraksi <strong>tidak pernah</strong> langsung berstatus disetujui. Persetujuan hanya diberikan manusia lewat tombol di bawah.</p>");
     body.push_str("</section>");
+
+    // Prioritas: tampilkan **dasar** penetapannya, bukan hanya nilainya. Operator yang
+    // melihat "mendesak" tanpa asal-usul tidak bisa menilai apakah tanda itu benar.
+    // Bila job terakhir menyebut prioritas berbeda dari yang tersimpan, itu ditampilkan
+    // sebagai peringatan — bukan diselesaikan diam-diam.
+    {
+        let sumber_teks = priority_basis(po.priority_source.as_deref());
+        body.push_str(&format!(
+            "<div class=\"flash info\" role=\"status\">Prioritas: {} {}.</div>",
+            priority_badge(&po.priority),
+            esc(sumber_teks)
+        ));
+    }
 
     if let Some(notice) = params.get("ok") {
         let msg = match notice.as_str() {
@@ -192,7 +206,24 @@ pub async fn review_form(
         };
         body.push_str(&field_row(&fields, name, label, "text", &current, read_only));
     }
-    body.push_str("</div></section>");
+    body.push_str("</div>");
+    // Prioritas memakai `<select>`, bukan kolom teks: nilainya hanya dua, dan salah ketik
+    // di sini mengubah urutan antrean seluruh tim — bukan sekadar mengoreksi satu angka.
+    // `priority_source` diperbarui otomatis menjadi `manual` saat nilainya diubah.
+    body.push_str(&format!(
+        "<div class=\"row\"><label for=\"f_priority\">Prioritas</label>\
+         <div class=\"machine\"><span class=\"muted\">dasar: {}</span></div>\
+         <select id=\"f_priority\" name=\"priority\"{}>\
+         <option value=\"\">(tidak diubah)</option>\
+         <option value=\"normal\"{sel_normal}>Normal</option>\
+         <option value=\"urgent\"{sel_urgent}>Mendesak (SEGERA)</option>\
+         </select></div>",
+        esc(priority_basis(po.priority_source.as_deref())),
+        if read_only { " disabled" } else { "" },
+        sel_normal = if po.priority == "normal" { " selected" } else { "" },
+        sel_urgent = if po.priority == "urgent" { " selected" } else { "" },
+    ));
+    body.push_str("</section>");
 
     body.push_str("<section class=\"card\"><h2>Nominal</h2><div class=\"rows\">");
     for (name, label) in MONEY_FIELDS {
@@ -255,6 +286,16 @@ pub async fn review_form(
 }
 
 /// Satu baris field: label, nilai mesin, input koreksi.
+/// Label dasar penetapan prioritas, dipakai di halaman tinjauan.
+fn priority_basis(source: Option<&str>) -> &'static str {
+    match po_core::PrioritySource::from_db(source) {
+        po_core::PrioritySource::Dokumen => "terbaca dari dokumen",
+        po_core::PrioritySource::Manual => "ditetapkan manual",
+        po_core::PrioritySource::Dataset => "dataset sintetis",
+        po_core::PrioritySource::TidakDiketahui => "tidak diketahui",
+    }
+}
+
 fn field_row(
     fields: &[ExtractionFieldRow],
     name: &str,
@@ -380,6 +421,7 @@ pub async fn review_submit(
         && patch.shipping.is_none()
         && patch.discount.is_none()
         && patch.total_amount.is_none()
+        && patch.priority.is_none()
     {
         return Ok(Redirect::to(&format!("/po/{po_id}/review")).into_response());
     }
@@ -463,6 +505,15 @@ fn build_patch(
     if let Some(v) = text("notes") {
         if Some(&v) != po.notes.as_ref() {
             patch.notes = Some(v);
+        }
+    }
+    // Prioritas manual. Nilai di luar daftar ditolak (bukan diabaikan): operator yang
+    // salah pilih harus tahu, karena efeknya mengubah urutan antrean seluruh tim.
+    if let Some(v) = text("priority") {
+        let p = po_core::Priority::parse(&v)
+            .ok_or_else(|| WebError::BadRequest(format!("Prioritas '{v}' tidak dikenal")))?;
+        if p != po_core::Priority::from_db_lenient(Some(po.priority.as_str())) {
+            patch.priority = Some(p);
         }
     }
 

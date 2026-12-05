@@ -17,6 +17,7 @@ use crate::normalize::{
     clean_text, normalize_po_number, normalize_supplier_name, normalize_unit, split_qty_unit,
 };
 use crate::npwp::normalize_npwp;
+use crate::priority::Priority;
 
 fn non_empty(s: &Option<String>) -> Option<String> {
     s.as_ref()
@@ -44,6 +45,12 @@ pub struct RawExtraction {
     pub payment_terms: Option<String>,
     pub delivery_date: Option<String>,
     pub notes: Option<String>,
+    /// Prioritas yang **dinyatakan LLM** (`"urgent"`/`"normal"`/null).
+    ///
+    /// Ini bukan keputusan akhir: pipeline membandingkannya dengan label yang benar-benar
+    /// terbaca di dokumen (lihat [`crate::priority::decide`]). Null berarti LLM tidak
+    /// menyebutnya — bukan berarti dokumen normal.
+    pub priority: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -95,6 +102,9 @@ pub struct NormalizedPo {
     pub payment_terms: Option<String>,
     pub delivery_date: Option<NaiveDate>,
     pub notes: Option<String>,
+    /// Prioritas menurut hasil ekstraksi. `Normal` bila tidak disebut — pemanggil yang
+    /// punya teks dokumen wajib memakai [`crate::priority::decide`] untuk keputusan akhir.
+    pub priority: Priority,
     /// Catatan selama normalisasi (mis. "NPWP 14 digit ditolak"). Ditampilkan di UI,
     /// bukan sebagai error — ini jejak transparansi pemrosesan.
     pub warnings: Vec<String>,
@@ -320,6 +330,17 @@ impl RawExtraction {
             .filter(|c| !c.is_empty())
             .unwrap_or_else(|| "IDR".to_string());
 
+        let priority = match self.priority.as_deref().map(str::trim) {
+            Some(raw) if !raw.is_empty() => match Priority::parse(raw) {
+                Some(p) => p,
+                None => {
+                    warnings.push(format!("Prioritas tidak dikenali: {raw:?}"));
+                    Priority::Normal
+                }
+            },
+            _ => Priority::Normal,
+        };
+
         NormalizedPo {
             po_number,
             po_date,
@@ -336,6 +357,7 @@ impl RawExtraction {
             payment_terms: non_empty(&self.payment_terms),
             delivery_date: non_empty(&self.delivery_date).and_then(|d| parse_date(&d)),
             notes: non_empty(&self.notes),
+            priority,
             warnings,
         }
     }
@@ -528,6 +550,34 @@ mod tests {
         let po = raw.normalize();
         assert_eq!(po.items[0].qty, Some(100.0));
         assert_eq!(po.items[0].unit.as_deref(), Some("meter"));
+    }
+
+    #[test]
+    fn prioritas_urgent_dibaca_dari_json_llm() {
+        let raw: RawExtraction =
+            serde_json::from_str(r#"{"po_number": "PO/2026/1", "priority": "urgent"}"#).unwrap();
+        assert_eq!(raw.normalize().priority, Priority::Urgent);
+    }
+
+    #[test]
+    fn prioritas_tidak_disebut_berarti_normal_tanpa_peringatan() {
+        // Field ini opsional: JSON lama (sebelum fitur prioritas) harus tetap sah, dan
+        // ketiadaan label tidak boleh menghasilkan peringatan — kalau tidak, setiap
+        // dokumen normal akan tampak bermasalah di halaman tinjauan.
+        let raw: RawExtraction = serde_json::from_str(r#"{"po_number": "PO/2026/1"}"#).unwrap();
+        let po = raw.normalize();
+        assert_eq!(po.priority, Priority::Normal);
+        assert!(po.warnings.is_empty());
+    }
+
+    #[test]
+    fn prioritas_tak_dikenal_jadi_peringatan_bukan_tebakan() {
+        let raw: RawExtraction =
+            serde_json::from_str(r#"{"priority": "sangat penting sekali"}"#).unwrap();
+        let po = raw.normalize();
+        assert_eq!(po.priority, Priority::Normal);
+        assert_eq!(po.warnings.len(), 1);
+        assert!(po.warnings[0].contains("Prioritas"));
     }
 
     #[test]

@@ -60,6 +60,10 @@ pub struct PurchaseOrderRow {
     pub payment_terms: Option<String>,
     pub delivery_date: Option<String>,
     pub notes: Option<String>,
+    /// `'normal'` | `'urgent'` (migrasi 0003).
+    pub priority: String,
+    /// `'dokumen'` | `'manual'` | `'dataset'` | NULL bila tidak diketahui.
+    pub priority_source: Option<String>,
     pub status: String,
     pub created_by: Option<i64>,
     pub created_at: String,
@@ -159,6 +163,8 @@ pub struct NewPurchaseOrder {
     pub payment_terms: Option<String>,
     pub delivery_date: Option<NaiveDate>,
     pub notes: Option<String>,
+    pub priority: po_core::Priority,
+    pub priority_source: po_core::PrioritySource,
     pub status: String,
     pub created_by: Option<i64>,
     pub items: Vec<NewPoItem>,
@@ -223,6 +229,11 @@ pub fn row_to_normalized(
             .as_ref()
             .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
         notes: po.notes.clone(),
+        // Prioritas bukan hasil ekstraksi ulang, tetapi keadaan yang **tersimpan**: ia
+        // dibawa supaya keputusan yang dibuat dari PO tersimpan (mis. urutan antrean)
+        // tidak perlu membaca database lagi. `priority_source` sengaja tidak ikut:
+        // `NormalizedPo` adalah bentuk nilai, bukan metadata asal-usul.
+        priority: po_core::Priority::from_db_lenient(Some(po.priority.as_str())),
         warnings: Vec::new(),
     }
 }
