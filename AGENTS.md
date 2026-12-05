@@ -33,8 +33,9 @@ cargo test --workspace # uji Rust (butuh toolchain; tidak tersedia di sandbox)
 ## Batas lingkungan
 
 - Sandbox agen **tidak** punya `cargo`/`rustc`. Verifikasi Rust dilakukan lewat CI
-  (GitHub Actions, 5 job). Jangan mengaku "sudah diuji" untuk hal yang hanya lolos di
-  kepala.
+  (GitHub Actions, 6 job: build+test, lint penasihat, verify-all, e2e web, tangkapan
+  layar, dan `eval-mock` yang hanya jalan lewat dispatch `simpan_eval=true`). Jangan
+  mengaku "sudah diuji" untuk hal yang hanya lolos di kepala.
 - Log job CI **tidak** bisa diunduh dari sandbox ini. Pakai anotasi check-run
   (`::notice`/`::warning` dari skrip) untuk melihat apa yang terjadi di dalam CI.
 - Venv di `/tmp` tidak bertahan antar sesi; buat ulang bila perlu.

@@ -88,9 +88,6 @@ class Baris:
     recall: float
     f1: float
     mean_confidence: float | None
-    # Hanya ada di bentuk gabungan; kosong pada keluaran biner.
-    percobaan: str = ""
-    dokumen: str = ""
 
 
 @dataclass
@@ -145,13 +142,6 @@ class Percobaan:
                 return 0.0
         return 2 * tp / (2 * tp + fp + fn)
 
-    def mikro_dari_manifest(self) -> bool:
-        """True bila angka mikro berasal dari manifest (tabel field tidak tersedia).
-
-        Dipakai untuk menandai sumber angka di dokumen: pembaca harus tahu apakah angka
-        dihitung ulang dari tabel atau dibaca dari ringkasan.
-        """
-        return not self.metrik
 
 
 # ---------------------------------------------------------------------------
@@ -195,8 +185,6 @@ def baca_metrics(path: Path) -> list[Baris]:
                             if (row.get("mean_confidence") or "").strip()
                             else None
                         ),
-                        percobaan=(row.get("percobaan") or "").strip(),
-                        dokumen=(row.get("dokumen") or "").strip(),
                     )
                 )
             except (TypeError, ValueError):
@@ -978,7 +966,6 @@ def _self_test() -> int:
             manifest={"result": {"f1_micro": 0.9173}},
         )
         cek("mikro F1 jatuh ke manifest", abs(p_manifest.micro_f1() - 0.9173) < 1e-9)
-        cek("ditandai berasal dari manifest", p_manifest.mikro_dari_manifest())
         p_tabel = Percobaan(
             kode="E0",
             label="uji",

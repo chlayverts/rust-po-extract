@@ -77,6 +77,12 @@ setup: setup-py
 setup-py:
 	python3 -m pip install -r tools/requirements.txt
 
+# Python yang melihat matplotlib: `.venv/bin/python` bila ada, selain itu `python3`.
+# Dua target membutuhkannya (`bab5`, `bab5-gambar`), dan keduanya harus memilih dengan
+# cara yang sama — dulu hanya `bab5` yang memilih, sehingga `make bab5-gambar` gagal
+# "No module named 'matplotlib'" pada mesin yang justru sudah menjalankan `make setup-venv`.
+PY_MPL = $(shell if [ -x .venv/bin/python ] && .venv/bin/python -c "import matplotlib" 2>/dev/null; then echo .venv/bin/python; else echo python3; fi)
+
 # Venv lokal. Dipakai bila `pip install` global ditolak (PEP 668: "externally managed
 # environment"), yang kini lazim di Ubuntu/Debian/Fedora. `make bab5` sudah mencari
 # `.venv/bin/python` lebih dulu, jadi grafik F1 tetap terbentuk setelah ini.
@@ -332,12 +338,9 @@ bab5:
 	@# tanpa gambar, dan matplotlib memang dependensi opsional (`make setup-py`,
 	@# dipasang ke `.venv`). Bila tidak ada Python yang melihat matplotlib, gambar
 	@# dilewati dengan pesan — bukan galat — supaya dokumen tetap terbentuk.
-	@PY=python3; \
-	 if [ -x .venv/bin/python ] && .venv/bin/python -c "import matplotlib" 2>/dev/null; then \
-	   PY=.venv/bin/python; \
-	 fi; \
-	 $$PY -c "import matplotlib" 2>/dev/null || { echo "  (gambar dilewati: jalankan 'make setup-venv' atau 'make setup-py')"; exit 0; }; \
-	 $$PY tools/bab5/grafik.py || echo "  (gambar dilewati: lihat pesan di atas)"
+	@$(PY_MPL) -c "import matplotlib" 2>/dev/null \
+	   || { echo "  (gambar dilewati: jalankan 'make setup-venv' atau 'make setup-py')"; exit 0; }
+	@$(PY_MPL) tools/bab5/grafik.py || echo "  (gambar dilewati: lihat pesan di atas)"
 
 bab5-test:
 	python3 tools/bab5/susun.py --self-test
@@ -345,7 +348,9 @@ bab5-test:
 
 # Gambar BAB 5 saja (g5-1, g5-2, g5-5) — tanpa membangkitkan ulang dokumen.
 bab5-gambar:
-	python3 tools/bab5/grafik.py
+	@$(PY_MPL) -c "import matplotlib" 2>/dev/null \
+	   || { echo "✘ matplotlib tidak terpasang. Jalankan: make setup-venv"; exit 1; }
+	$(PY_MPL) tools/bab5/grafik.py
 
 # Uji bagian non-peramban dari alat tangkapan layar (parser id PO, daftar halaman).
 # Pengambilan gambar sungguhan butuh Chromium, jadi hanya dijalankan di CI.
