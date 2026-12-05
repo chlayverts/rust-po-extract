@@ -2619,7 +2619,12 @@ mod tests {
         ];
         let dp = daya_pisah(&data).expect("ada skor");
         assert!((dp.lebar() - 0.004).abs() < 1e-9);
-        assert_eq!(dp.ambang_tak_berpengaruh(&[0.70, 0.85, 0.865, 0.90]), vec![0.70, 0.85]);
+        // 0,865 juga ikut: skor terendah adalah 0,866, jadi ambang 0,865 masih di
+        // bawahnya. Hanya ambang 0,90 yang benar-benar membelah data.
+        assert_eq!(
+            dp.ambang_tak_berpengaruh(&[0.70, 0.85, 0.865, 0.90]),
+            vec![0.70, 0.85, 0.865]
+        );
 
         // Kalau skornya benar-benar menyebar, tidak ada yang perlu diperingatkan.
         let sebar = [kalibrasi(0.99, true, false), kalibrasi(0.71, false, false)];
