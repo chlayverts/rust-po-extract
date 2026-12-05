@@ -441,6 +441,18 @@ jobs:
       - name: Jalankan E6 kalibrasi ambang
         run: cargo run -p eval -- calibrate --provider mock --out eval
 
+      # E6b versi fixture: dokumen dirusak terkendali (10% field hilang, 10% digit berubah)
+      # sehingga skor tersebar dan ambang benar-benar membelah data. Tanpa ini, E6 di atas
+      # hanya berisi baris identik pada ambang 0,70–0,85 — dan itu sudah diperingatkan
+      # sendiri oleh laporan, tetapi peringatan bukan pengganti percobaan.
+      #
+      # Ditulis ke folder terpisah (`eval/experiments/e6b-*`) supaya tidak menimpa E6
+      # yang memakai jalur teks sintetis; keduanya dibandingkan di BAB 5.
+      - name: Jalankan E6b kalibrasi (fixture, skor tersebar)
+        run: |
+          cargo run -p eval -- calibrate --provider mock --fixture \
+            --drop-field 0.10 --digit-flip 0.10 --out eval/fixture
+
       - name: Ringkas hasil ke job summary
         if: always()
         run: |
