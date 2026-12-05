@@ -616,11 +616,25 @@ impl PoFilter {
     }
 }
 
+/// Batas halaman tertinggi yang dilayani.
+///
+/// `page` datang langsung dari kueri string (`/po?page=...`), jadi nilainya milik
+/// pengguna. Tanpa batas, `page = 9.2e18` membuat `(page - 1) * per_page` meluap: di build
+/// debug itu **panic** dan request berakhir 500; di build release hasilnya negatif dan
+/// SQLite mengabaikannya sehingga pengguna melihat halaman pertama sambil diberi tahu
+/// "halaman 9.2e18 dari 10". Keduanya salah, dan keduanya bisa dipicu siapa pun yang
+/// sudah login.
+pub const MAX_PAGE: i64 = 100_000;
+
 impl PoFilter {
     pub fn page(page: i64, per_page: i64) -> Self {
+        let page = page.clamp(1, MAX_PAGE);
+        let per_page = per_page.max(1);
         PoFilter {
             limit: per_page,
-            offset: (page.max(1) - 1) * per_page,
+            // `saturating_mul` sebagai lapis kedua: MAX_PAGE * per_page tetap jauh di bawah
+            // i64::MAX, tetapi angka `per_page` juga berasal dari kueri di JSON API.
+            offset: (page - 1).saturating_mul(per_page),
             ..Default::default()
         }
     }
@@ -1016,4 +1030,32 @@ pub struct ItemPatch {
     pub qty: Option<f64>,
     pub unit_price: Option<i64>,
     pub line_total: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn halaman_raksasa_tidak_meluap() {
+        // Nilai ini pernah membuat `(page - 1) * per_page` meluap → panic di build debug.
+        let f = PoFilter::page(i64::MAX, 20);
+        assert_eq!(f.offset, (MAX_PAGE - 1) * 20, "halaman dibatasi, bukan meluap");
+
+        let f = PoFilter::page(1, i64::MAX);
+        assert_eq!(f.limit, i64::MAX);
+        assert_eq!(f.offset, 0, "halaman pertama selalu offset 0");
+    }
+
+    #[test]
+    fn halaman_nol_atau_negatif_diperlakukan_sebagai_halaman_pertama() {
+        assert_eq!(PoFilter::page(0, 20).offset, 0);
+        assert_eq!(PoFilter::page(-5, 20).offset, 0);
+    }
+
+    #[test]
+    fn per_page_nol_tidak_menghasilkan_limit_nol() {
+        // `LIMIT 0` akan mengembalikan daftar kosong yang terlihat seperti "tidak ada data".
+        assert_eq!(PoFilter::page(1, 0).limit, 1);
+    }
 }

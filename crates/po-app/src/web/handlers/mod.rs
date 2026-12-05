@@ -23,6 +23,11 @@ pub enum WebError {
     Unauthorized,
     /// Sudah login tetapi perannya tidak cukup.
     Forbidden,
+    /// Permintaan sah bentuknya tetapi **tidak boleh** dilakukan pada data ini
+    /// (mis. menyetujui PO yang sudah ditolak). Dibedakan dari `BadRequest` karena
+    /// pengguna tidak salah mengetik apa pun — ia hanya menekan tombol yang sudah
+    /// tidak berlaku.
+    Conflict(String),
     /// Data tidak ditemukan.
     NotFound(String),
     /// Masukan pengguna tidak valid (pesan aman untuk ditampilkan).
@@ -36,6 +41,7 @@ impl WebError {
         match self {
             WebError::Unauthorized => StatusCode::UNAUTHORIZED,
             WebError::Forbidden => StatusCode::FORBIDDEN,
+            WebError::Conflict(_) => StatusCode::CONFLICT,
             WebError::NotFound(_) => StatusCode::NOT_FOUND,
             WebError::BadRequest(_) => StatusCode::BAD_REQUEST,
             WebError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -46,6 +52,7 @@ impl WebError {
         match self {
             WebError::Unauthorized => "Perlu masuk",
             WebError::Forbidden => "Tidak punya izin",
+            WebError::Conflict(_) => "Tidak dapat dilakukan",
             WebError::NotFound(_) => "Tidak ditemukan",
             WebError::BadRequest(_) => "Masukan tidak valid",
             WebError::Internal(_) => "Terjadi kesalahan",
@@ -63,6 +70,7 @@ impl WebError {
             WebError::Forbidden => {
                 "Peran Anda hanya dapat melihat data, tidak mengubahnya.".into()
             }
+            WebError::Conflict(msg) => msg.clone(),
             WebError::NotFound(what) => format!("{what} tidak ditemukan."),
             WebError::BadRequest(msg) => msg.clone(),
             WebError::Internal(_) => {
@@ -85,6 +93,14 @@ impl From<po_db::DbError> for WebError {
     fn from(e: po_db::DbError) -> Self {
         match e {
             po_db::DbError::NotFound(what) => WebError::NotFound(what),
+            // Pelanggaran aturan data **bukan** kegagalan server: pengguna mengirim nilai
+            // yang ditolak basis data (mis. `po_number` yang sudah dipakai PO lain).
+            // Dulu semuanya menjadi 500 "Terjadi kesalahan", sehingga operator tidak tahu
+            // bahwa masalahnya ada di nilai yang ia ketik dan mencoba berulang kali.
+            po_db::DbError::Constraint(msg) => {
+                tracing::info!(error = %msg, "permintaan ditolak aturan data");
+                WebError::Conflict(format!("Data tidak dapat disimpan: {msg}"))
+            }
             other => {
                 tracing::error!(error = %other, "kesalahan database di handler web");
                 WebError::Internal(other.to_string())

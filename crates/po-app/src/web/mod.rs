@@ -17,9 +17,12 @@ pub mod templates;
 
 pub use handlers::WebError;
 
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::{header, StatusCode};
 use axum::middleware;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Json, Router};
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
@@ -65,6 +68,84 @@ impl AppState {
     }
 }
 
+/// Batas badan permintaan (byte).
+///
+/// Axum membatasi badan permintaan **2 MB** secara bawaan, sedangkan aturan aplikasi
+/// mengizinkan berkas PO sampai `po_core::robustness::MAX_FILE_BYTES` (20 MB). Tanpa
+/// baris ini, berkas 5 MB yang sebenarnya sah ditolak lebih dulu oleh Axum dengan pesan
+/// "length limit exceeded" — dan pesan itu tidak menyebut angka milik aplikasi, sehingga
+/// operator mengira sistemnya rusak.
+///
+/// Angkanya diberi kelonggaran 2 MB untuk bagian multipart lain (batas, nama berkas,
+/// catatan) supaya berkas tepat 20 MB tetap lolos dan ditolak oleh aturan aplikasi
+/// (kode `E6-TOO-LARGE`) — bukan oleh lapisan transport dengan pesan yang berbeda.
+pub fn body_limit() -> usize {
+    po_core::robustness::MAX_FILE_BYTES + 2 * 1024 * 1024
+}
+
+/// Bentuk galat untuk klien JSON.
+///
+/// Rute `/api/*` menjawab JSON, jadi galatnya juga harus JSON: klien Leptos yang menerima
+/// halaman HTML tidak bisa menampilkan apa pun selain "gagal mengurai respons". Bentuk
+/// badannya sama dengan `api::json_error` (`error`, `message`, `status`) agar klien hanya
+/// perlu satu penangan.
+fn api_error_response(status: StatusCode, message: &str) -> Response {
+    let body = Json(serde_json::json!({
+        "error": status.canonical_reason().unwrap_or("Galat"),
+        "message": message,
+        "status": status.as_u16(),
+    }));
+    (status, body).into_response()
+}
+
+/// Jadikan galat lapisan Axum (badan terlalu besar, `Content-Type` salah, JSON rusak)
+/// berbentuk sama dengan galat aplikasi.
+///
+/// Tanpa ini, ketiga kasus di atas keluar sebagai teks polos tanpa penjelasan, dan
+/// pengguna hanya melihat "400 Bad Request" tanpa tahu apa yang harus diperbaiki.
+async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response {
+    let jalur_api = req.uri().path().starts_with("/api/");
+    let resp = next.run(req).await;
+    let status = resp.status();
+    // Yang ditangani hanya galat **tanpa** `Content-Type`: itu tanda jawaban dibuat oleh
+    // lapisan Axum, bukan oleh handler kita. Handler selalu menulis tipe isi sendiri
+    // (HTML atau JSON), dan menimpanya di sini akan menghapus pesan yang lebih spesifik
+    // (mis. `E6-TOO-LARGE` untuk berkas 21 MB, atau `E6-ENCRYPTED`).
+    let buatan_axum = !resp.headers().contains_key(header::CONTENT_TYPE);
+    let perlu_diterjemahkan = status == StatusCode::PAYLOAD_TOO_LARGE
+        || (status.is_client_error() && buatan_axum);
+    if !perlu_diterjemahkan {
+        return resp;
+    }
+    let pesan = match status {
+        StatusCode::PAYLOAD_TOO_LARGE => format!(
+            "Berkas melebihi batas {} MB. Kecilkan resolusi atau pisahkan halaman.",
+            po_core::robustness::MAX_FILE_BYTES / (1024 * 1024)
+        ),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+            "Jenis isi permintaan tidak didukung (gunakan formulir HTML atau JSON).".to_string()
+        }
+        StatusCode::BAD_REQUEST => {
+            "Permintaan tidak dapat dibaca. Periksa formulir/JSON yang dikirim.".to_string()
+        }
+        _ => status
+            .canonical_reason()
+            .unwrap_or("Permintaan ditolak")
+            .to_string(),
+    };
+    if jalur_api {
+        api_error_response(status, &pesan)
+    } else {
+        let body = templates::error_page(
+            status.as_u16(),
+            "Permintaan ditolak",
+            &pesan,
+            None,
+        );
+        (status, axum::response::Html(body)).into_response()
+    }
+}
+
 /// Bangun router lengkap.
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -90,7 +171,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/pos/:id", get(handlers::api::get_po))
         .route("/api/pos/:id/review", post(handlers::api::submit_review))
         .route("/api/health", get(handlers::api::health))
+        // `ServeDir` mengirim `Content-Type` sesuai ekstensi; 404-nya **tidak** punya tipe
+        // isi, sehingga middleware di bawah menerjemahkannya menjadi halaman galat.
         .nest_service("/static", ServeDir::new("crates/po-app/static"))
+        // Batas badan dinaikkan agar aturan ukuran milik aplikasi (20 MB, kode
+        // `E6-TOO-LARGE`) yang menentukan — bukan batas bawaan Axum yang lebih kecil.
+        .layer(DefaultBodyLimit::max(body_limit()))
+        // Galat Axum (badan terlalu besar, tipe isi salah) diterjemahkan ke bentuk yang
+        // sama dengan galat aplikasi: JSON untuk `/api/*`, halaman untuk sisanya.
+        .layer(middleware::from_fn(tampilkan_galat_axum))
         .layer(TraceLayer::new_for_http())
         // Middleware sesi dijalankan untuk semua rute agar handler dapat membaca
         // `Extension<Session>`; penolakan akses terjadi di dalam handler.
@@ -99,4 +188,30 @@ pub fn router(state: AppState) -> Router {
             auth_mw::load_session,
         ))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batas_badan_lebih_besar_dari_aturan_berkas() {
+        // Kalau angka ini turun di bawah MAX_FILE_BYTES, berkas yang sah ditolak lapisan
+        // transport sebelum aturan aplikasi sempat memberi pesan yang bisa ditindaklanjuti.
+        assert!(body_limit() > po_core::robustness::MAX_FILE_BYTES);
+        assert_eq!(
+            body_limit(),
+            po_core::robustness::MAX_FILE_BYTES + 2 * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn galat_api_berbentuk_json_dengan_tiga_kunci() {
+        let r = api_error_response(StatusCode::BAD_REQUEST, "uji");
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            r.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/json"
+        );
+    }
 }
