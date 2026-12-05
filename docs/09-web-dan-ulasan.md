@@ -99,7 +99,7 @@ sistem pengadaan. Diuji sebagai unit test (`po-auth`: `sesi_pimpinan_tidak_boleh
 | `/` | GET | Dasbor: kartu statistik + antrean tinjauan | `handlers/dashboard.rs` |
 | `/login` | GET/POST | Form masuk & verifikasi | `handlers/auth.rs` |
 | `/logout` | POST | Hapus sesi + cookie | `handlers/auth.rs` |
-| `/po` | GET | Daftar PO: filter status, cari nomor, paginasi 20/hal | `handlers/po_list.rs` |
+| `/po` | GET | Daftar PO: filter status + **prioritas**, cari nomor, paginasi 20/hal; urut mendesak dulu | `handlers/po_list.rs` |
 | `/po/:id` | GET | Detail: identitas, nominal, item, riwayat job, audit | `handlers/po_detail.rs` |
 | `/po/:id/review` | GET | **Form koreksi** + ringkasan keputusan mesin | `handlers/review.rs` |
 | `/po/:id/review` | POST | Simpan koreksi → `audit_entries` | `handlers/review.rs` |
@@ -107,10 +107,26 @@ sistem pengadaan. Diuji sebagai unit test (`po-auth`: `sesi_pimpinan_tidak_boleh
 | `/upload` | GET/POST | Unggah PDF/PNG/JPG ke antrean | `handlers/upload.rs` |
 | `/healthz` | GET | Status server + database | `handlers/health.rs` |
 | `/api/stats` | GET | Statistik JSON | `handlers/api.rs` |
-| `/api/pos` | GET | Daftar JSON (`page`, `per_page` ≤ 100) | `handlers/api.rs` |
+| `/api/pos` | GET | Daftar JSON (`page`, `per_page` ≤ 100, `status`, **`priority`**, `q`); item memuat `priority` + `priority_source` | `handlers/api.rs` |
 | `/api/pos/:id` | GET | Detail + item + job + field JSON | `handlers/api.rs` |
 | `/api/pos/:id/review` | POST | Kirim koreksi (butuh hak tulis) | `handlers/api.rs` |
 | `/api/health` | GET | Status JSON | `handlers/api.rs` |
+
+---
+
+### 3.1 Prioritas di antarmuka
+
+Badge prioritas tampil di daftar PO, dasbor, dan halaman review. Yang perlu dipertahankan
+bukan badge-nya, melainkan tiga hal di belakangnya:
+
+1. **Urutan antrean** — `ORDER BY (priority='urgent') DESC, po_date DESC`. Dokumen mendesak
+   tidak boleh turun ke bawah hanya karena datang belakangan; itu satu-satunya alasan fitur
+   ini ada.
+2. **Asal label** — halaman review menampilkan `priority_source` (`dokumen`/`manual`/
+   `dataset`) di samping nilai. Tanpa itu, reviewer tidak tahu apakah label berasal dari
+   berkas atau dari orang lain.
+3. **Koreksi manual tercatat** — mengubah prioritas di form review menulis `priority_source
+   = manual` dan satu baris `audit_entries`, sama seperti koreksi field lain.
 
 ---
 
