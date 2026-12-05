@@ -1,0 +1,44 @@
+[package]
+name = "po-app"
+description = "Sistem administrasi pengadaan dengan ekstraksi Purchase Order (LLM + OCR)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "po-app"
+path = "src/main.rs"
+
+[dependencies]
+po-core.workspace = true
+po-db.workspace = true
+po-ocr.workspace = true
+po-llm.workspace = true
+po-auth.workspace = true
+
+anyhow.workspace = true
+async-trait = "0.1"
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "net", "signal"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "sqlite",
+    "chrono",
+    "macros",
+    "migrate",
+] }
+
+[features]
+default = []
+# OCR sungguhan (butuh libtesseract). Tanpa fitur ini, gunakan OCR_ENGINE=mock.
+tesseract = ["po-ocr/tesseract"]

@@ -1,0 +1,584 @@
+name: rust-ci
+
+# Tujuan workflow ini sempit dan jujur: **membuktikan bahwa workspace dapat dikompilasi
+# dan seluruh test lulus** pada mesin yang punya toolchain Rust asli. Sandbox pengembangan
+# hanya bisa memeriksa sintaks secara statis, sehingga tanpa CI ini tidak ada satu pun
+# bukti bahwa kode benar-benar build.
+#
+# Dipisah dari `make verify-all`: bagian itu tetap berjalan tanpa Rust (dataset, DB,
+# pratinjau web) dan tidak boleh menunggu runner.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      simpan_gambar:
+        description: "Simpan/perbarui tangkapan layar di repo (sekali pakai)"
+        type: boolean
+        default: false
+      simpan_eval:
+        description: "Jalankan E0 baseline (provider mock) dan commit hasilnya ke eval/ — angka resmi BAB 5"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Peringatan **tidak** dijadikan galat di job pertama: tujuannya membuktikan kode dapat
+  # dikompilasi. Kalau `-D warnings` dipasang di sini, satu `unused_import` akan menutupi
+  # galat tipe yang sesungguhnya. Peringatan tetap terlihat di log.
+
+jobs:
+  # Job ini yang menjawab pertanyaan "apakah kode ini benar-benar build?".
+  build-test:
+    name: build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
+      # memasang komponen yang tercantum di sana.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Versi toolchain
+        run: cargo --version && rustc --version
+
+      # Poppler (`pdftotext`, `pdfinfo`, `pdftoppm`) adalah prasyarat jalur PDF:
+      # PDF digital dibaca lewat text layer (tanpa OCR), PDF hasil scan dirasterisasi.
+      # Tanpa ini, uji e2e dan test pipeline PDF gagal karena alatnya tidak ada — bukan
+      # karena kodenya salah. Di laptop pengguna alat yang sama dipasang lewat apt/brew
+      # (lihat docs/07). Tesseract tetap TIDAK dipasang: uji memakai OCR mock.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
+      # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
+      # Bila job ini gagal karena biner itu hilang, berarti ada test yang lupa memeriksa.
+      #
+      # `--message-format=json` + annotate_errors.py: galat muncul sebagai **anotasi** pada
+      # baris kode (terbaca lewat API & halaman commit). Log mentah job GitHub disimpan di
+      # blob storage yang tidak selalu dapat diunduh, sehingga anotasi inilah yang praktis.
+      # stderr disimpan (bukan dibuang): galat yang **bukan** dari compiler — mis. build
+      # script yang gagal atau dependency yang tidak bisa di-resolve — hanya muncul di sana,
+      # sedangkan JSON hanya membawa diagnostik compiler.
+      - name: cargo check (semua target, termasuk test)
+        run: |
+          set -o pipefail
+          cargo check --workspace --all-targets --message-format=json 2> /tmp/cargo-check.err \
+            | tee /tmp/cargo-check.json \
+            | python3 tools/ci/annotate_errors.py --max 20
+
+      # Dijalankan **per crate** (bukan `--workspace`) agar crate yang gagal langsung
+      # diketahui dari anotasi, tanpa perlu membaca log mentah. Cakupannya sama: setiap
+      # biner test, doctest, dan test integrasi tiap crate tetap dieksekusi.
+      - name: cargo test per crate
+        run: |
+          gagal=0
+          for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
+            echo "::group::cargo test -p $p"
+            # Status dari **cargo**, bukan dari pipa: `tee`/`annotate_errors` yang keluar nol
+            # bisa menutupi kegagalan cargo (atau sebaliknya). Log disimpan lebih dulu,
+            # lalu diurai.
+            set +e
+            cargo test -p "$p" --no-fail-fast --color never > "/tmp/test-$p.log" 2>&1
+            status=$?
+            set -e
+            python3 tools/ci/annotate_errors.py --tests --max 10 < "/tmp/test-$p.log" || true
+            # Nama tiap uji yang lulus juga dijadikan anotasi. Alasannya praktis: agen
+            # tidak selalu bisa mengunduh log job, tetapi anotasi selalu terbaca lewat
+            # API — dan tanpa daftar ini, "hijau" hanya bisa dipercaya, bukan diperiksa.
+            # Hanya uji dari berkas `tests/` yang dicetak agar tidak membanjiri anotasi
+            # dengan ratusan uji unit.
+            if [ "$status" -eq 0 ]; then
+              grep -E '^test .* \.\.\. ok$' "/tmp/test-$p.log" \
+                | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^test /::notice title=uji lulus::/' \
+                | head -n 25 || true
+            fi
+            if [ "$status" -ne 0 ]; then
+              echo "::error::crate $p GAGAL (exit $status) — 6 baris terakhir log:"
+              sed -e 's/\x1b\[[0-9;]*m//g' "/tmp/test-$p.log" | tail -n 6 \
+                | while IFS= read -r l; do echo "::error::$p: $l"; done
+              gagal=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $gagal
+
+      - name: Ringkas hasil test
+        if: always()
+        run: |
+          {
+            echo "### Hasil per crate"
+            echo "| crate | hasil |"
+            echo "|---|---|"
+            for p in po-core po-db po-ocr po-llm po-auth po-app eval; do
+              ringkas=$(grep -h "^test result:" "/tmp/test-$p.log" 2>/dev/null \
+                | awk '{lulus+=$4; gagal+=$6} END {if (NR==0) printf "—"; else printf "%d lulus, %d gagal", lulus, gagal}')
+              echo "| $p | $ringkas |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
+      # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
+      # bukan karena kodenya salah.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Bangun dataset sintetis
+        run: |
+          make setup-py
+          make dataset
+
+      - name: cargo run -p eval -- run (provider mock)
+        run: cargo run -p eval -- run --provider mock --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- compare --texts synthetic
+        run: cargo run -p eval -- compare --texts synthetic,auto --out /tmp/eval-ci
+
+      - name: cargo run -p eval -- calibrate (provider mock)
+        run: cargo run -p eval -- calibrate --provider mock --limit 5 --out /tmp/eval-ci
+
+      # Log dibatasi: log crate bisa ribuan baris, dan yang dibutuhkan hanya lokasi galat.
+      # Isi lengkap tetap ada di halaman run GitHub.
+      # Bila JSON tidak memuat galat compiler, penyebabnya ada di stderr: baris terakhir
+      # stderr dijadikan anotasi supaya tidak perlu membuka log (yang bisa tak terunduh).
+      - name: Anotasi stderr bila JSON kosong
+        if: failure()
+        run: |
+          if ! grep -q '"level":"error"' /tmp/cargo-check.json 2>/dev/null; then
+            # Warna ANSI dibuang agar anotasi terbaca; 40 baris terakhir dipertahankan
+            # karena galat non-compiler (build script, resolusi dependensi) muncul di sana.
+            # Baris "Checking/Compiling" tidak berguna untuk diagnosis; yang diambil hanya
+            # baris yang menyebut galat, ditambah 5 baris sesudahnya sebagai konteks.
+            sed -e 's/\x1b\[[0-9;]*m//g' /tmp/cargo-check.err \
+              | grep -n -E "^(error(\\[E[0-9]+\\])?|error:|thread .* panicked|error\\[)" -A5 \
+              | head -n 60 \
+              | while IFS= read -r l; do echo "::error::cargo stderr: $l"; done
+          fi
+
+      - name: Ringkas galat di job summary
+        if: failure()
+        run: |
+          {
+            echo "### Galat kompilasi"
+            echo '```'
+            python3 tools/ci/annotate_errors.py --plain --max 15 < /tmp/cargo-check.json || true
+            echo '--- stderr ---'
+            tail -n 20 /tmp/cargo-check.err || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Jejak terakhir log test sebagai anotasi. Ini **sengaja** dipasang tanpa syarat pola:
+      # bila kegagalan berasal dari hal yang tidak terduga (abort, panic saat inisialisasi,
+      # kegagalan link), pola grep mana pun bisa meleset dan CI hanya melaporkan "exit 1".
+      # Diagnosis tanpa log mentah: setiap baris yang mengindikasikan kegagalan (di mana pun
+      # posisinya) dianotasi bersama 2 baris sesudahnya. Pola dibuat longgar dengan sengaja —
+      # kegagalan doctest, abort, atau "error: test failed, to rerun pass" tidak selalu
+      # berbentuk blok libtest.
+      - name: Jejak kegagalan test
+        if: failure()
+        run: |
+          sed -e 's/\x1b\[[0-9;]*m//g' /tmp/test-*.log 2>/dev/null \
+            | grep -E "^(FAILED|error|test .* FAILED)|panicked at|error\[" -A2 \
+            | head -n 50 \
+            | while IFS= read -r l; do echo "::error::jejak: ${l}"; done
+
+      # Log test diunggah sebagai artefak: halaman log GitHub tidak selalu dapat diunduh
+      # (blob storage terpisah), sedangkan artefak bisa.
+      - name: Unggah log test
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cargo-test-log
+          path: |
+            /tmp/test-*.log
+            /tmp/cargo-test.log
+          if-no-files-found: ignore
+          retention-days: 5
+
+      # Bila langkah sebelumnya gagal (mis. galat kompilasi), folder ini belum pernah
+      # dibuat. Dulu `warn` membuat job yang gagal di kompilasi selalu memunculkan
+      # anotasi "No files were found" — derau yang menutupi sebab sebenarnya. Kegagalan
+      # eval sendiri sudah terlihat dari langkah yang merah.
+      - name: Unggah laporan evaluasi
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: eval-report
+          path: /tmp/eval-ci
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Format & lint bersifat *penasihat* sampai seluruh kode bersih: kegagalan di sini
+  # tidak memblokir, tetapi hasilnya tetap tampil agar bisa diperbaiki bertahap.
+  lint:
+    name: fmt + clippy (penasihat)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Langkah ini melaporkan, bukan menggagalkan job. Sebelumnya dipakai
+      # `continue-on-error: true`; masalahnya, GitHub tetap menempelkan anotasi
+      # `Process completed with exit code 1` pada file `.github` (baris 3097 — nomor
+      # sintetis) sehingga "hijau" tampak seperti merah saat anotasi diperiksa.
+      # Dengan `|| true` + langkah ringkasan, hasil fmt/clippy tetap terlihat lengkap
+      # di job summary tanpa anotasi palsu.
+      - name: cargo fmt --check
+        run: |
+          if cargo fmt --all -- --check; then
+            echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
+              echo '```'
+              cargo fmt --all -- --check 2>&1 | head -n 60
+              echo '```'
+              echo "Jalankan \`cargo fmt --all\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # `-D warnings` sengaja tidak dipakai (lihat catatan di blok `env:`); peringatan
+      # tetap terlihat di log dan diringkas di sini.
+      - name: cargo clippy
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets --color never > /tmp/clippy.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
+              echo '```'
+              sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | head -n 80
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+
+  # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
+  # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
+  python-checks:
+    name: make verify-all (tanpa Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
+      # Tanpa langkah ini `make verify-all` gagal di `import PIL` — bukan karena kodenya salah.
+      - name: Dependensi Python
+        run: make setup-py
+      # Dataset & database tidak disimpan di git (dibangun ulang deterministik).
+      - name: Bangun dataset + database
+        run: |
+          make dataset
+          make db
+      - name: verify-all
+        run: make verify-all
+
+      # Bahan BAB 4-5 ikut dibangkitkan di CI sebagai uji asap: bila format metrics.csv
+      # atau manifest.json berubah dan parser tidak menyesuaikan, langkah ini gagal.
+      - name: Susun bahan BAB 4-5 (uji asap)
+        run: |
+          python3 tools/eval/preview.py || true
+          make bab5
+          wc -l docs/bab5/bab5-bahan.md
+
+      - name: Unggah bahan BAB 4-5
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: bahan-bab5
+          path: docs/bab5/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Uji end-to-end di atas HTTP sungguhan.
+  #
+  # `cargo test` (job build + test) sudah memuat `tests/e2e_web.rs` yang menguji rantai
+  # login → unggah → ekstraksi → review → setujui lewat router Axum, tetapi tanpa socket.
+  # Job ini menutup sisa celahnya: **server dijalankan sebagai proses** (`po-app serve`),
+  # lalu alurnya dijalankan skrip `tools/e2e/smoke.sh` memakai curl. Yang diuji di sini
+  # adalah hal yang hanya muncul saat benar-benar berjalan: pengikatan port, cookie yang
+  # melintasi proses, migrasi saat start, dan jawaban server terhadap klien nyata.
+  #
+  # Sengaja memakai OCR/LLM `mock`: uji tidak boleh bergantung pada Tesseract atau API key.
+  # ---------------------------------------------------------------------------
+  web-e2e:
+    name: e2e web (server sungguhan + curl)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      # Dataset tidak diperlukan: berkas uji dibuat oleh skrip smoke (PDF kecil yang
+      # ditulis langsung), sehingga job ini tidak menunggu Python/Pillow.
+      - name: Jalankan alur end-to-end
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/e2e/app.db
+          UPLOAD_DIR: /tmp/e2e/uploads
+          BIND_ADDR: 127.0.0.1:3210
+        run: |
+          mkdir -p /tmp/e2e
+          bash tools/e2e/smoke.sh 2>&1 | tee /tmp/e2e/smoke.log
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Uji web end-to-end"
+            echo '```'
+            tail -n 40 /tmp/e2e/smoke.log 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Jejak kegagalan
+        if: failure()
+        run: |
+          echo "--- log server ---"
+          tail -n 60 /tmp/e2e/server.log 2>/dev/null || true
+          echo "--- log smoke ---"
+          tail -n 60 /tmp/e2e/smoke.log 2>/dev/null || true
+
+      - name: Unggah log e2e
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-log
+          path: /tmp/e2e/*.log
+          if-no-files-found: ignore
+          retention-days: 5
+
+  # ---------------------------------------------------------------------------
+  # Tangkapan layar untuk lampiran skripsi (BAB 4 & 5).
+  #
+  # Alasannya praktis: halaman web harus dilihat penguji, dan sandbox pengembangan tidak
+  # punya peramban. Daripada mengandalkan tangkapan layar manual di laptop (yang mudah
+  # terlewat saat sibuk), server dijalankan di runner lalu hasilnya difoto dengan Chromium
+  # headless. Artefaknya berupa PNG yang bisa langsung dipakai di dokumen — dan karena
+  # berasal dari commit tertentu, gambar di skripsi dapat ditelusuri asalnya.
+  #
+  # Halaman diisi data contoh (seed) lebih dulu supaya tidak ada tangkapan layar kosong.
+  # ---------------------------------------------------------------------------
+  # E0 baseline (provider mock) → hasil resmi BAB 5 masuk repo.
+  #
+  # Mengapa di CI dan bukan di laptop: sandbox pengembangan tidak punya `cargo`, dan
+  # `crates.io` tidak terjangkau, sehingga `make eval-mock` tidak bisa dijalankan di sana.
+  # CI punya toolchain asli; hasilnya dikembalikan ke repo supaya `make bab5` bisa
+  # memakai angka sungguhan alih-alih pratinjau Python.
+  #
+  # Hanya berjalan lewat dispatch (`simpan_eval=true`) karena setiap run menghasilkan
+  # manifest bertimestamp baru; commit otomatis pada setiap push akan membuat riwayat
+  # penuh percobaan duplikat.
+  eval-mock:
+    name: eval E0 baseline (provider mock)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_eval }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Poppler untuk jalur PDF; Tesseract tidak dipasang karena E0 memakai teks dari
+      # text layer PDF (dokumen digital). Dokumen scan otomatis dilewati, dan itu
+      # dicatat di manifest sebagai peringatan — bukan disembunyikan.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dataset sintetis
+        run: |
+          make setup-py
+          make dataset
+
+      - name: Jalankan E0 baseline
+        run: |
+          cargo run -p eval -- run --provider mock --out eval 2>&1 | tee /tmp/eval-run.log
+          echo "::notice title=eval run::$(grep -c . /tmp/eval-run.log) baris log"
+
+      # E6 (kalibrasi ambang) ikut dijalankan karena tanpanya BAB 5 hanya punya satu
+      # percobaan: grafik perbandingan tidak bisa digambar, dan ambang auto-accept
+      # tetap angka asumsi. Tanpa API key pun ini berjalan (provider mock).
+      - name: Jalankan E6 kalibrasi ambang
+        run: cargo run -p eval -- calibrate --provider mock --out eval
+
+      # E6b versi fixture: dokumen dirusak terkendali (10% field hilang, 10% digit berubah)
+      # sehingga skor tersebar dan ambang benar-benar membelah data. Tanpa ini, E6 di atas
+      # hanya berisi baris identik pada ambang 0,70–0,85 — dan itu sudah diperingatkan
+      # sendiri oleh laporan, tetapi peringatan bukan pengganti percobaan.
+      #
+      # Ditulis ke folder terpisah (`eval/fixture/experiments/e6-calibrate`) supaya tidak
+      # menimpa E6 yang memakai jalur teks sintetis; keduanya dibandingkan di BAB 5.
+      #
+      # Catatan riwayat: langkah ini sempat berjalan tanpa hasil apa pun karena `calibrate`
+      # tidak pernah menerapkan `--fixture` (cabang itu hanya ada di baseline), sehingga
+      # skornya tetap 0,866–0,870 dan tabelnya identik — persis yang ingin diuji. Kini
+      # `calibrate` membuat provider fixture per dokumen, dan laporan E6b wajib menunjukkan
+      # sebaran skor; bila tidak, peringatan di laporan akan mengatakannya.
+      - name: Jalankan E6b kalibrasi (fixture, skor tersebar)
+        run: |
+          cargo run -p eval -- calibrate --provider mock --fixture \
+            --drop-field 0.10 --digit-flip 0.10 --out eval/fixture
+
+      - name: Ringkas hasil ke job summary
+        if: always()
+        run: |
+          {
+            echo "### E0 baseline (mock)"
+            echo '```'
+            find eval/experiments eval/fixture/experiments -name metrics.csv \
+            -newermt '-30 minutes' -print -exec cat {} \; 2>/dev/null || true
+            echo '--- log (40 baris terakhir) ---'
+            tail -n 40 /tmp/eval-run.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit hasil ke repo
+        if: success()
+        run: |
+          git config user.name "ci-eval"
+          git config user.email "ci@users.noreply.github.com"
+          # Hanya keluaran eval yang di-commit; dataset sintetis dibangun ulang di CI
+          # dan besar, jadi tidak ikut.
+          #
+          # `details.csv` **wajib** ikut: report.md hanya memuat angka agregat, sedangkan
+          # rincian per dokumen adalah satu-satunya cara memeriksa dari mana FP/FN berasal
+          # (mis. apakah 87 FN item berasal dari dokumen yang sama atau tersebar). Tanpa
+          # berkas ini, angka di BAB 5 tidak bisa ditelusuri kembali ke dokumennya —
+          # dan itu melanggar aturan repo "jangan mengarang angka".
+          # `eval/fixture/` ikut: E6b (fixture) menghasilkan tabel ambang yang benar-benar
+          # membelah data, dan angka itu harus tersimpan bersama E6 agar bisa dibandingkan.
+          # Cadangan `git add eval` sengaja tetap ada, tetapi hanya sebagai jaring bila
+          # salah satu jalur di atas tidak ada (mis. E6b gagal).
+          git add eval/experiments eval/metrics.csv eval/report.md eval/details.csv \
+                  eval/fixture 2>/dev/null || git add eval
+          if git diff --cached --quiet; then
+            echo "tidak ada perubahan eval untuk disimpan"
+            exit 0
+          fi
+          git commit -m "docs(eval): hasil E0 baseline (mock) dari CI"
+          git push
+
+  tangkapan-layar:
+    name: tangkapan layar (lampiran BAB 4)
+    runs-on: ubuntu-latest
+    # Hanya dipakai langkah "Simpan ke repo" (dispatch dengan simpan_gambar=true).
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Chromium headless (Playwright, tanpa Node project)
+        run: |
+          python3 -m pip install --quiet --user playwright
+          python3 -m playwright install --with-deps chromium
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      # Tanpa dataset, halaman review hanya bisa menampilkan PO dari seed — tanpa
+      # berkas sumber dan tanpa nilai mesin. Gambar seperti itu tidak layak masuk
+      # skripsi, jadi dataset dibangun lebih dulu dan satu dokumennya diunggah.
+      - name: Dataset sintetis
+        run: |
+          python3 -m pip install --quiet --user -r tools/requirements.txt
+          python3 tools/dataset/build.py
+          test -f data/synthetic/documents/PO-0001/source.pdf
+
+      - name: Ambil tangkapan layar
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/shot/app.db
+          UPLOAD_DIR: /tmp/shot/uploads
+          BIND_ADDR: 127.0.0.1:3211
+          PO_PASSWORD: tangkapan-layar-123
+        run: |
+          mkdir -p /tmp/shot
+          python3 tools/demo/tangkapan_layar.py --keluar docs/bab5/gambar 2>&1 | tee /tmp/shot/log.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Tangkapan layar"
+            echo '```'
+            tail -n 40 /tmp/shot/log.txt 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah tangkapan layar
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tangkapan-layar
+          path: docs/bab5/gambar/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Menyimpan gambar ke repo **hanya** bila diminta lewat dispatch (`simpan_gambar`).
+      # Alasannya penting: halaman memuat label waktu, sehingga setiap run menghasilkan
+      # PNG yang sedikit berbeda. Bila job ini selalu commit, setiap commit memicu run
+      # baru — lingkaran tanpa akhir. Dengan syarat dispatch, gambar diperbarui hanya saat
+      # ada yang memintanya (mis. setelah mengubah tampilan halaman review).
+      - name: Simpan ke repo (bila diminta)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_gambar }}
+        run: |
+          if [ ! -d docs/bab5/gambar ] || [ -z "$(find docs/bab5/gambar -name '*.png' -print -quit)" ]; then
+            echo "tidak ada gambar untuk disimpan"; exit 0
+          fi
+          git config user.name "ci-tangkapan-layar"
+          git config user.email "ci@users.noreply.github.com"
+          git add docs/bab5/gambar
+          if git diff --cached --quiet; then
+            echo "gambar sudah ada di repo, tidak ada yang perlu disimpan"
+            exit 0
+          fi
+          git commit -m "docs(bab4): tangkapan layar dari CI (commit ${GITHUB_SHA::7})"
+          git push

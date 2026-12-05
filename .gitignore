@@ -1,0 +1,63 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Leptos / wasm (Fase C)
+/dist
+*.wasm
+
+# Environment & rahasia
+.env
+.env.*
+!.env.example
+
+# Dokumen asli & unggahan (jangan pernah commit PO nyata)
+/data/uploads/
+/data/ground_truth/*
+!/data/ground_truth/README.md
+
+# Dataset sintetis: dibangun ulang dengan `python3 tools/dataset/build.py`
+# (deterministik, 54 dokumen ~4 MB — terlalu besar/noise untuk riwayat git)
+/data/synthetic/documents/
+/data/synthetic/manifest.json
+/data/synthetic/seed.sql
+
+# Database lokal: dibangun ulang dengan `python3 tools/db/init_sqlite.py`
+/db/app.db
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Tesseract traineddata (besar, unduh sendiri)
+*.traineddata
+
+# Python venv lokal (`make setup-venv`) — berisi matplotlib/Pillow, bukan bagian repo
+/.venv/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Artefak evaluasi **besar**: 285+ baris per percobaan, tumbuh cepat bila beberapa
+# percobaan dijalankan. Hasil ringkasnya (`metrics.csv`, `report.md`,
+# `experiments/*/manifest.json`) di-commit supaya angka BAB 5 bisa dilacak; berkas ini
+# tidak perlu ikut karena dapat dibangkitkan ulang kapan saja.
+/eval/details.csv
+/eval/details_preview.csv
+
+# Data uji pengguna (D4): dibuat ulang dengan `make d4-contoh`, dan berisi jawaban
+# responden nyata. Jangan commit — identitas responden tidak boleh masuk riwayat git.
+/eval/d4/
+
+# Ruang kerja sementara untuk skill (tiket lokal, catatan) — bukan bagian repo
+/.scratch/
+
+# Demo sidang: database & unggahan yang dibuat `tools/demo/sidang.sh`
+/demo/
+
+# Python
+__pycache__/
+*.pyc
