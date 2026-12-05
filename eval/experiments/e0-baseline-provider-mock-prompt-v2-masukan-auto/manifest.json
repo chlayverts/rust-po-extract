@@ -1,8 +1,8 @@
 {
   "code": "E0",
   "label": "baseline provider=mock, prompt=v2, masukan=auto",
-  "started_at": "2026-12-05T02:21:25.276969896+00:00",
-  "finished_at": "2026-12-05T02:21:26.879922230+00:00",
+  "started_at": "2026-12-05T02:26:33.701182038+00:00",
+  "finished_at": "2026-12-05T02:26:34.805772487+00:00",
   "dataset": "data/synthetic/documents",
   "documents": 200,
   "config": {
@@ -32,20 +32,20 @@
       "mode": "real"
     },
     "documents": 200,
-    "documents_exact": 135,
+    "documents_exact": 200,
     "skipped": 0,
-    "f1_micro": 0.9621029936147276,
+    "f1_micro": 1.0,
     "auto_accept_precision": 1.0,
-    "auto_accept_total": 135,
+    "auto_accept_total": 200,
     "auto_accept_wrong": 0,
-    "fields_correct": 5801,
+    "fields_correct": 6258,
     "fields_total": 6258,
     "tokens_used": 22246,
-    "mean_latency_ms": 0.665,
+    "mean_latency_ms": 0.0,
     "mean_cer": 0.0,
     "mean_wer": 0.0,
     "ocr_source": "synthetic (200)",
-    "blocking_total": 69,
+    "blocking_total": 0,
     "blocking_leaked": 0,
     "notes": [],
     "urgent_truth": 50,
@@ -56,6 +56,7 @@
   "warnings": [
     "Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.",
     "Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.",
+    "Ada percobaan dengan F1 = 1.000. Periksa apakah dataset yang dievaluasi hanya PDF digital (teks lapisan digital, tanpa OCR): bila ya, angka ini mengukur kemampuan parser, bukan ketahanan OCR.",
     "Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR."
   ]
 }
