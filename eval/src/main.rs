@@ -662,9 +662,9 @@ fn peringatan_daya_pisah(
     }
     if !tak.is_empty() {
         catatan.push(format!(
-            "Ambang {:?} berada di bawah skor terendah {:.3}, sehingga barisnya identik — \n\
-             tidak ada dokumen di bawah ambang itu untuk dibelah. Ini wajar pada data yang \n\
-             menyebar, bukan tanda kalibrasi gagal.",
+            "Ambang {:?} berada di bawah skor terendah {:.3}: seluruh dokumen lolos ambang itu,\n\
+             sehingga barisnya sama satu sama lain. Itu wajar pada data yang menyebar — tidak \n\
+             ada dokumen di bawah ambang itu untuk dibelah, dan itu bukan tanda kalibrasi gagal.",
             tak, dp.terendah
         ));
     }
@@ -2828,7 +2828,9 @@ mod tests {
         let p = peringatan_daya_pisah(&sebar, &[0.70, 0.85, 0.95], true)
             .expect("ambang tertinggi kosong harus dicatat");
         assert!(p.contains("Ambang tertinggi"), "dapat: {p}");
-        assert!(!p.contains("barisnya identik"), "dapat: {p}");
+        // Kalimat khusus data bertumpuk tidak boleh muncul: di sini setiap ambang yang
+        // membelah data memang menghasilkan baris berbeda.
+        assert!(!p.contains("tidak pernah membelah data"), "dapat: {p}");
         assert!(!p.contains("sudah** memakai `--fixture`"), "dapat: {p}");
 
         // Ambang di bawah skor terendah pada data menyebar disebutkan sebagai wajar,
