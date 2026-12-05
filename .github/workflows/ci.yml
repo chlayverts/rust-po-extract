@@ -446,8 +446,14 @@ jobs:
       # hanya berisi baris identik pada ambang 0,70–0,85 — dan itu sudah diperingatkan
       # sendiri oleh laporan, tetapi peringatan bukan pengganti percobaan.
       #
-      # Ditulis ke folder terpisah (`eval/experiments/e6b-*`) supaya tidak menimpa E6
-      # yang memakai jalur teks sintetis; keduanya dibandingkan di BAB 5.
+      # Ditulis ke folder terpisah (`eval/fixture/experiments/e6-calibrate`) supaya tidak
+      # menimpa E6 yang memakai jalur teks sintetis; keduanya dibandingkan di BAB 5.
+      #
+      # Catatan riwayat: langkah ini sempat berjalan tanpa hasil apa pun karena `calibrate`
+      # tidak pernah menerapkan `--fixture` (cabang itu hanya ada di baseline), sehingga
+      # skornya tetap 0,866–0,870 dan tabelnya identik — persis yang ingin diuji. Kini
+      # `calibrate` membuat provider fixture per dokumen, dan laporan E6b wajib menunjukkan
+      # sebaran skor; bila tidak, peringatan di laporan akan mengatakannya.
       - name: Jalankan E6b kalibrasi (fixture, skor tersebar)
         run: |
           cargo run -p eval -- calibrate --provider mock --fixture \

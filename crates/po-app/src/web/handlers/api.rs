@@ -66,7 +66,11 @@ pub async fn stats(State(state): State<AppState>, CurrentUser(sess): CurrentUser
     }
 }
 
-/// `GET /api/pos?status=&q=&page=&per_page=`
+/// `GET /api/pos?status=&priority=&q=&page=&per_page=`
+///
+/// `priority=urgent|normal` menyaring satu tingkat. Ini **bukan** kosmetik: daftar sudah
+/// diurutkan mendesak-dulu, tetapi tanpa filter klien tetap harus menarik semua halaman
+/// untuk menemukan dokumen mendesak — persis masalah yang ingin dihilangkan fitur ini.
 pub async fn list_pos(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -98,9 +102,17 @@ pub async fn list_pos(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    // Nilai prioritas yang tidak dikenal diabaikan (bukan 400): klien lama yang mengirim
+    // `priority=` kosong tetap mendapat daftar, sama seperti halaman HTML.
+    let priority = params
+        .get("priority")
+        .map(|s| s.trim().to_lowercase())
+        .and_then(|s| po_core::Priority::parse(&s));
+
     let mut filter = po_db::repo::PoFilter::page(page, per_page);
     filter.status = status;
     filter.search = search;
+    filter.priority = priority;
 
     let count_filter = po_db::repo::PoFilter {
         limit: 0,
@@ -129,6 +141,12 @@ pub async fn list_pos(
                         "total_amount": po.total_amount,
                         "currency": po.currency,
                         "status": po.status,
+                        // `priority_source` ikut dikirim karena tanpa asal-usul, "urgent"
+                        // tidak bisa dibedakan antara terbaca dari dokumen, ditetapkan
+                        // operator, atau berasal dari seed — dan itu mengubah arti angka
+                        // presisi deteksi di BAB 5.
+                        "priority": po.priority,
+                        "priority_source": po.priority_source,
                         "updated_at": po.updated_at,
                     })
                 })
@@ -238,6 +256,8 @@ pub async fn get_po(
             "payment_terms": po.payment_terms,
             "notes": po.notes,
             "status": po.status,
+            "priority": po.priority,
+            "priority_source": po.priority_source,
             "updated_at": po.updated_at,
         },
         "items": items.iter().map(|i| json!({

@@ -528,6 +528,10 @@ struct DokumenKalibrasi {
     skor: f64,
     nilai_tepat: bool,
     ditolak_validasi: bool,
+    /// Dokumen ini keluar dari provider `fixture` (ground truth dirusak). Dipakai hanya
+    /// untuk memberi tahu pembaca berapa banyak data yang **memang** dipakai menguji
+    /// ambang, bukan untuk mengubah hitungan.
+    dirusak: bool,
 }
 
 /// Seberapa lebar rentang skor dokumen dalam satu percobaan kalibrasi.
@@ -566,6 +570,74 @@ fn daya_pisah(data: &[DokumenKalibrasi]) -> Option<DayaPisah> {
         terendah,
         tertinggi,
     })
+}
+
+/// Berapa nilai skor **berbeda** yang muncul (dibulatkan 3 desimal, sama dengan presisi
+/// yang ditampilkan laporan).
+///
+/// `daya_pisah` saja tidak cukup: rentang bisa lebar hanya karena satu dokumen liar,
+/// sementara 199 dokumen lain bertumpuk di satu titik. Sapuan ambang pada data seperti
+/// itu tetap hanya punya dua baris bermakna. Karena itu jumlah nilai unik ikut dilaporkan
+/// dan dipakai memutuskan peringatan.
+fn jumlah_skor_unik(data: &[DokumenKalibrasi]) -> usize {
+    let mut v: Vec<i64> = data.iter().map(|d| (d.skor * 1000.0).round() as i64).collect();
+    v.sort_unstable();
+    v.dedup();
+    v.len()
+}
+
+/// Teks peringatan daya pisah, dipakai **di terminal dan di laporan sekaligus**.
+///
+/// Dua tempat yang menulis peringatan sendiri-sendiri pasti menyimpang, dan pembaca
+/// biasanya hanya melihat salah satunya. Satu fungsi berarti satu kalimat yang sama.
+///
+/// `None` bila data cukup menyebar, sehingga pemanggil tidak perlu menebak kapan
+/// mencetak dan kapan tidak.
+fn peringatan_daya_pisah(
+    data: &[DokumenKalibrasi],
+    kandidat: &[f64],
+    dirusak: bool,
+) -> Option<String> {
+    let dp = daya_pisah(data)?;
+    let unik = jumlah_skor_unik(data);
+    let tak = dp.ambang_tak_berpengaruh(kandidat);
+    // Ambang di bawah skor terendah selalu identik; selain itu, skor yang nyaris seluruhnya
+    // bertumpuk (lebar < 0,05 atau < 5 nilai berbeda) juga membuat sapuan tidak menjawab
+    // apa pun meskipun tidak ada ambang yang "di bawah terendah".
+    if tak.is_empty() && dp.lebar() >= 0.05 && unik >= 5 {
+        return None;
+    }
+
+    let mut t = format!(
+        "Skor dokumen hanya mencakup {:.3}–{:.3} (lebar {:.3}), dengan {} nilai berbeda \n\
+         dari {} dokumen. {} dari {} ambang yang disapu berada **di bawah skor terendah**, \n\
+         sehingga barisnya identik bukan karena kalibrasi berhasil, melainkan karena ambang \n\
+         itu tidak pernah membelah data.\n",
+        dp.terendah,
+        dp.tertinggi,
+        dp.lebar(),
+        unik,
+        data.len(),
+        tak.len(),
+        kandidat.len()
+    );
+    if dirusak {
+        // Bila `--fixture` sudah dipakai tetapi skor tetap bertumpuk, penyebabnya bukan
+        // data — melainkan perusakan yang tidak sampai ke jalur penilaian. Itu masalah
+        // kode, dan pembaca berhak tahu bedanya.
+        t.push_str(
+            "\nPercobaan ini **sudah** memakai `--fixture`; skor yang tetap bertumpuk berarti \n\
+             perusakan tidak sampai ke jalur penilaian (skor dihitung dari temuan validasi atas \n\
+             hasil ekstraksi), bukan berarti datanya terlalu bersih.\n",
+        );
+    } else {
+        t.push_str(
+            "\nUntuk ambang yang bermakna, percobaan harus memuat dokumen dengan skor rendah \n\
+             (mis. lewat `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori \n\
+             scan/foto) sehingga ada dokumen di kedua sisi ambang.\n",
+        );
+    }
+    Some(t)
 }
 
 /// Hasil sapuan satu ambang. Dipakai untuk tabel, untuk ringkasan `bab5-ringkas`, dan
@@ -709,9 +781,29 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
 
         let input_text = input_text_for(doc, &gt, &cli.ocr, &scratch).await?;
 
+        // Mode fixture dibuat **per dokumen** (`with_fixture_dir` membaca `expected.json`
+        // di folder dokumen itu). Sebelumnya cabang ini hanya ada di percobaan baseline,
+        // sehingga `calibrate --fixture` diam-diam memakai provider mock biasa dan
+        // menghasilkan skor yang sama rapatnya dengan E6 tanpa fixture — persis kesalahan
+        // yang ingin dihindari: percobaan yang tampak berjalan padahal tidak menguji apa pun.
+        let keluaran = if cli.fixture {
+            MockProvider::with_fixture_dir(
+                &doc.dir,
+                po_llm::mock::Perturbation {
+                    drop_field: cli.drop_field,
+                    digit_flip: cli.digit_flip,
+                    drop_unit: 0.2,
+                },
+            )
+            .extract(&input_text)
+            .await
+        } else {
+            provider.extract(&input_text).await
+        };
+
         // Satu dokumen gagal TIDAK boleh menghentikan seluruh sapuan ambang: kalibrasi
         // dengan satu berkas rusak akan kehilangan seluruh data yang sudah dikumpulkan.
-        let output = match provider.extract(&input_text).await {
+        let output = match keluaran {
             Ok(o) => o,
             Err(e) => {
                 eprintln!("  {} dilewati: provider gagal ({e})", doc.id);
@@ -762,6 +854,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             skor: overall,
             nilai_tepat: benar,
             ditolak_validasi: blocking,
+            dirusak: cli.fixture,
         });
         let status = match (blocking, benar) {
             (true, _) => "ditolak validasi",
@@ -812,19 +905,16 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     ) {
         let di_bawah_satu = data.iter().filter(|d| d.skor < 1.0).count();
         println!(
-            "\nskor dokumen: {min:.3} – {max:.3} ({di_bawah_satu} dari {} di bawah 1,000)",
-            data.len()
+            "\nskor dokumen: {min:.3} – {max:.3} ({di_bawah_satu} dari {} di bawah 1,000, \
+             {} nilai berbeda)",
+            data.len(),
+            jumlah_skor_unik(&data)
         );
-        if let Some(dp) = daya_pisah(&data) {
-            let tak = dp.ambang_tak_berpengaruh(&kandidat);
-            if !tak.is_empty() {
-                println!(
-                    "⚠ daya pisah rendah: ambang {:?} berada di bawah skor terendah {:.3} \
-                     — barisnya identik karena tidak ada dokumen yang dibelah",
-                    tak, dp.terendah
-                );
-            }
-        }
+    }
+    let peringatan = peringatan_daya_pisah(&data, &kandidat, cli.fixture);
+    if let Some(p) = &peringatan {
+        // Ditandai "⚠" agar tidak tenggelam di antara baris tabel.
+        println!("\n⚠ daya pisah rendah: {}", p.trim());
     }
     if n_tolak_total > 0 {
         baris.push_str(&format!(
@@ -868,9 +958,31 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             documents: data.len(),
             ..Default::default()
         },
-        warnings: vec![
-            "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.".into(),
-        ],
+        warnings: {
+            let mut w = vec![
+                "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.".into(),
+            ];
+            // Konfigurasi fixture **wajib** tercatat: tanpa itu, dua percobaan dengan label
+            // sama (E6) tidak bisa dibedakan mana yang memakai data dirusak.
+            if cli.fixture {
+                w.push(format!(
+                    "Mode fixture: ground truth dirusak (drop_field {:.0}%, digit_flip {:.0}%).",
+                    cli.drop_field * 100.0,
+                    cli.digit_flip * 100.0
+                ));
+            }
+            if let Some(dp) = daya_pisah(&data) {
+                w.push(format!(
+                    "Daya pisah: skor {:.3}–{:.3} (lebar {:.3}), {} nilai berbeda dari {} dokumen.",
+                    dp.terendah,
+                    dp.tertinggi,
+                    dp.lebar(),
+                    jumlah_skor_unik(&data),
+                    data.len()
+                ));
+            }
+            w
+        },
     };
     if let Err(e) = experiments::write_outputs(
         &dir,
@@ -933,24 +1045,16 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         ));
     }
     report.push_str(&baris);
-    if let Some(dp) = daya_pisah(&data) {
-        let tak_berpengaruh = dp.ambang_tak_berpengaruh(&kandidat);
-        if dp.lebar() < 0.05 || !tak_berpengaruh.is_empty() {
-            report.push_str(&format!(
-                "\n> **Peringatan daya pisah.** Skor dokumen hanya mencakup {:.3}–{:.3} \n\
-                 > (lebar {:.3}). {} dari {} ambang yang disapu berada **di bawah skor \n\
-                 > terendah**, sehingga barisnya identik bukan karena kalibrasi berhasil, \n\
-                 > melainkan karena ambang itu tidak pernah membelah data. Untuk E6 yang \n\
-                 > bermakna, percobaan harus memuat dokumen dengan skor rendah (mis. lewat \n\
-                 > `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori \n\
-                 > scan/foto) sehingga ada dokumen di kedua sisi ambang.\n",
-                dp.terendah,
-                dp.tertinggi,
-                dp.lebar(),
-                tak_berpengaruh.len(),
-                kandidat.len()
-            ));
+    if let Some(p) = &peringatan {
+        // Setiap baris dikutip (`>`) supaya tidak terbaca sebagai bagian tabel ambang.
+        report.push_str("\n> **Peringatan daya pisah.** ");
+        for (i, line) in p.lines().enumerate() {
+            if i > 0 {
+                report.push_str("\n> ");
+            }
+            report.push_str(line);
         }
+        report.push('\n');
     }
     if n_tolak_total > 0 {
         report.push_str(&format!(
@@ -2550,6 +2654,7 @@ mod tests {
             skor,
             nilai_tepat,
             ditolak_validasi,
+            dirusak: false,
         }
     }
 
@@ -2632,6 +2737,46 @@ mod tests {
         let sebar = [kalibrasi(0.99, true, false), kalibrasi(0.71, false, false)];
         let dp = daya_pisah(&sebar).expect("ada skor");
         assert!(dp.ambang_tak_berpengaruh(&[0.75, 0.85, 0.95]).is_empty());
+    }
+
+    #[test]
+    fn peringatan_daya_pisah_membedakan_data_bersih_dari_perusakan_yang_tidak_sampai() {
+        // Kasus E6 asli: 200 dokumen di 0,866–0,870. Peringatan harus muncul, menyebut
+        // jumlah nilai berbeda, dan menyarankan `--fixture` karena data belum dirusak.
+        let rapat: Vec<DokumenKalibrasi> = (0..200)
+            .map(|i| kalibrasi(0.866 + (i % 5) as f64 * 0.001, true, false))
+            .collect();
+        let kandidat = [0.70, 0.85, 0.90];
+        let p = peringatan_daya_pisah(&rapat, &kandidat, false).expect("harus diperingatkan");
+        assert!(p.contains("5 nilai berbeda"), "dapat: {p}");
+        assert!(p.contains("--fixture"), "data bersih disarankan lewat fixture");
+        assert!(
+            !p.contains("sudah** memakai `--fixture`"),
+            "jangan menyalahkan fixture bila tidak dipakai"
+        );
+
+        // Bila `--fixture` sudah dipakai tetapi skor tetap rapat, penyebabnya bukan data.
+        // Pesan harus berubah, supaya pembaca tidak disuruh menambahkan fixture lagi.
+        let p = peringatan_daya_pisah(&rapat, &kandidat, true).expect("tetap diperingatkan");
+        assert!(p.contains("sudah** memakai `--fixture`"), "dapat: {p}");
+
+        // Skor yang benar-benar menyebar tidak memicu peringatan sama sekali.
+        let sebar: Vec<DokumenKalibrasi> = (0..10)
+            .map(|i| kalibrasi(0.60 + i as f64 * 0.04, true, false))
+            .collect();
+        assert!(peringatan_daya_pisah(&sebar, &[0.70, 0.85], false).is_none());
+    }
+
+    #[test]
+    fn jumlah_skor_unik_mengabaikan_beda_di_bawah_tiga_desimal() {
+        // Laporan menampilkan tiga desimal; dua skor yang hanya berbeda di desimal
+        // keempat tidak boleh dihitung sebagai dua titik data.
+        let data = [
+            kalibrasi(0.8661, true, false),
+            kalibrasi(0.8664, true, false),
+            kalibrasi(0.870, true, false),
+        ];
+        assert_eq!(jumlah_skor_unik(&data), 2);
     }
 
     #[test]
