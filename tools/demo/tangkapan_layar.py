@@ -17,6 +17,12 @@ dari commit tertentu, setiap gambar bisa ditelusuri asalnya.
 | `web-unggah.png` (g4-5) | `/upload` | batas ukuran, jenis berkas, nama simpan = hash |
 | `web-review.png` (g4-6) | `/po/:id/review` | **inti**: nilai mesin vs final + badge keyakinan |
 | `web-audit.png` (g4-7) | `/po/:id` | jejak audit setelah koreksi |
+| `web-*-ponsel.png` | halaman yang sama @ 390 px | bukti responsif: tabel tidak melebarkan halaman |
+
+Gambar ponsel memakai **viewport yang sama sekali berbeda**, bukan sekadar halaman yang
+sama diperkecil: yang diperiksa adalah apakah `.tbl` (7–9 kolom) berhenti melebarkan
+halaman. Tanpa gambar ini, klaim "sudah responsif" hanya bisa dipercaya, bukan diperiksa —
+padahal sebelumnya tabel memang melebarkan halaman di layar 375 px.
 
 ## Batasan yang harus disebut di skripsi
 
@@ -46,6 +52,17 @@ ROOT = Path(__file__).resolve().parents[2]
 # Ukuran viewport: 1280x900 cukup untuk desktop dan tetap terbaca saat diperkecil
 # di halaman A4. Diambil penuh (full_page) agar tabel item yang panjang tidak terpotong.
 VIEWPORT = {"width": 1280, "height": 900}
+
+# Viewport ponsel. 390x844 = iPhone 14/15 (CSS px), lebar paling umum untuk memeriksa
+# tata letak. Lebih sempit (320) akan menguji hal yang tidak dipakai siapa pun hari ini.
+VIEWPORT_PONSEL = {"width": 390, "height": 844}
+
+# Halaman yang juga difoto di ponsel. Tidak semua: yang dipilih adalah halaman bertabel
+# lebar (`.tbl`) — di situlah masalah responsif benar-benar muncul.
+PONSEL = {
+    "dasbor_ponsel": ("web-dasbor-ponsel.png", "/"),
+    "review_ponsel": ("web-review-ponsel.png", None),  # jalur diisi setelah id PO diketahui
+}
 
 # Nama berkas mengikuti `docs/bab5/lampiran-gambar.md` (g4-3 … g4-7). Dulu skrip ini
 # menulis ke `docs/bab5/gambar/` sehingga gambar yang dihasilkan tidak pernah cocok
@@ -111,6 +128,36 @@ def cari_semua_po_id(html: str) -> list[int]:
     return hasil
 
 
+def cek_lebar(jalankan_js) -> dict:
+    """Ukur apakah halaman melebar melewati viewport.
+
+    `jalankan_js` adalah pemanggil `page.evaluate` — dipisah begini supaya perhitungannya
+    dapat diuji tanpa peramban (`_self_test`).
+
+    Yang diperiksa dua hal, karena keduanya berbeda masalah:
+    - `scrollWidth` halaman > viewport → **halaman** yang melebar, pengguna harus
+      menggeser seluruh halaman ke samping (gejala lama sebelum `.tbl` diberi
+      `min-width` + wadah bergulir).
+    - `tbl` → lebar tabel; bila lebih besar dari viewport tetapi halaman tidak melebar,
+      tabelnya sudah benar: ia bergulir **di dalam kartunya sendiri**.
+    """
+    hasil = jalankan_js(
+        """() => {
+            const de = document.documentElement;
+            const tbl = document.querySelector('.tbl');
+            return {
+                scroll: de.scrollWidth,
+                client: de.clientWidth,
+                tbl: tbl ? Math.round(tbl.getBoundingClientRect().width) : 0,
+            };
+        }"""
+    )
+    scroll = int(hasil.get("scroll") or 0)
+    client = int(hasil.get("client") or 0)
+    tbl = int(hasil.get("tbl") or 0)
+    return {"scroll": scroll, "client": client, "tbl": tbl, "melebar": scroll > client}
+
+
 def ambil(base: str, keluar: Path, app: Path) -> int:
     """Ambil seluruh tangkapan layar. Mengembalikan jumlah berkas yang berhasil."""
     from playwright.sync_api import sync_playwright  # impor lokal: self-test tidak butuh
@@ -123,34 +170,58 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
         browser = p.chromium.launch(args=["--no-sandbox"])
         context = browser.new_context(viewport=VIEWPORT, locale="id-ID")
         page = context.new_page()
+        # Halaman ponsel dibuat dalam konteks terpisah **setelah** login, dengan cookie
+        # yang diwarisi dari konteks desktop (lihat `storage_state` di bawah).
+        page_ponsel = None
 
-        def foto(nama: str, jalur: str, keterangan: str) -> bool:
+        def foto(nama: str, jalur: str, keterangan: str, halaman=None, ukur: bool = False) -> bool:
             nonlocal berhasil
+            halaman = halaman or page
             url = f"{base}{jalur}"
             try:
-                resp = page.goto(url, wait_until="networkidle", timeout=30_000)
+                resp = halaman.goto(url, wait_until="networkidle", timeout=30_000)
                 kode = resp.status if resp else 0
                 # "/" dirapikan: `http://host/` vs `http://host` bukan pengalihan.
-                if page.url.rstrip("/") != url.rstrip("/"):
+                if halaman.url.rstrip("/") != url.rstrip("/"):
                     # Terjadi bila sesi kedaluwarsa: yang difoto adalah /login, bukan
                     # halaman yang diminta. Lebih baik gagal terang-terangan daripada
                     # menghasilkan gambar yang salah tempel di skripsi.
-                    catatan.append(f"✘ {nama:<18} dialihkan ke {page.url} (sesi tidak aktif)")
+                    catatan.append(f"✘ {nama:<22} dialihkan ke {halaman.url} (sesi tidak aktif)")
                     return False
                 # Pratinjau dokumen adalah <iframe> berisi PDF. Chromium headless tanpa
                 # antarmuka tidak punya penampil PDF, jadi bingkai itu kosong dan gambar
                 # akan tampak "rusak" padahal aplikasinya benar. `print-to-pdf` tidak
                 # dipakai karena hasilnya PDF, bukan PNG.
                 if nama == GAMBAR["review"]:
-                    page.wait_for_timeout(1500)  # iframe `loading=lazy` sempat memuat
+                    halaman.wait_for_timeout(1500)  # iframe `loading=lazy` sempat memuat
+                if ukur:
+                    # Diukur **sebelum** memotret: bila halaman melebar, gambarnya akan
+                    # terlihat "benar" bagi mata yang tidak mengukur, dan itulah cara
+                    # masalah responsif lolos berkali-kali.
+                    lebar = cek_lebar(halaman.evaluate)
+                    if lebar["melebar"]:
+                        anotasi(
+                            "tata letak ponsel melebar",
+                            f"{jalur}: halaman {lebar['scroll']}px pada viewport "
+                            f"{lebar['client']}px — pengguna harus menggeser halaman ke samping",
+                            "warning",
+                        )
+                        catatan.append(
+                            f"⚠ {nama:<22} halaman melebar {lebar['scroll']}>{lebar['client']}px"
+                        )
+                    else:
+                        tambahan = f", tabel {lebar['tbl']}px bergulir sendiri" if lebar["tbl"] else ""
+                        catatan.append(
+                            f"  {nama:<22} lebar {lebar['scroll']}px ≤ {lebar['client']}px{tambahan}"
+                        )
                 tujuan = keluar / "bab4" / nama
                 tujuan.parent.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(tujuan), full_page=True)
+                halaman.screenshot(path=str(tujuan), full_page=True)
                 berhasil += 1
-                catatan.append(f"✔ {nama:<18} HTTP {kode}  {keterangan}")
+                catatan.append(f"✔ {nama:<22} HTTP {kode}  {keterangan}")
                 return True
             except Exception as e:  # noqa: BLE001 — galat apa pun dicatat, tidak menghentikan
-                catatan.append(f"✘ {nama:<18} gagal: {e}")
+                catatan.append(f"✘ {nama:<22} gagal: {e}")
                 return False
 
         # --- halaman publik -------------------------------------------------
@@ -187,6 +258,21 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                 )
             else:
                 catatan.append(f"• masuk sebagai admin (GET /po={cek_sesi.status})")
+                # Konteks ponsel dibuat setelah login dan mewarisi cookie lewat
+                # `storage_state`; tanpa itu, gambar ponsel akan menampilkan halaman
+                # login dan "bukti responsif" justru tidak memuat tabel sama sekali.
+                try:
+                    ponsel_context = browser.new_context(
+                        viewport=VIEWPORT_PONSEL,
+                        locale="id-ID",
+                        is_mobile=True,
+                        device_scale_factor=2,
+                        storage_state=context.storage_state(),
+                    )
+                    page_ponsel = ponsel_context.new_page()
+                    catatan.append("• konteks ponsel dibuat dengan sesi yang sama")
+                except Exception as e:  # noqa: BLE001
+                    catatan.append(f"⚠ konteks ponsel gagal dibuat: {e}")
         else:
             catatan.append("⚠ PO_PASSWORD kosong: halaman internal kemungkinan dialihkan ke /login")
 
@@ -234,6 +320,14 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
         # "diterima otomatis" masih 0 dan antrean belum memuat PO hasil ekstraksi —
         # gambar yang benar tetapi menceritakan hal yang salah.
         foto(GAMBAR["dasbor"], "/", "dasbor: angka & antrean setelah ekstraksi")
+        if page_ponsel is not None:
+            foto(
+                PONSEL["dasbor_ponsel"][0],
+                PONSEL["dasbor_ponsel"][1],
+                "dasbor @390px (tabel 9 kolom)",
+                halaman=page_ponsel,
+                ukur=True,
+            )
 
         # --- halaman review & audit: butuh id PO -----------------------------
         # Daftar diurutkan `po_date DESC, id DESC`, jadi PO hasil ekstraksi belum tentu
@@ -294,6 +388,14 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
 
             foto(GAMBAR["review"], f"/po/{po_id}/review", "review: nilai mesin vs final")
             foto(GAMBAR["audit"], f"/po/{po_id}", "detail: jejak audit")
+            if page_ponsel is not None:
+                foto(
+                    PONSEL["review_ponsel"][0],
+                    f"/po/{po_id}/review",
+                    "review @390px (formulir item)",
+                    halaman=page_ponsel,
+                    ukur=True,
+                )
 
             # Pemeriksaan isi, bukan hanya status HTTP: gambar yang "berhasil" tetapi
             # memuat "Pemasok: belum dikenali" pernah lolos ke repo dan membuat BAB 4
@@ -316,6 +418,8 @@ def ambil(base: str, keluar: Path, app: Path) -> int:
                 "✘ tidak ada PO di database: jalankan migrasi + seed sebelum mengambil gambar"
             )
 
+        if page_ponsel is not None:
+            page_ponsel.context.close()
         browser.close()
 
     print("\n".join(catatan))
@@ -353,6 +457,31 @@ def _self_test() -> int:
         cari_semua_po_id('/po/9/review<a href="/po/4/review">/po/9/review') == [9, 4],
     )
     cek("viewport desktop", VIEWPORT["width"] >= 1024)
+    cek("viewport ponsel di bawah breakpoint 820", VIEWPORT_PONSEL["width"] < 820)
+    cek("dua halaman difoto di ponsel", len(PONSEL) == 2)
+
+    # `cek_lebar` diuji dengan jawaban JS buatan — tanpa peramban.
+    def ukur(scroll: int, client: int, tbl: int = 0) -> dict:
+        return {"scroll": scroll, "client": client, "tbl": tbl}
+
+    lebar = cek_lebar(lambda _js: ukur(390, 390, 700))
+    cek("halaman pas: tidak melebar walau tabel 700px", not lebar["melebar"])
+    cek("lebar tabel tetap dilaporkan", lebar["tbl"] == 700)
+    cek(
+        "halaman 1200px pada viewport 390px dianggap melebar",
+        cek_lebar(lambda _js: ukur(1200, 390))["melebar"],
+    )
+    # Perbandingannya sengaja tanpa kelonggaran: 1px pun berarti ada yang tidak muat.
+    # Kalau kelak kelonggaran ditambahkan, uji ini gagal dan memaksa keputusan itu ditulis
+    # sadar — bukan tersembunyi di dalam fungsi.
+    cek("kelebihan 1px tetap dihitung melebar", cek_lebar(lambda _js: ukur(391, 390))["melebar"])
+
+    # JS yang dikirim harus menyebut elemen yang benar — salah nama kelas membuat
+    # pengukuran selalu 0 dan pemeriksaan responsif diam-diam tidak memeriksa apa pun.
+    dikirim: list[str] = []
+    cek_lebar(lambda js: (dikirim.append(js), ukur(390, 390))[1])
+    cek("query memakai kelas .tbl", ".tbl" in dikirim[0])
+    cek("mengukur scrollWidth dokumen", "scrollWidth" in dikirim[0])
 
     print()
     if gagal == 0:
