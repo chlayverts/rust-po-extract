@@ -530,6 +530,44 @@ struct DokumenKalibrasi {
     ditolak_validasi: bool,
 }
 
+/// Seberapa lebar rentang skor dokumen dalam satu percobaan kalibrasi.
+///
+/// **Mengapa ini ada.** Sapuan ambang hanya bermakna bila skor dokumen benar-benar
+/// berbeda-beda: kalau semua dokumen mendarat di 0,87, maka setiap ambang ≤ 0,85
+/// menghasilkan tabel yang identik, dan "presisi 100% pada semua ambang" bukan bukti
+/// kalibrasi yang baik — itu bukti bahwa percobaannya tidak menguji apa pun.
+/// Rentang < 0,05 dilaporkan sebagai peringatan, bukan disembunyikan.
+#[derive(Debug, Clone, Copy)]
+struct DayaPisah {
+    terendah: f64,
+    tertinggi: f64,
+}
+
+impl DayaPisah {
+    fn lebar(&self) -> f64 {
+        self.tertinggi - self.terendah
+    }
+
+    /// Ambang yang lebih rendah dari skor terendah tidak mengubah keputusan apa pun —
+    /// berapa pun nilainya. Daftar ini yang membuat "tabel identik" terlihat.
+    fn ambang_tak_berpengaruh(&self, kandidat: &[f64]) -> Vec<f64> {
+        kandidat
+            .iter()
+            .copied()
+            .filter(|t| *t < self.terendah)
+            .collect()
+    }
+}
+
+fn daya_pisah(data: &[DokumenKalibrasi]) -> Option<DayaPisah> {
+    let terendah = data.iter().map(|d| d.skor).reduce(f64::min)?;
+    let tertinggi = data.iter().map(|d| d.skor).reduce(f64::max)?;
+    Some(DayaPisah {
+        terendah,
+        tertinggi,
+    })
+}
+
 /// Hasil sapuan satu ambang. Dipakai untuk tabel, untuk ringkasan `bab5-ringkas`, dan
 /// untuk memilih ambang terbaik — satu perhitungan, bukan tiga.
 #[derive(Debug, Clone, Copy)]
@@ -777,6 +815,16 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             "\nskor dokumen: {min:.3} – {max:.3} ({di_bawah_satu} dari {} di bawah 1,000)",
             data.len()
         );
+        if let Some(dp) = daya_pisah(&data) {
+            let tak = dp.ambang_tak_berpengaruh(&kandidat);
+            if !tak.is_empty() {
+                println!(
+                    "⚠ daya pisah rendah: ambang {:?} berada di bawah skor terendah {:.3} \
+                     — barisnya identik karena tidak ada dokumen yang dibelah",
+                    tak, dp.terendah
+                );
+            }
+        }
     }
     if n_tolak_total > 0 {
         baris.push_str(&format!(
@@ -885,6 +933,25 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         ));
     }
     report.push_str(&baris);
+    if let Some(dp) = daya_pisah(&data) {
+        let tak_berpengaruh = dp.ambang_tak_berpengaruh(&kandidat);
+        if dp.lebar() < 0.05 || !tak_berpengaruh.is_empty() {
+            report.push_str(&format!(
+                "\n> **Peringatan daya pisah.** Skor dokumen hanya mencakup {:.3}–{:.3} \n\
+                 > (lebar {:.3}). {} dari {} ambang yang disapu berada **di bawah skor \n\
+                 > terendah**, sehingga barisnya identik bukan karena kalibrasi berhasil, \n\
+                 > melainkan karena ambang itu tidak pernah membelah data. Untuk E6 yang \n\
+                 > bermakna, percobaan harus memuat dokumen dengan skor rendah (mis. lewat \n\
+                 > `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori \n\
+                 > scan/foto) sehingga ada dokumen di kedua sisi ambang.\n",
+                dp.terendah,
+                dp.tertinggi,
+                dp.lebar(),
+                tak_berpengaruh.len(),
+                kandidat.len()
+            ));
+        }
+    }
     if n_tolak_total > 0 {
         report.push_str(&format!(
             "\nKolom **Ditolak validasi** berisi dokumen yang punya temuan kritis, sehingga\n\
@@ -2538,6 +2605,26 @@ mod tests {
             .expect("ambang terbaik harus ada di tabel");
         assert_eq!(dari_tabel.auto_accept, titik.auto_accept);
         assert!((dari_tabel.presisi() - titik.presisi()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ambang_di_bawah_skor_terendah_ditandai_tidak_berpengaruh() {
+        // Kasus nyata E0 dataset 200: semua dokumen berskor 0,866–0,870, sedangkan
+        // ambang yang disapu 0,70–0,95. Empat baris pertama tabelnya identik — dan itu
+        // bukan bukti kalibrasi bagus, melainkan bukti ambang itu tidak membelah data.
+        let data = [
+            kalibrasi(0.870, true, false),
+            kalibrasi(0.868, true, false),
+            kalibrasi(0.866, true, false),
+        ];
+        let dp = daya_pisah(&data).expect("ada skor");
+        assert!((dp.lebar() - 0.004).abs() < 1e-9);
+        assert_eq!(dp.ambang_tak_berpengaruh(&[0.70, 0.85, 0.865, 0.90]), vec![0.70, 0.85]);
+
+        // Kalau skornya benar-benar menyebar, tidak ada yang perlu diperingatkan.
+        let sebar = [kalibrasi(0.99, true, false), kalibrasi(0.71, false, false)];
+        let dp = daya_pisah(&sebar).expect("ada skor");
+        assert!(dp.ambang_tak_berpengaruh(&[0.70, 0.85, 0.95]).is_empty());
     }
 
     #[test]
