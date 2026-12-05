@@ -28,6 +28,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/agents/`](agents/issue-tracker.md) | Konfigurasi skill engineering: tracker GitHub, label triage, letak dokumen domain | Saat memakai skill `/triage`, `/to-tickets`, `/code-review` |
 | [`docs/14-deploy.md`](14-deploy.md) | Ke mana aplikasi ini cocok: laptop (wajib), VPS+Docker (online), kenapa bukan Vercel/Supabase, 3 hal yang harus diperbaiki sebelum publik | Saat ditanya "deploy ke mana" |
 | [`docs/13-ringkasan-sesi.md`](13-ringkasan-sesi.md) | Ringkasan terbaru: apa yang selesai, tiga bug yang ditemukan dari tangkapan layar, yang belum, kondisi CI | Sebelum melanjutkan kerja |
+| [`docs/15-qa-security-checkpoint.md`](15-qa-security-checkpoint.md) | Laporan QA & security: status per task, 9 temuan + perbaikannya, bukti build/test | Sebelum merge / saat sidang ditanya keamanan |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
 | [`prompts/extract_v2.md`](../prompts/extract_v2.md) | Prompt versi 2 (few-shot + aturan tabel) — bahan eksperimen E2 | Fase B/D |
