@@ -9,7 +9,7 @@ nilai yang diketik tangan.
 
 ## Angka kunci
 
-- Mikro F1 keluaran `eval run`: **0.917**
+- Mikro F1 keluaran `eval run`: **0.948**
 - Field diukur: **15**
 - Dokumen: **54**
 - Percobaan: `E0` — baseline provider=mock, prompt=v2, masukan=auto
@@ -33,10 +33,10 @@ Sumber: `eval/metrics.csv`
 | `items[].unit` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
 | `items[].unit_price` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
 | `items[].line_total` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `discount` | 54 | 0 | 0 | 54 | 0.000 | 0.000 | 0.000 | — |
-| `shipping` | 54 | 0 | 0 | 54 | 0.000 | 0.000 | 0.000 | — |
+| `discount` | 7 | 7 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `shipping` | 10 | 10 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 
-**Mikro F1 = 0.917** (TP 1576, FP 11, FN 273)
+**Mikro F1 = 0.948** (TP 1593, FP 11, FN 165)
 
 
 > **Sebagai pembanding, bukan hasil:** mirror Python di `eval/report_preview.md`
@@ -58,7 +58,7 @@ Sumber: `eval/metrics.csv`
 | F1 | rata-rata harmonik precision & recall |
 | Mikro F1 | dihitung dari total TP/FP/FN seluruh field — field dengan banyak contoh (item) berbobot lebih besar |
 
-Jumlah contoh pada laporan ini: **529** untuk field tingkat dokumen dan **1320** untuk field tingkat item. Toleransi nominal: —.
+Jumlah contoh pada laporan ini: **438** untuk field tingkat dokumen dan **1320** untuk field tingkat item. Toleransi nominal: —.
 
 > **Mengapa mikro, bukan makro saja.** Field item punya ratusan contoh sedangkan
 > field dokumen hanya puluhan. Rerata biasa (makro) akan memberi bobot sama pada
@@ -69,8 +69,8 @@ Jumlah contoh pada laporan ini: **529** untuk field tingkat dokumen dan **1320**
 
 | Kode | Konfigurasi | Dokumen | Mikro F1 | Dokumen tepat | Auto-accept benar | Peringatan |
 |---|---|---|---|---|---|---|
-| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.917 | 0.0% | 28/28 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
-| `E6` | Sapuan ambang: ambang 0.70 → 28/54 dokumen auto-accept, presisi 100.0% | 54 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi. |
+| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.948 | 59.3% | 32/32 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
+| `E6` | Sapuan ambang: ambang 0.70 → 32/54 dokumen auto-accept, presisi 100.0% | 54 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi. |
 
 Setiap baris dapat dibuka ulang:
 - `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
