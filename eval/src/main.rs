@@ -516,6 +516,86 @@ async fn cmd_compare(
     Ok(())
 }
 
+/// Satu dokumen dalam sapuan ambang E6: skornya, apakah nilainya tepat, dan apakah
+/// validasi memblokirnya.
+///
+/// Dulu ini `(f64, bool, bool)` — dua boolean posisional yang berpindah lewat tiga loop
+/// berbeda. `(skor, benar, blocking)` dan `(skor, blocking, benar)` sama-sama lolos
+/// kompilasi, dan justru perbedaan semacam itulah yang membuat presisi E6 sempat
+/// bertentangan dengan E0. Struct kecil menghapus kemungkinan itu.
+#[derive(Debug, Clone, Copy)]
+struct DokumenKalibrasi {
+    skor: f64,
+    nilai_tepat: bool,
+    ditolak_validasi: bool,
+}
+
+/// Hasil sapuan satu ambang. Dipakai untuk tabel, untuk ringkasan `bab5-ringkas`, dan
+/// untuk memilih ambang terbaik — satu perhitungan, bukan tiga.
+#[derive(Debug, Clone, Copy)]
+struct TitikAmbang {
+    ambang: f64,
+    auto_accept: usize,
+    salah_terima: usize,
+    ditolak: usize,
+    review: usize,
+}
+
+impl TitikAmbang {
+    fn presisi(&self) -> f64 {
+        if self.auto_accept == 0 {
+            0.0
+        } else {
+            (self.auto_accept - self.salah_terima) as f64 / self.auto_accept as f64
+        }
+    }
+}
+
+/// Sapu satu ambang: dokumen yang **ditolak validasi tidak pernah** masuk auto-accept.
+///
+/// Aturan ini sama dengan `run_all`, dan itu intinya: pengukuran harus memakai keputusan
+/// yang sama dengan sistem yang diukur.
+fn sapu_ambang(data: &[DokumenKalibrasi], ambang: f64) -> TitikAmbang {
+    let ditolak = data.iter().filter(|d| d.ditolak_validasi).count();
+    let auto: Vec<&DokumenKalibrasi> = data
+        .iter()
+        .filter(|d| !d.ditolak_validasi && d.skor >= ambang)
+        .collect();
+    let salah_terima = auto.iter().filter(|d| !d.nilai_tepat).count();
+    TitikAmbang {
+        ambang,
+        auto_accept: auto.len(),
+        salah_terima,
+        ditolak,
+        review: data.len() - auto.len() - ditolak,
+    }
+}
+
+/// Ambang terbaik menurut kriteria yang ditulis lebih dulu (presisi, lalu jumlah
+/// auto-accept). Ambang tanpa satu pun auto-accept dilewati: presisi 0% dengan nol
+/// dokumen bukan titik operasi, dan memilihnya akan membuat ringkasan berbunyi
+/// "ambang 0.90 → 0/54, presisi 0%".
+fn ambang_terbaik(data: &[DokumenKalibrasi], kandidat: &[f64]) -> Option<TitikAmbang> {
+    let mut terbaik: Option<TitikAmbang> = None;
+    for &t in kandidat {
+        let titik = sapu_ambang(data, t);
+        if titik.auto_accept == 0 {
+            continue;
+        }
+        let lebih_baik = match terbaik {
+            None => true,
+            Some(lama) => {
+                titik.presisi() > lama.presisi()
+                    || (titik.presisi() == lama.presisi() && titik.auto_accept > lama.auto_accept)
+            }
+        };
+        if lebih_baik {
+            terbaik = Some(titik);
+        }
+    }
+    terbaik
+}
+
 /// Bungkus satu sel CSV: label percobaan memuat koma (`baseline provider=mock, prompt=v2`),
 /// sehingga tanpa kutip ganda tabel perbandingan akan bergeser satu kolom.
 fn csv_cell(teks: &str) -> String {
@@ -581,8 +661,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
-    // (skor dokumen, nilainya tepat, diblokir validasi)
-    let mut data: Vec<(f64, bool, bool)> = Vec::new();
+    let mut data: Vec<DokumenKalibrasi> = Vec::new();
     for doc in &docs {
         let gt_text = std::fs::read_to_string(&doc.expected_path)
             .with_context(|| format!("gagal membaca {}", doc.expected_path.display()))?;
@@ -641,7 +720,11 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         // dengan presisi auto-accept di E0 (28/28) pada dokumen yang sama.
         let blocking = ValidationSummary::from_findings(&findings).is_blocking();
 
-        data.push((overall, benar, blocking));
+        data.push(DokumenKalibrasi {
+            skor: overall,
+            nilai_tepat: benar,
+            ditolak_validasi: blocking,
+        });
         let status = match (blocking, benar) {
             (true, _) => "ditolak validasi",
             (false, true) => "benar",
@@ -659,40 +742,28 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     println!("| Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |");
     println!("|---:|---:|---:|---:|---:|---:|");
 
-    for t in &kandidat {
-        let total = data.len();
-        let n_tolak = data.iter().filter(|(_, _, blocking)| *blocking).count();
-        let auto: Vec<&(f64, bool, bool)> = data
-            .iter()
-            .filter(|(skor, _, blocking)| !*blocking && *skor >= *t)
-            .collect();
-        let n_auto = auto.len();
-        let n_benar = auto.iter().filter(|(_, benar, _)| *benar).count();
-        let n_salah = n_auto - n_benar;
-        let presisi = if n_auto == 0 {
-            0.0
-        } else {
-            n_benar as f64 / n_auto as f64
-        };
-        let review = total - n_auto - n_tolak;
+    for &t in &kandidat {
+        let titik = sapu_ambang(&data, t);
         println!(
-            "| {t:.2} | {} | {:.1}% | {} | {} | {} |",
-            n_auto,
-            presisi * 100.0,
-            n_salah,
-            n_tolak,
-            review
+            "| {:.2} | {} | {:.1}% | {} | {} | {} |",
+            titik.ambang,
+            titik.auto_accept,
+            titik.presisi() * 100.0,
+            titik.salah_terima,
+            titik.ditolak,
+            titik.review
         );
         baris.push_str(&format!(
-            "| {t:.2} | {} | {:.1}% | {} | {} | {} |\n",
-            n_auto,
-            presisi * 100.0,
-            n_salah,
-            n_tolak,
-            review
+            "| {:.2} | {} | {:.1}% | {} | {} | {} |\n",
+            titik.ambang,
+            titik.auto_accept,
+            titik.presisi() * 100.0,
+            titik.salah_terima,
+            titik.ditolak,
+            titik.review
         ));
     }
-    let n_tolak_total = data.iter().filter(|(_, _, blocking)| *blocking).count();
+    let n_tolak_total = data.iter().filter(|d| d.ditolak_validasi).count();
     if n_tolak_total > 0 {
         baris.push_str(&format!(
             "\nDokumen yang ditolak validasi (temuan kritis) tidak pernah masuk hitungan \n\
@@ -772,35 +843,16 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         data.len(),
         cli.ocr
     ));
-    // Ringkasan satu baris untuk tabel rekap BAB 5. Presisi didahulukan (aman),
-    // lalu jumlah auto-accept (berguna) — urutan yang sama dengan saran di
-    // bagian "Cara memilih ambang" di bawah.
-    let mut terbaik: Option<(f64, usize, f64)> = None;
-    for t in &kandidat {
-        let auto: Vec<&(f64, bool, bool)> = data
-            .iter()
-            .filter(|(skor, _, blocking)| !*blocking && skor >= t)
-            .collect();
-        if auto.is_empty() {
-            continue;
-        }
-        let benar = auto.iter().filter(|(_, benar, _)| *benar).count();
-        let presisi = benar as f64 / auto.len() as f64;
-        let lebih_baik = match terbaik {
-            None => true,
-            Some((_, n_lama, p_lama)) => {
-                presisi > p_lama || (presisi == p_lama && auto.len() > n_lama)
-            }
-        };
-        if lebih_baik {
-            terbaik = Some((*t, auto.len(), presisi));
-        }
-    }
-    let ringkas = match terbaik {
-        Some((t, n, p)) => format!(
-            "Sapuan ambang: ambang {t:.2} → {n}/{} dokumen auto-accept, presisi {:.1}%",
+    // Ringkasan satu baris untuk tabel rekap BAB 5. Kriteria sama dengan tabel di atas
+    // dan dengan saran di bagian "Cara memilih ambang": presisi dulu, lalu jumlah
+    // auto-accept. Dihitung oleh fungsi yang sama — bukan loop kedua yang bisa menyimpang.
+    let ringkas = match ambang_terbaik(&data, &kandidat) {
+        Some(titik) => format!(
+            "Sapuan ambang: ambang {:.2} → {}/{} dokumen auto-accept, presisi {:.1}%",
+            titik.ambang,
+            titik.auto_accept,
             data.len(),
-            p * 100.0
+            titik.presisi() * 100.0
         ),
         None => format!("Sapuan ambang: {} nilai diuji", kandidat.len()),
     };
@@ -1681,6 +1733,24 @@ fn synthesize_ocr_text(po: &NormalizedPo) -> String {
         "PPN 11% {}\n",
         po_core::money::format_thousands(po.tax_or_zero().as_i64())
     ));
+    // Ongkir & diskon hanya ditulis bila dokumennya memang punya. Dulu keduanya tidak
+    // pernah ditulis di sini, padahal 10 dokumen punya `shipping` dan 7 punya `discount`:
+    // teks yang menjadi masukan baseline kehilangan informasi yang ada di ground truth,
+    // lalu F1 dua field itu tampak 0,000 seolah sistem gagal. Kegagalannya ada di
+    // pembangkit teks, bukan di ekstraktor — dan itu jenis kesalahan yang paling mahal
+    // karena angkanya terlihat sah.
+    if po.shipping_or_zero().as_i64() != 0 {
+        s.push_str(&format!(
+            "Ongkos Kirim {}\n",
+            po_core::money::format_thousands(po.shipping_or_zero().as_i64())
+        ));
+    }
+    if po.discount_or_zero().as_i64() != 0 {
+        s.push_str(&format!(
+            "Diskon {}\n",
+            po_core::money::format_thousands(po.discount_or_zero().as_i64())
+        ));
+    }
     s.push_str(&format!(
         "TOTAL Rp {}\n",
         po_core::money::format_thousands(po.total_or_zero().as_i64())
@@ -1744,15 +1814,18 @@ fn compare_documents(
         Value::number(pred.tax_amount.map(|v| v.as_i64())),
         Value::number(truth.tax_amount.map(|v| v.as_i64())),
     );
+    // `number_opsional`: nol = "tidak disebut", bukan nilai. Dokumen yang tidak memuat
+    // baris ongkir menyimpan 0 di ground truth; membandingkannya sebagai angka membuat
+    // dua sisi yang sama-sama kosong tercatat FalseNegative.
     push(
         "shipping",
-        Value::number(pred.shipping.map(|v| v.as_i64())),
-        Value::number(truth.shipping.map(|v| v.as_i64())),
+        Value::number_opsional(pred.shipping.map(|v| v.as_i64())),
+        Value::number_opsional(truth.shipping.map(|v| v.as_i64())),
     );
     push(
         "discount",
-        Value::number(pred.discount.map(|v| v.as_i64())),
-        Value::number(truth.discount.map(|v| v.as_i64())),
+        Value::number_opsional(pred.discount.map(|v| v.as_i64())),
+        Value::number_opsional(truth.discount.map(|v| v.as_i64())),
     );
     push(
         "total_amount",
@@ -2058,6 +2131,28 @@ mod tests {
     }
 
     #[test]
+    fn teks_sintetis_memuat_ongkir_dan_diskon_bila_ada() {
+        // Regresi E0: teks sintetis tidak pernah menulis "Ongkos Kirim"/"Diskon",
+        // padahal 16 dari 54 dokumen memilikinya (10 ongkir, 7 diskon, 1 keduanya).
+        // Baseline lalu tidak punya cara menemukan nilai itu, dan F1 dua field tampak
+        // 0,000 — terbaca sebagai kegagalan ekstraksi padahal kegagalan pembangkit teks.
+        let mut po = po_minimal();
+        po.shipping = Some(po_core::Rupiah(167_000));
+        po.discount = Some(po_core::Rupiah(100_000));
+        let t = synthesize_ocr_text(&po);
+        assert!(t.contains("Ongkos Kirim"), "teks harus memuat label ongkir:\n{t}");
+        assert!(t.contains("167.000"), "nominal ongkir harus tertulis:\n{t}");
+        assert!(t.contains("Diskon"), "teks harus memuat label diskon:\n{t}");
+        assert!(t.contains("100.000"), "nominal diskon harus tertulis:\n{t}");
+
+        // Dokumen yang tidak punya ongkir/diskon tidak boleh mendapat baris kosong
+        // "Ongkos Kirim 0" — itu akan mengajari model bahwa nol adalah nilai.
+        let bersih = synthesize_ocr_text(&po_minimal());
+        assert!(!bersih.contains("Ongkos Kirim"), "jangan menulis nol:\n{bersih}");
+        assert!(!bersih.contains("Diskon"), "jangan menulis nol:\n{bersih}");
+    }
+
+    #[test]
     fn perbandingan_dokumen_identik_semua_tepat() {
         let po = po_minimal();
         let res = compare_documents(&po, &po, 1.0);
@@ -2219,39 +2314,66 @@ mod tests {
         assert!(Usage::default().cost_usd(PricePerMillion::GPT_4O).is_none());
     }
 
+    fn kalibrasi(skor: f64, nilai_tepat: bool, ditolak_validasi: bool) -> DokumenKalibrasi {
+        DokumenKalibrasi {
+            skor,
+            nilai_tepat,
+            ditolak_validasi,
+        }
+    }
+
     #[test]
     fn ambang_otomatis_tidak_menghitung_dokumen_yang_ditolak_validasi() {
         // E6 sempat melaporkan "ambang 0.70 → 54/54 auto-accept, presisi 59.3%",
         // padahal E0 pada dokumen yang sama mencatat 28/28 auto-accept benar.
         // Sebabnya: sapuan ambang hanya memeriksa skor, sedangkan pipeline menolak
-        // dokumen bertemuan kritis sebelum auto-accept. Akibatnya presisi E6 tidak
-        // sebanding dengan presisi auto-accept E0 — dan ambang "terbaik" bisa salah.
-        //
-        // (skor, nilai tepat, diblokir validasi)
-        let data = vec![(0.99, true, false), (0.98, true, false), (0.97, false, true)];
-        let mut terbaik: Option<(f64, usize, f64)> = None;
-        for t in [0.85_f64, 0.95] {
-            let auto: Vec<&(f64, bool, bool)> = data
-                .iter()
-                .filter(|(skor, _, blocking)| !*blocking && skor >= &t)
-                .collect();
-            assert!(!auto.is_empty(), "ambang {t} harus punya auto-accept");
-            let benar = auto.iter().filter(|(_, b, _)| *b).count();
-            let presisi = benar as f64 / auto.len() as f64;
-            let lebih_baik = match terbaik {
-                None => true,
-                Some((_, n_lama, p_lama)) => {
-                    presisi > p_lama || (presisi == p_lama && auto.len() > n_lama)
-                }
-            };
-            if lebih_baik {
-                terbaik = Some((t, auto.len(), presisi));
-            }
-        }
-        let (ambang, n, presisi) = terbaik.unwrap();
-        assert_eq!(n, 2, "dokumen yang ditolak validasi tidak boleh ikut dihitung");
-        assert!((presisi - 1.0).abs() < 1e-9, "presisi harus 1.0, dapat {presisi}");
-        assert!((ambang - 0.85).abs() < 1e-9 || (ambang - 0.95).abs() < 1e-9);
+        // dokumen bertemuan kritis sebelum auto-accept.
+        let data = [
+            kalibrasi(0.99, true, false),
+            kalibrasi(0.98, true, false),
+            kalibrasi(0.97, false, true),
+        ];
+        let titik = sapu_ambang(&data, 0.95);
+        assert_eq!(titik.auto_accept, 2, "yang ditolak validasi tidak ikut dihitung");
+        assert_eq!(titik.ditolak, 1);
+        assert!((titik.presisi() - 1.0).abs() < 1e-9, "dapat {}", titik.presisi());
+    }
+
+    #[test]
+    fn ambang_terbaik_memilih_presisi_lalu_jumlah_auto_accept() {
+        // 0.70 menerima 3 dokumen (1 salah), 0.90 menerima 2 (keduanya benar).
+        // Presisi didahulukan, jadi 0.90 menang walau menerima lebih sedikit.
+        let data = [
+            kalibrasi(0.95, true, false),
+            kalibrasi(0.92, true, false),
+            kalibrasi(0.72, false, false),
+        ];
+        let titik = ambang_terbaik(&data, &[0.70, 0.90]).unwrap();
+        assert!((titik.ambang - 0.90).abs() < 1e-9, "dapat ambang {}", titik.ambang);
+        assert_eq!(titik.auto_accept, 2);
+
+        // Ambang tanpa satu pun auto-accept bukan titik operasi: kalau semua kandidat
+        // kosong, hasilnya None — bukan "presisi 0%".
+        assert!(ambang_terbaik(&data, &[0.99]).is_none());
+    }
+
+    #[test]
+    fn ringkasan_ambang_memakai_aturan_yang_sama_dengan_tabel() {
+        // Nilai yang dilaporkan `bab5-ringkas` harus dapat dicari ulang di tabelnya.
+        let data = [
+            kalibrasi(0.99, true, false),
+            kalibrasi(0.86, true, false),
+            kalibrasi(0.71, false, false),
+        ];
+        let kandidat = [0.70, 0.85, 0.95];
+        let titik = ambang_terbaik(&data, &kandidat).unwrap();
+        let dari_tabel = kandidat
+            .iter()
+            .map(|&t| sapu_ambang(&data, t))
+            .find(|x| (x.ambang - titik.ambang).abs() < 1e-9)
+            .expect("ambang terbaik harus ada di tabel");
+        assert_eq!(dari_tabel.auto_accept, titik.auto_accept);
+        assert!((dari_tabel.presisi() - titik.presisi()).abs() < 1e-12);
     }
 
     #[test]

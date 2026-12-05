@@ -185,40 +185,31 @@ def gambar_f1_per_field(baris, percobaan: str, keluar: Path) -> bool:
     return True
 
 
-def gambar_perbandingan(baris, keluar: Path) -> bool:
+def batang_perbandingan(label: list[str], nilai: list[float], keluar: Path) -> bool:
+    """Gambar batang mikro F1 untuk ≥2 percobaan. Satu tempat, dua sumber data.
+
+    Sumbernya bisa `metrics.csv` gabungan (≥2 percobaan) atau
+    `experiments/comparison.csv`; bentuk gambarnya tidak boleh berbeda hanya karena
+    datanya datang dari berkas lain.
+    """
+    if len(label) < 2:
+        # Satu percobaan tidak punya "perbandingan". Menggambar batang tunggal yang
+        # diberi judul "perbandingan" akan menyesatkan pembaca.
+        return False
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    percobaan = daftar_percobaan(baris)
-    if len(percobaan) < 2:
-        # Satu percobaan tidak punya "perbandingan". Menggambar batang tunggal yang
-        # diberi judul "perbandingan" akan menyesatkan pembaca.
-        return False
-
-    # Bandingkan pada tingkat dokumen (mikro), karena itu angka yang dikutip di teks.
-    nilai = []
-    for p in percobaan:
-        tp = fp = fn = 0
-        for b in baris:
-            if b.get("percobaan") != p:
-                continue
-            try:
-                tp += int(b["tp"])
-                fp += int(b["fp"])
-                fn += int(b["fn"])
-            except (KeyError, ValueError):
-                continue
-        nilai.append(f1_dari(tp + fp + fn, tp, fp, fn))
-
     fig, ax = plt.subplots(figsize=(7.2, 3.4))
-    posisi = range(len(percobaan))
+    posisi = range(len(label))
     ax.bar(posisi, nilai, color=[BIRU_MUDA if v < max(nilai) else BIRU for v in nilai], width=0.55)
     for i, v in enumerate(nilai):
         ax.text(i, v + 0.015, f"{v:.3f}", ha="center", fontsize=8)
     ax.set_xticks(list(posisi))
-    ax.set_xticklabels(percobaan, fontsize=8, rotation=15, ha="right")
+    ax.set_xticklabels(
+        [t if len(t) <= 40 else t[:37] + "…" for t in label], fontsize=7, rotation=12, ha="right"
+    )
     ax.set_ylim(0, 1.15)
     ax.set_ylabel("Mikro F1")
     ax.set_title("Perbandingan percobaan (mikro F1)", fontsize=10, loc="left")
@@ -231,6 +222,31 @@ def gambar_perbandingan(baris, keluar: Path) -> bool:
     fig.savefig(keluar / "perbandingan.png", dpi=200)
     plt.close(fig)
     return True
+
+
+def mikro_per_percobaan(baris: list[dict]) -> tuple[list[str], list[float]]:
+    """Mikro F1 per percobaan dari `metrics.csv` gabungan (dihitung dari TP/FP/FN)."""
+    label = daftar_percobaan(baris)
+    nilai = []
+    for p in label:
+        tp = fp = fn = 0
+        for b in baris:
+            if b.get("percobaan") != p:
+                continue
+            try:
+                tp += int(b["tp"])
+                fp += int(b["fp"])
+                fn += int(b["fn"])
+            except (KeyError, ValueError):
+                continue
+        nilai.append(f1_dari(tp + fp + fn, tp, fp, fn))
+    return label, nilai
+
+
+def gambar_perbandingan(baris, keluar: Path) -> bool:
+    """Batang perbandingan dari `metrics.csv` gabungan (butuh ≥2 percobaan)."""
+    label, nilai = mikro_per_percobaan(baris)
+    return batang_perbandingan(label, nilai, keluar)
 
 
 def gambar_sus(responden: list[dict], keluar: Path) -> bool:
@@ -278,6 +294,28 @@ def gambar_sus(responden: list[dict], keluar: Path) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _manifests(sumber: Path) -> list[tuple[str, dict]]:
+    """Semua `experiments/*/manifest.json` yang terbaca, urut nama folder.
+
+    Satu pembaca untuk seluruh skrip: `label_percobaan` dan `label_untuk_metrik` dulu
+    masing-masing mengulang `iterdir` + `json.loads` + `try/except` yang sama.
+    """
+    folder = sumber / "experiments"
+    if not folder.is_dir():
+        return []
+    hasil: list[tuple[str, dict]] = []
+    for p in sorted(folder.iterdir()):
+        man = p / "manifest.json"
+        if not man.exists():
+            continue
+        try:
+            m = json.loads(man.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        hasil.append((p.name, m))
+    return hasil
+
+
 def label_percobaan(sumber: Path) -> dict[str, str]:
     """Peta label percobaan untuk sumbu/judul grafik, dari `manifest.json`.
 
@@ -289,19 +327,8 @@ def label_percobaan(sumber: Path) -> dict[str, str]:
     bisa berisi beberapa percobaan. Kembalian kosong berarti manifest belum ada;
     pemanggil memakai kode percobaan apa adanya.
     """
-    folder = sumber / "experiments"
-    if not folder.is_dir():
-        return {}
-
     peta: dict[str, str] = {}
-    for p in sorted(folder.iterdir()):
-        man = p / "manifest.json"
-        if not man.exists():
-            continue
-        try:
-            m = json.loads(man.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
+    for _nama, m in _manifests(sumber):
         kode = str(m.get("code") or "")
         label = str(m.get("label") or "")
         # `experiments()` menulis manifest E6 tanpa F1; labelnya tetap dipakai
@@ -324,72 +351,49 @@ def baca_perbandingan(path: Path) -> list[dict]:
         return [b for b in csv.DictReader(f) if b.get("percobaan")]
 
 
-def gambar_perbandingan_dari_csv(baris_csv: list[dict], keluar: Path) -> bool:
-    """Batang mikro F1 per percobaan dari `comparison.csv` (butuh ≥2 baris)."""
-    if len(baris_csv) < 2:
-        # Satu percobaan tidak punya "perbandingan"; batang tunggal berjudul
-        # "perbandingan" menyesatkan pembaca.
-        return False
-    import matplotlib
+def nilai_perbandingan_csv(baris_csv: list[dict]) -> tuple[list[str], list[float]]:
+    """(label, mikro F1) dari `comparison.csv`.
 
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    label = [b["percobaan"] for b in baris_csv]
-    nilai = []
+    Baris tanpa angka dilewati, bukan diisi 0,0: nilai yang tidak terbaca harus
+    terlihat sebagai baris yang hilang, bukan sebagai percobaan yang gagal total.
+    """
+    label: list[str] = []
+    nilai: list[float] = []
     for b in baris_csv:
         try:
-            nilai.append(float(b["mikro_f1"]))
+            v = float(b["mikro_f1"])
         except (KeyError, ValueError):
-            nilai.append(0.0)
-
-    fig, ax = plt.subplots(figsize=(7.2, 3.4))
-    posisi = range(len(label))
-    ax.bar(posisi, nilai, color=[BIRU_MUDA if v < max(nilai) else BIRU for v in nilai], width=0.55)
-    for i, v in enumerate(nilai):
-        ax.text(i, v + 0.015, f"{v:.3f}", ha="center", fontsize=8)
-    ax.set_xticks(list(posisi))
-    ax.set_xticklabels(
-        [teks if len(teks) <= 40 else teks[:37] + "…" for teks in label],
-        fontsize=7,
-        rotation=12,
-        ha="right",
-    )
-    ax.set_ylim(0, 1.15)
-    ax.set_ylabel("Mikro F1")
-    ax.set_title("Perbandingan percobaan (mikro F1)", fontsize=10, loc="left")
-    ax.grid(axis="y", color="#e6e9ee", lw=0.7)
-    ax.set_axisbelow(True)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    fig.tight_layout()
-    keluar.mkdir(parents=True, exist_ok=True)
-    fig.savefig(keluar / "perbandingan.png", dpi=200)
-    plt.close(fig)
-    return True
+            continue
+        label.append(str(b.get("percobaan") or b.get("kode") or "?"))
+        nilai.append(v)
+    return label, nilai
 
 
 def label_untuk_metrik(sumber: Path) -> str | None:
-    """Label percobaan yang benar-benar punya `metrics.csv` per field.
+    """Label percobaan yang menghasilkan **isi** `metrics.csv` di `sumber`.
 
-    Percobaan seperti E5/E6 kadang hanya menulis `report.md`; memilih label dari
-    manifest terbaru saja bisa memberi judul "kalibrasi" pada grafik F1 baseline.
+    Biner `eval` menulis metrik per field ke `sumber/metrics.csv` (di luar folder
+    percobaan) dan menaruh konfigurasinya di manifest. Percobaan yang bukan `run`
+    (E5/E6) menulis manifest tanpa metrik per field, jadi labelnya tidak boleh dipakai
+    sebagai judul grafik F1 — dulu grafik baseline berjudul "kalibrasi" karena itu.
+
+    Kriteria: ambil manifest dengan `started_at` terbaru **di antara** yang punya
+    `result.f1_micro` dan tidak berkode E6 (mode `calibrate`). Versi sebelumnya mencari
+    berkas `metrics.csv` di dalam folder percobaan — berkas itu tidak pernah ada, jadi
+    fungsinya selalu mengembalikan `None` dan pemanggil jatuh ke label apa pun yang
+    kebetulan pertama.
     """
-    folder = sumber / "experiments"
-    if not folder.is_dir():
+    kandidat = [
+        m
+        for _nama, m in _manifests(sumber)
+        if isinstance(m.get("result", {}).get("f1_micro"), (int, float))
+        and (m.get("config", {}).get("mode") != "calibrate")
+    ]
+    if not kandidat:
         return None
-    kandidat = sorted(p for p in folder.iterdir() if (p / "metrics.csv").exists())
-    for p in reversed(kandidat):
-        man = p / "manifest.json"
-        if not man.exists():
-            continue
-        try:
-            m = json.loads(man.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if m.get("label"):
-            return str(m["label"])
-    return None
+    kandidat.sort(key=lambda m: str(m.get("started_at", "")))
+    label = kandidat[-1].get("label")
+    return str(label) if label else None
 
 
 def bangun(sumber: Path, keluar: Path, sus: Path, hanya: str | None = None) -> int:
@@ -418,11 +422,18 @@ def bangun(sumber: Path, keluar: Path, sus: Path, hanya: str | None = None) -> i
         utama = hanya or label_untuk_metrik(sumber) or percobaan[-1]
         if gambar_f1_per_field(baris, utama, keluar):
             dibuat.append(f"f1-per-field.png (percobaan {utama})")
-        banding = baca_perbandingan(sumber / "experiments" / "comparison.csv")
-        if gambar_perbandingan(baris, keluar) or gambar_perbandingan_dari_csv(banding, keluar):
+        if gambar_perbandingan(baris, keluar):
             dibuat.append("perbandingan.png")
         else:
-            print("• perbandingan.png dilewati: butuh ≥2 percobaan")
+            # Cadangan: `comparison.csv` dari `eval compare` (keluaran biner hanya
+            # memuat satu percobaan, jadi `metrics.csv` tak pernah punya ≥2 baris).
+            label, nilai = nilai_perbandingan_csv(
+                baca_perbandingan(sumber / "experiments" / "comparison.csv")
+            )
+            if batang_perbandingan(label, nilai, keluar):
+                dibuat.append("perbandingan.png (dari experiments/comparison.csv)")
+            else:
+                print("• perbandingan.png dilewati: butuh ≥2 percobaan")
     if gambar_sus(responden, keluar):
         dibuat.append("sus.png")
     else:
@@ -474,9 +485,32 @@ def _self_test() -> int:
         {"percobaan": "E2", "field": "po_date", "n": "5", "tp": "5", "fp": "0", "fn": "0"},
     ]
     r = ringkas_per_field(contoh, "E0")
-    cek("ringkasan hanya memuat percobaan terpilih", [x[0] for x in r] == ["po_date", "total_amount"])
+    cek(
+        "ringkasan hanya memuat percobaan terpilih",
+        [x[0] for x in r] == ["po_date", "total_amount"],
+    )
     cek("ringkasan urut F1 menaik", r[0][1] < r[1][1], str(r))
     cek("daftar percobaan urut kemunculan", daftar_percobaan(contoh) == ["E0", "E2"])
+
+    # comparison.csv: label dipakai apa adanya, baris tanpa angka dilewati (bukan 0,0).
+    label, nilai = nilai_perbandingan_csv(
+        [
+            {"percobaan": "baseline provider=mock, prompt=v2", "mikro_f1": "0.9173"},
+            {"percobaan": "rusak", "mikro_f1": ""},
+            {"percobaan": "prompt v2", "mikro_f1": "0.9300"},
+        ]
+    )
+    cek(
+        "baris tanpa angka dilewati",
+        label == ["baseline provider=mock, prompt=v2", "prompt v2"],
+        str(label),
+    )
+    cek("nilai perbandingan terbaca", nilai == [0.9173, 0.93], str(nilai))
+    cek(
+        "label mikro per percobaan dari tabel",
+        mikro_per_percobaan(contoh)[0] == ["E0", "E2"],
+        str(mikro_per_percobaan(contoh)),
+    )
 
     # Bentuk keluaran biner `eval` (tanpa kolom `percobaan`) harus terbaca.
     import tempfile
@@ -491,6 +525,9 @@ def _self_test() -> int:
         biner = baca_metrics(f, percobaan="E0-x")
         cek("metrics biner diberi label percobaan", biner and biner[0]["percobaan"] == "E0-x")
         cek("ringkasan biner tidak kosong", bool(ringkas_per_field(biner, "E0-x")))
+        # Satu percobaan tidak boleh menghasilkan "perbandingan" (butuh ≥2 & matplotlib
+        # tidak dipanggil sama sekali di jalur ini — penolakan terjadi sebelum import).
+        cek("satu percobaan tidak digambar", not batang_perbandingan(["E0"], [0.9], Path(tmp)))
 
     print()
     if gagal == 0:

@@ -300,6 +300,23 @@ impl Value {
         v.map(Value::Number).unwrap_or(Value::Missing)
     }
 
+    /// Seperti [`Value::number`], tetapi **nol dianggap kosong**.
+    ///
+    /// Hanya untuk field opsional yang nol memang berarti "tidak ada": `discount` dan
+    /// `shipping`. Normalisasi PO mengisi keduanya dengan `Rupiah::ZERO` ketika dokumen
+    /// tidak menyebutkannya, sehingga membandingkannya apa adanya menghitung
+    /// "sistem tidak menyebut, dokumen tidak menyebut" sebagai **FalseNegative** — bukan
+    /// salah ekstraksi, hanya dua-duanya kosong. Di E0 itu menyumbang 91 dari 273 FN
+    /// dan menyeret F1 dua field ke 0.000.
+    ///
+    /// Jangan pakai untuk field yang nol adalah nilai sah (mis. `items[].qty`).
+    pub fn number_opsional(v: Option<i64>) -> Self {
+        match v {
+            Some(0) | None => Value::Missing,
+            other => Value::number(other),
+        }
+    }
+
     pub fn real(v: Option<f64>) -> Self {
         v.map(Value::Real).unwrap_or(Value::Missing)
     }
@@ -393,6 +410,46 @@ mod tests {
         assert_eq!(
             compare(&Value::Number(5), &Value::Missing, None),
             Outcome::FalsePositive
+        );
+    }
+
+    #[test]
+    fn nol_pada_field_opsional_dihitung_kosong() {
+        // Kasus E0: dokumen tidak menyebut ongkir, sistem juga tidak. Dulu ini
+        // FalseNegative (prediksi absen, ground truth 0) → membengkakkan FN dan
+        // membuat presisi field 0.000 padahal tak ada yang salah dikutip.
+        assert_eq!(
+            compare(
+                &Value::number_opsional(None),
+                &Value::number_opsional(Some(0)),
+                Some(1.0)
+            ),
+            Outcome::TrueNegative
+        );
+        assert_eq!(
+            compare(
+                &Value::number_opsional(Some(0)),
+                &Value::number_opsional(Some(0)),
+                Some(1.0)
+            ),
+            Outcome::TrueNegative
+        );
+        // Nilai nyata tetap dibandingkan seperti biasa.
+        assert_eq!(
+            compare(
+                &Value::number_opsional(None),
+                &Value::number_opsional(Some(167_000)),
+                Some(1.0)
+            ),
+            Outcome::FalseNegative
+        );
+        assert_eq!(
+            compare(
+                &Value::number_opsional(Some(167_000)),
+                &Value::number_opsional(Some(167_000)),
+                Some(1.0)
+            ),
+            Outcome::TruePositive
         );
     }
 

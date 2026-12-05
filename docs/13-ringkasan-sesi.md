@@ -120,20 +120,32 @@ Dijalankan `cargo run -p eval -- run --provider mock --out eval` di runner
 | Makro F1 | 0.837 |
 | Dokumen tepat 100% | 0.0% (0/54) |
 | Presisi auto-accept | 100.0% (28/28) |
-| Temuan kritis | 30 pada 26 dokumen; **0 lolos** (tertahan 100%) |
+| Temuan kritis | 30 pada 26 dokumen; 0 lolos — **tautologi di E0**, lihat catatan di bawah |
 | Keputusan | otomatis 28 · wajib dikoreksi 26 |
 
 F1 = 1.000: `po_number`, `po_date`, `supplier.name`, `supplier.npwp`, `subtotal`,
 `tax_amount`, `total_amount`. F1 = 0.933: seluruh `items[].*` (n=264), `items.count`
-0.887. F1 = 0.000: `discount`, `shipping` (tidak pernah diisi dokumen — bukan kesalahan
-sistem). **E6 kalibrasi**: ambang 0.70–0.85 → 28/54 dokumen auto-accept, presisi 100%,
+0.887. **E6 kalibrasi**: ambang 0.70–0.85 → 28/54 dokumen auto-accept, presisi 100%,
 26 dokumen ditolak validasi; ambang 0.90+ → 0 auto-accept.
+
+> **Kolom "0 lolos" bukan hasil pengukuran validasi.** Di E0 validasi selalu aktif, dan
+> `kritis_lolos` hanya bertambah ketika `!summary.is_blocking()` — yaitu ketika tidak ada
+> temuan kritis sama sekali. Jadi angkanya 0 karena konstruksinya, bukan karena
+> validasinya bekerja. Yang mengukur itu **E5** (`make eval-validate`, validasi
+> `off` vs `on`), dan E5 belum dijalankan. Jangan kutip "validasi menahan 100%" dari E0.
+
+`discount` dan `shipping` adalah kasus tersendiri: F1 keduanya 0,000 di run pertama
+karena **pembangkit teks** untuk mode `auto` tidak pernah menulis baris ongkir/diskon,
+padahal dokumennya punya (10 ongkir, 7 diskon). Itu sudah diperbaiki: nilai ≠ 0 kini
+dicetak sebagai `Ongkos Kirim`/`Diskon`, dan nol diperlakukan sebagai "tidak disebut"
+(TN) alih-alih FN. Angka pada dokumen ini akan berubah setelah percobaan berikutnya
+dijalankan — jangan salin angka lama ke BAB 5.
 
 Tiga peringatan yang wajib ikut di tabel BAB 5: provider `mock` = **baseline pembanding**
 bukan LLM; teks sintetis = **batas atas**, bukan akurasi OCR; Tesseract tidak ada di
 runner sehingga **hanya PDF digital** yang dinilai.
 
-## 8. Tiga bug yang ditemukan karena angka resmi pertama masuk
+## 8. Empat bug yang ditemukan karena angka resmi pertama masuk
 
 Angka asli mengungkap cacat yang tidak mungkin terlihat dari pratinjau:
 
@@ -147,6 +159,11 @@ Angka asli mengungkap cacat yang tidak mungkin terlihat dari pratinjau:
    dokumen yang sama dengan E0 "28/28 benar", karena sapuan ambang menghitung dokumen
    yang di pipeline sudah **ditolak validasi**. Sekarang kolom `blocking` dipakai dan
    ditampilkan terpisah sebagai "Ditolak validasi" — ada uji yang mengunci perilaku ini.
+4. **F1 0,000 pada `discount`/`shipping` adalah kegagalan pembangkit teks**, bukan
+   ekstraktor: `synthesize_ocr_text` tidak menulis baris ongkir/diskon, dan tidak ada
+   satu pun `source.txt` di dataset sehingga mode `auto` selalu memakai teks itu. Sekalian
+   diperbaiki: nol pada dua field opsional itu kini dihitung TN, bukan FN (dulu 91 dari
+   273 FN berasal dari sana).
 
 Pelajaran: angka yang datang dari jalur sungguhan langsung mempertentangkan alat ukur
 sendiri. Itu bukan kerugian — justru cara termurah menemukan alat ukur yang salah.

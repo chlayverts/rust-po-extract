@@ -274,8 +274,8 @@ pub fn heuristic_extract(ocr_text: &str) -> Value {
 
     let subtotal = labeled_amount(ocr_text, &["subtotal", "sub total", "dpp"]);
     let tax_amount = labeled_amount(ocr_text, &["ppn", "vat", "pajak"]);
-    let shipping = labeled_amount(ocr_text, &["ongkos kirim", "ongkos", "ongkir", "shipping"]);
-    let discount = labeled_amount(ocr_text, &["diskon", "potongan", "discount"]);
+    let shipping = labeled_amount(ocr_text, &["ongkos kirim", "ongkos", "ongkir", "shipping", "biaya kirim"]);
+    let discount = labeled_amount(ocr_text, &["diskon", "potongan", "discount", "potongan harga"]);
     // "total" dicocokkan persis lebih dulu sehingga `Subtotal` tidak tertangkap.
     let total_amount = labeled_amount(ocr_text, &["total", "total pembayaran", "grand total"]);
 
