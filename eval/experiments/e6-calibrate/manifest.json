@@ -1,8 +1,8 @@
 {
   "code": "E6",
   "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
-  "started_at": "2026-12-05T02:26:35.115977984+00:00",
-  "finished_at": "2026-12-05T02:26:35.116041558+00:00",
+  "started_at": "2026-12-05T02:33:54.382506238+00:00",
+  "finished_at": "2026-12-05T02:33:54.382547806+00:00",
   "dataset": "data/synthetic/documents",
   "documents": 200,
   "config": {
@@ -51,7 +51,10 @@
     "urgent_truth": 0,
     "urgent_detected": 0,
     "urgent_false": 0,
-    "normal_truth": 0
+    "normal_truth": 0,
+    "score_min": null,
+    "score_max": null,
+    "score_below_one": 0
   },
   "warnings": [
     "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi."
