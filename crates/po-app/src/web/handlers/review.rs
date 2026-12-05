@@ -401,19 +401,29 @@ fn item_form(items: &[PoItemRow], read_only: bool) -> String {
         out.push_str("<div class=\"irow\">");
         out.push_str(&format!("<span class=\"ln\">{}</span>", it.line_no));
         out.push_str(&format!("<span class=\"desc\">{}</span>", esc(&it.description)));
+        // Label terlihat untuk setiap input. Di layar lebar label ini disembunyikan CSS
+        // (judul kolom di `.ihead` yang mengambil alih), tetapi di ponsel `.ihead` hilang
+        // dan tiga kotak angka tampil tanpa keterangan apa pun — pengguna tidak tahu mana
+        // Qty, mana Harga, mana Jumlah. `aria-label` saja tidak menolong pengguna mata.
         out.push_str(&format!(
-            "<input name=\"item_{}_qty\" value=\"{}\" inputmode=\"decimal\" maxlength=\"20\"{} autocomplete=\"off\" aria-label=\"qty item {}\">",
+            "<label class=\"ifield\"><span class=\"ilabel\">Qty</span>\
+             <input name=\"item_{}_qty\" value=\"{}\" inputmode=\"decimal\" maxlength=\"20\"{} \
+             autocomplete=\"off\" aria-label=\"qty item {}\"></label>",
             it.id,
             super::po_detail::format_qty(it.qty),
             dis,
             it.line_no
         ));
         out.push_str(&format!(
-            "<input name=\"item_{}_unit_price\" value=\"{}\" inputmode=\"numeric\" maxlength=\"20\"{} autocomplete=\"off\" aria-label=\"harga satuan item {}\">",
+            "<label class=\"ifield\"><span class=\"ilabel\">Harga satuan</span>\
+             <input name=\"item_{}_unit_price\" value=\"{}\" inputmode=\"numeric\" maxlength=\"20\"{} \
+             autocomplete=\"off\" aria-label=\"harga satuan item {}\"></label>",
             it.id, it.unit_price, dis, it.line_no
         ));
         out.push_str(&format!(
-            "<input name=\"item_{}_line_total\" value=\"{}\" inputmode=\"numeric\" maxlength=\"20\"{} autocomplete=\"off\" aria-label=\"jumlah item {}\">",
+            "<label class=\"ifield\"><span class=\"ilabel\">Jumlah</span>\
+             <input name=\"item_{}_line_total\" value=\"{}\" inputmode=\"numeric\" maxlength=\"20\"{} \
+             autocomplete=\"off\" aria-label=\"jumlah item {}\"></label>",
             it.id, it.line_total, dis, it.line_no
         ));
         out.push_str("</div>");

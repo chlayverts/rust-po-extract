@@ -245,6 +245,30 @@ input[disabled] { background: #f2f4f7; color: var(--ink-soft); }
 .irow .desc { font-size: 13.5px; }
 .irow input { padding: 5px 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; text-align: right; }
 
+/* Label per input: pembungkus ini yang membuat tata letak tetap satu baris di layar
+   lebar. Teks labelnya sendiri disembunyikan karena judul kolom `.ihead` sudah ada. */
+.ifield { display: block; min-width: 0; }
+.ifield .ilabel { display: none; }
+
+/* Ponsel: `.ihead` hilang, jadi label harus muncul — dan kolomnya ditumpuk berpasangan
+   supaya tiga kotak angka tidak berdesakan selebar 390 px. */
+@media (max-width: 820px) {
+  .irow { grid-template-columns: 28px 1fr; row-gap: 10px; }
+  .irow .ln { grid-row: 1; align-self: start; padding-top: 22px; }
+  .irow .desc { grid-column: 2; }
+  .irow .ifield { grid-column: 2; }
+  .ifield .ilabel {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--ink-soft);
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .irow input { width: 100%; text-align: left; font-size: 15px; padding: 7px 9px; }
+}
+
 .formactions { display: flex; gap: 12px; align-items: center; margin: 4px 0 18px; }
 .reviewform.readonly input { pointer-events: none; }
 .decision .formactions form { margin: 0; }
@@ -286,12 +310,14 @@ pre code { color: inherit; }
    tombol "Tinjau" berada di luar layar — pengguna tidak tahu ada tombol di sana.
    Solusinya: kartu tabel digulir **sendiri**, bukan halamannya. Halaman tetap selebar
    layar, dan setiap baris tetap dapat dibaca utuh dengan menggeser tabelnya. */
-/* Dua-duanya dipakai: `overflow-x` pada kartu tidak berlaku bila tabel berada di dalam
-   `<tbody>`-less wrapper lain, dan `min-width` memastikan kolom tidak dipecah menjadi
-   satu karakter per baris. `.amounts` (tabel nominal) dikecualikan: kolomnya lebar dan
-   tidak perlu digeser. */
+/* Tabel digulir **di dalam kartunya**. Dua aturan dipakai bersama:
+   `overflow-x` pada kartu agar halaman tidak ikut melebar, dan `min-width` pada tabel
+   agar kolomnya tidak dipecah menjadi satu karakter per baris.
+   Bukti: pada viewport 390 px, tabel dasbor selebar 684 px sementara halaman tetap
+   390 px (diukur `tools/demo/tangkapan_layar.py`, tercatat di anotasi CI). */
 .card { overflow-x: auto; }
 .tbl { min-width: 640px; }
+/* Tabel nominal (Subtotal/PPN/Total) cukup 2 kolom: tidak perlu digeser. */
 .amounts { min-width: 0; }
 
 @media (max-width: 820px) {
@@ -308,8 +334,6 @@ pre code { color: inherit; }
   .pager { flex-wrap: wrap; }
   .row { grid-template-columns: 1fr; }
   .ihead { display: none; }
-  .irow { grid-template-columns: 28px 1fr; }
-  .irow input { grid-column: 2; }
   .topbar .wrap { gap: 12px; }
   .who .pill { display: none; }
 }

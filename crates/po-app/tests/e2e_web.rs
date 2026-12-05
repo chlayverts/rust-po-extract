@@ -1163,3 +1163,64 @@ async fn next_dengan_karakter_kontrol_tidak_mengalihkan_ke_luar() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Di layar lebar, judul kolom di `.ihead` memberi tahu arti tiap kotak angka. Di ponsel
+/// `.ihead` disembunyikan (tempatnya tidak cukup), sehingga tanpa label sendiri tiga input
+/// per item tampil sebagai deretan angka tanpa keterangan — ditemukan justru dari gambar
+/// ponsel di CI, bukan dari uji. Uji ini menjaga agar label itu tetap ada.
+#[tokio::test]
+async fn formulir_item_punya_label_terlihat_untuk_setiap_input() {
+    let (app, pool, dir, cookie) = siapkan_staf("label").await;
+
+    sqlx::query(
+        "INSERT INTO purchase_orders
+           (po_number, po_date, subtotal, tax_amount, total_amount, status, created_by)
+         VALUES ('PO/2026/83001', '2026-11-01', 1000, 110, 1110, 'needs_review', 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("PO uji");
+    let (po_id,): (i64,) = sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
+        .bind("PO/2026/83001")
+        .fetch_one(&pool)
+        .await
+        .expect("id PO");
+    sqlx::query(
+        "INSERT INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total)
+         VALUES (?1, 1, 'Kabel', 2, 'pcs', 500, 1000)",
+    )
+    .bind(po_id)
+    .execute(&pool)
+    .await
+    .expect("item uji");
+
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        &format!("/po/{po_id}/review"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Setiap input item dibungkus `.ifield` dan didahului label yang terbaca.
+    assert_eq!(
+        body.matches("class=\"ifield\"").count(),
+        3,
+        "tiga input item harus punya label masing-masing"
+    );
+    for label in ["Qty", "Harga satuan", "Jumlah"] {
+        assert!(
+            body.contains(&format!("<span class=\"ilabel\">{label}</span>")),
+            "label '{label}' hilang dari formulir item"
+        );
+    }
+    // Label tetap berada di dalam formulir yang benar (bukan di tempat lain di halaman).
+    assert!(
+        body.contains("name=\"item_") && body.contains("</label>"),
+        "input item harus berada di dalam elemen label"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
