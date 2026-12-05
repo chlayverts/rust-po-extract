@@ -1,6 +1,6 @@
 # Ringkasan Sesi — BAB 4 & 5 + Demo
 
-Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `d9dd390`
+Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `f5a095d`
 
 ---
 
@@ -8,7 +8,7 @@ Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `d9dd
 
 | Bagian | Berkas | Status |
 |---|---|---|
-| Bahan BAB 5 (angka resmi) | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dari `eval/metrics.csv` + manifest, mikro F1 0.917 (§7) |
+| Bahan BAB 5 (angka resmi) | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dari `eval/metrics.csv` + manifest, mikro F1 0.948 (§7) |
 | Hasil biner E0 & E6 | `eval/metrics.csv`, `eval/report.md`, `eval/experiments/*` | ✅ di-commit balik oleh CI, bukan diketik tangan |
 | Daftar gambar | `docs/bab5/lampiran-gambar.md` | ✅ + status per gambar |
 | Gambar g4-3 … g4-7 | `docs/bab5/gambar/bab4/*.png` | ✅ otomatis dari CI, **5/5 ada** |
@@ -113,33 +113,37 @@ Dijalankan `cargo run -p eval -- run --provider mock --out eval` di runner
 (`eval-mock`, dispatch `simpan_eval=true`), hasilnya di-commit balik ke repo sehingga
 `make bab5` memakai angka sungguhan.
 
-| Metrik | Nilai |
-|---|---|
-| Dokumen / field | 54 / 15 |
-| Mikro F1 | **0.917** (TP 1576, FP 11, FN 273) |
-| Makro F1 | 0.837 |
-| Dokumen tepat 100% | 0.0% (0/54) |
-| Presisi auto-accept | 100.0% (28/28) |
-| Temuan kritis | 30 pada 26 dokumen; 0 lolos — **tautologi di E0**, lihat catatan di bawah |
-| Keputusan | otomatis 28 · wajib dikoreksi 26 |
+Dua run tercatat, dan bedanya penting: angka pertama adalah hasil sebelum bug pembangkit
+teks diperbaiki, angka kedua sesudahnya. Yang dipakai di BAB 5 adalah yang kedua.
+
+| Metrik | Run 1 (sebelum perbaikan) | Run 2 (`f5a095d`) |
+|---|---|---|
+| Mikro F1 | 0.917 (TP 1576 / FP 11 / FN 273) | **0.948** (TP 1593 / FP 11 / FN 165) |
+| Makro F1 | 0.837 | **0.970** |
+| Dokumen tepat 100% | 0.0% (0/54) | **59.3% (32/54)** |
+| Presisi auto-accept | 100.0% (28/28) | 100.0% (32/32) |
+| Temuan kritis | 30 pada 26 dokumen | 22 pada 22 dokumen |
+| Keputusan | otomatis 28 · review 26 | otomatis 32 · review 22 |
 
 F1 = 1.000: `po_number`, `po_date`, `supplier.name`, `supplier.npwp`, `subtotal`,
-`tax_amount`, `total_amount`. F1 = 0.933: seluruh `items[].*` (n=264), `items.count`
-0.887. **E6 kalibrasi**: ambang 0.70–0.85 → 28/54 dokumen auto-accept, presisi 100%,
-26 dokumen ditolak validasi; ambang 0.90+ → 0 auto-accept.
+`tax_amount`, `total_amount`, **`shipping` (n=10)**, **`discount` (n=7)**.
+F1 = 0.933: seluruh `items[].*` (n=264); `items.count` 0.887.
+**E6 kalibrasi**: ambang 0.70–0.85 → 32/54 dokumen auto-accept, presisi 100%, 22 dokumen
+ditolak validasi; ambang 0.90+ → 0 auto-accept (semua ke review).
 
-> **Kolom "0 lolos" bukan hasil pengukuran validasi.** Di E0 validasi selalu aktif, dan
-> `kritis_lolos` hanya bertambah ketika `!summary.is_blocking()` — yaitu ketika tidak ada
-> temuan kritis sama sekali. Jadi angkanya 0 karena konstruksinya, bukan karena
-> validasinya bekerja. Yang mengukur itu **E5** (`make eval-validate`, validasi
-> `off` vs `on`), dan E5 belum dijalankan. Jangan kutip "validasi menahan 100%" dari E0.
+> **Baris "temuan kritis lolos = 0" bukan hasil pengukuran validasi.** Di E0 validasi
+> selalu aktif, dan `kritis_lolos` hanya bertambah ketika `!summary.is_blocking()` — yaitu
+> ketika tidak ada temuan kritis sama sekali. Angkanya 0 karena konstruksinya, bukan karena
+> validasinya bekerja. Yang mengukur itu **E5** (`make eval-validate`, validasi `off` vs
+> `on`), dan E5 belum dijalankan. Jangan kutip "validasi menahan 100%" dari E0.
 
 `discount` dan `shipping` adalah kasus tersendiri: F1 keduanya 0,000 di run pertama
 karena **pembangkit teks** untuk mode `auto` tidak pernah menulis baris ongkir/diskon,
 padahal dokumennya punya (10 ongkir, 7 diskon). Itu sudah diperbaiki: nilai ≠ 0 kini
 dicetak sebagai `Ongkos Kirim`/`Diskon`, dan nol diperlakukan sebagai "tidak disebut"
-(TN) alih-alih FN. Angka pada dokumen ini akan berubah setelah percobaan berikutnya
-dijalankan — jangan salin angka lama ke BAB 5.
+(TN) alih-alih FN. Efeknya di run 2: kedua field menjadi F1 1.000 **dan** dokumen yang
+seluruh nilainya tepat naik dari 0 menjadi 32/54 — teks yang kehilangan baris ongkir
+membuat total tidak cocok secara aritmatika (V7), dan itu yang menjatuhkan dokumennya.
 
 Tiga peringatan yang wajib ikut di tabel BAB 5: provider `mock` = **baseline pembanding**
 bukan LLM; teks sintetis = **batas atas**, bukan akurasi OCR; Tesseract tidak ada di
@@ -167,3 +171,10 @@ Angka asli mengungkap cacat yang tidak mungkin terlihat dari pratinjau:
 
 Pelajaran: angka yang datang dari jalur sungguhan langsung mempertentangkan alat ukur
 sendiri. Itu bukan kerugian — justru cara termurah menemukan alat ukur yang salah.
+
+Pelajaran kedua lebih tidak nyaman: **tiga dari empat bug itu bukan di kode produksi,
+melainkan di alat ukurnya** (pembaca metrik, penyusun dokumen, saklar FN/TN). Yang
+paling mahal adalah bug nomor 4, karena angkanya terlihat sah: 0,000 terbaca sebagai
+"sistem tidak bisa mengekstrak ongkir", padahal ongkirnya tidak pernah masuk ke
+masukannya. Sebelum angka dipakai di BAB 5, periksa dulu apakah **masukannya** memuat
+informasi yang dinilai — bukan hanya apakah skripnya jalan.
