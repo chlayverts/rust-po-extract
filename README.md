@@ -14,13 +14,14 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | Setup workspace Rust | ✅ 7 crate + konfigurasi |
 | `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + test unit |
 | Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
-| Dataset sintetis 54 PO + ground truth | ✅ terverifikasi |
+| Dataset sintetis 200 PO + ground truth (150 normal / 50 mendesak) | ✅ terverifikasi |
 | CLI `po-app` (`migrate`, `seed`, `check`, `status`, `doctor`, `extract`) | ✅ |
 | `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
 | Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
 | Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
+| Prioritas dokumen (`priority` + `priority_source`, migrasi 0003) | ✅ pipeline, web, CLI, API, E7 |
 | Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode + test lulus di CI |
-| Uji ketahanan berkas (E6) + pratinjau dokumen + antrean unggahan | ✅ kode |
+| Uji ketahanan berkas (E6b) + pratinjau dokumen + antrean unggahan | ✅ kode |
 | Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode; build + test lulus di CI |
 | Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap |
 
@@ -28,7 +29,7 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 
 ```bash
 make setup            # dependensi Python + .env
-make dataset          # 54 dokumen PO sintetis + ground truth
+make dataset          # 200 dokumen PO sintetis + ground truth (150 normal / 50 mendesak)
 make verify-all       # verifikasi dataset & database (tanpa Rust)
 
 # Di GitHub: workflow `rust-ci` menjalankan toolchain sungguhan
@@ -39,7 +40,7 @@ cargo test --workspace                          # seluruh uji
 cargo run -p po-app -- doctor                   # kesiapan lingkungan
 cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json
 cargo run -p eval -- --provider mock            # evaluasi akurasi (tanpa API key)
-cargo run -p eval -- robustness                 # uji ketahanan berkas (E6, tanpa API key)
+cargo run -p eval -- robustness                 # uji ketahanan berkas (E6b, tanpa API key)
 cargo run -p eval -- compare --prompts v1,v2    # E2 (butuh provider sungguhan)
 
 # aplikasi web

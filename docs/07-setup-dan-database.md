@@ -71,7 +71,7 @@ OPENAI_API_KEY=            # JANGAN commit file .env
 
 ```bash
 make setup-py       # sekali saja: Pillow + reportlab (dipakai merender PDF/PNG)
-make dataset        # ~10 detik, 54 dokumen
+make dataset        # ~15 detik, 200 dokumen (150 normal / 50 mendesak)
 make dataset-verify # wajib: aritmatika, kelengkapan, keunikan, aturan V1–V8
 ```
 
@@ -97,19 +97,26 @@ data/synthetic/
 │   ├── PO-0001/{source.pdf, expected.json, notes.md}
 │   ├── PO-0025/{source.png, expected.json, notes.md}   # kategori scan
 │   ├── PO-0039/{source.jpg, expected.json, notes.md}   # kategori foto HP
-│   └── PO-0051/{source.jpg, ...}                       # kategori rusak
+│   ├── PO-0150/{source.pdf, ...}                       # kategori digital (terakhir)
+│   └── PO-0200/{source.jpg, ...}                       # kategori rusak
 ├── manifest.json     # daftar dokumen + hash + ground truth
-└── seed.sql          # 54 PO siap dimuat ke database
+└── seed.sql          # 200 PO siap dimuat ke database (termasuk prioritas)
 ```
 
 Komposisi (lihat `docs/06` §1):
 
 | Kategori | Jumlah | Sumber | Kesulitan |
 |---|---|---|---|
-| digital | 24 | PDF teks | salah pilih baris total (E-AGG) |
-| scan | 14 | PNG 200 dpi | pemisah ribuan terbaca sebagai karakter |
-| photo | 12 | JPG miring + bayangan | angka terpotong (E-OCR), kolom bergeser (E-SEG) |
-| broken | 4 | JPG kontras rendah, terpotong | uji *graceful failure*, bukan akurasi |
+| digital | 88 | PDF teks | salah pilih baris total (E-AGG) |
+| scan | 52 | PNG 200 dpi | pemisah ribuan terbaca sebagai karakter |
+| photo | 44 | JPG miring + bayangan | angka terpotong (E-OCR), kolom bergeser (E-SEG) |
+| broken | 16 | JPG kontras rendah, terpotong | uji *graceful failure*, bukan akurasi |
+
+Prioritas: **150 normal, 50 mendesak**. Ini bukan hiasan dataset — rasio itu yang dipakai
+E7 untuk mengukur recall/precision deteksi prioritas, dan yang membuat urutan antrean
+(mendesak dulu, lalu tanggal terbaru) bisa diperiksa, bukan sekadar diandaikan. Dokumen
+normal tetap mencetak baris `Prioritas : Normal`, sehingga "tidak mendesak" punya bukti
+tertulis — bukan kesimpulan dari ketiadaan label.
 
 **Mengapa sintetis?** Ground truth dibangkitkan dari model data yang sama dengan dokumen,
 sehingga bebas dari kesalahan anotasi manual. Konsekuensinya (tulis di BAB 3): kesalahan yang
@@ -135,7 +142,7 @@ Dua jalur, pilih sesuai situasi:
 cargo build --workspace
 cargo run -p po-app -- migrate           # jalankan migrations/
 cargo run -p po-app -- check             # verifikasi tabel + hitung baris
-cargo run -p po-app -- seed-synthetic    # muat 54 PO sintetis
+cargo run -p po-app -- seed-synthetic    # muat 200 PO sintetis
 cargo run -p po-app -- seed              # tambah data contoh kecil (idempoten)
 cargo run -p po-app -- status            # ringkasan per status
 ```
@@ -204,18 +211,21 @@ tabel                   baris
 -----------------------------
 users                       3
 suppliers                   8
-purchase_orders            56
-po_items                  267
+purchase_orders           202
+po_items                  921
 attachments                 0
 extraction_jobs             0
 extraction_fields           0
 audit_entries               1
-✔ skema & data konsisten (56 PO diperiksa: subtotal, total, status, item)
+✔ skema & data konsisten (202 PO diperiksa: subtotal, total, status, item)
 ```
 
 `make db-verify` juga menjalankan `tools/db/check_schema_parity.py`, yang memastikan
-`db/schema.sql` dan `migrations/0001_init.sql` tetap identik (18 objek: 8 tabel + 10 indeks).
-Tanpa pemeriksaan ini, dua sumber DDL mudah menyimpang tanpa disadari.
+`db/schema.sql` identik dengan bentuk akhir **seluruh** migrasi
+(`0001_init.sql` + `0002_sessions.sql` + `0003_priority.sql`): 22 objek (10 tabel + 12
+indeks) dan dua kolom hasil `ALTER TABLE` pada `purchase_orders` (`priority`,
+`priority_source`). Tanpa pemeriksaan ini, dua sumber DDL mudah menyimpang tanpa
+disadari — dan migrasi 0003 sempat menambah kolom yang hanya ada di `db/schema.sql`.
 
 Pemeriksaan itu mencakup: `subtotal = Σ line_total`, `total = subtotal + pajak + ongkir − diskon`,
 `line_total = qty × harga`, status sah, tidak ada PO tanpa item, tidak ada `line_no` duplikat,

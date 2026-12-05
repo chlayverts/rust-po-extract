@@ -86,8 +86,8 @@ Tabel ini sudah bisa diisi sekarang:
 | Unit & integrasi modul | `cargo test` | 312 atribut test (290 `#[test]` + 22 `#[tokio::test]`) |
 | Integrasi web tanpa port | `tests/e2e_web.rs` | login, unggah, ekstraksi, review, approve, RBAC, berkas berbahaya |
 | Server sungguhan | `make e2e` / CI `web-e2e` | 17 pemeriksaan curl: cookie, multipart, antrean, API JSON |
-| Verifikasi non-Rust | `make verify-all` | dataset 54 dokumen (V1–V8), paritas skema, 56 PO |
-| Kontinu | GitHub Actions `rust-ci` | 4 job, 0 anotasi |
+| Verifikasi non-Rust | `make verify-all` | dataset 200 dokumen (V1–V8), paritas skema (22 objek / 3 migrasi), 202 PO |
+| Kontinu | GitHub Actions `rust-ci` | 6 job (5 wajib + `eval-mock` saat dispatch), 0 anotasi |
 
 Kutip nomor check-run terakhir sebagai bukti dapat diverifikasi penguji.
 
@@ -104,8 +104,10 @@ Poppler, versi prompt. **Wajib** menyebut mode provider (mock / sungguhan) — a
 provider mock tidak boleh diklaim sebagai hasil model bahasa.
 
 ### 5.2 Dataset
-54 dokumen sintetis: 24 digital, 14 scan, 12 foto, 4 rusak. Tabel per kategori + alasan
-kategori itu penting (kategori menentukan apakah OCR terlibat). Rujuk `docs/06` §2.
+200 dokumen sintetis: 88 digital, 52 scan, 44 foto, 16 rusak; **150 normal, 50 mendesak**.
+Tabel per kategori + alasan kategori itu penting (kategori menentukan apakah OCR terlibat).
+Rujuk `docs/06` §2. Komposisi prioritas disebut terpisah karena angka E7 (recall/precision
+deteksi mendesak) hanya bermakna bila jumlah dokumen mendesak dan normal diketahui.
 Sebutkan bahwa ground truth dihasilkan dari model data yang sama → bebas galat anotasi,
 tetapi juga bebas dari keanehan dokumen nyata (masuk §5.7 keterbatasan).
 
@@ -182,7 +184,8 @@ ini yang paling sering menyelamatkan sidang.
 # 1. Hasil yang bisa dijalankan tanpa API key (bisa kapan saja, termasuk sekarang)
 make eval-mock            # E0 baseline → eval/metrics.csv + manifest
 make eval-validate        # E5 (mock, tanpa API key)
-make eval-robust          # E6b ketahanan berkas
+make eval-robust          # uji ketahanan berkas (mock, tanpa API key)
+# E6b (kalibrasi pada data dirusak) dijalankan CI: `calibrate --fixture --out eval/fixture`
 
 # 2. Susun bahan
 make bab5                 # → docs/bab5/bab5-bahan.md + metrics.csv + lampiran gambar

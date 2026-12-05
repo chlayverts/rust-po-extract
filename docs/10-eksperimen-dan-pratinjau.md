@@ -7,10 +7,13 @@ Dokumen ini melengkapi `docs/09` (lapisan web) dan `docs/08` (pipeline). Isinya:
 1. **Harness eksperimen E1–E6** — satu perintah per pertanyaan penelitian, dengan manifest
    yang membuat tabel BAB 5 dapat dilacak kembali ke berkasnya. Penomoran mengikuti
    `docs/06` §2: E1 kualitas OCR, E2 prompt, E3 model, E4 sumber teks, E5 validasi,
-   E6 kalibrasi. `E0` adalah baseline internal dan `E6b` uji ketahanan — keduanya tidak
-   ada di tabel `docs/06` dan harus disebut apa adanya di naskah.
-2. **Uji ketahanan E6b** — perilaku sistem pada berkas buruk, diuji sebagai *aturan* bukan
-   sebagai anekdot.
+   E6 kalibrasi. `E0` adalah baseline internal, `E6b` kalibrasi pada data yang dirusak
+   terkendali, dan `E7` deteksi prioritas — ketiganya tidak ada di tabel `docs/06` dan
+   harus disebut apa adanya di naskah.
+2. **Uji ketahanan berkas** (`cargo run -p eval -- robustness`) — perilaku sistem pada
+   berkas buruk, diuji sebagai *aturan* bukan sebagai anekdot. Perintah ini **bukan**
+   E6b: E6b sekarang berarti kalibrasi dengan `--fixture`, yang mengukur perilaku ambang
+   ketika skor benar-benar menyebar.
 3. **Pratinjau dokumen di halaman review** — gambar dokumen asli di samping form koreksi,
    termasuk cara server merakit PDF-nya sendiri tanpa dependensi baru.
 
@@ -35,7 +38,7 @@ Harness ini memaksa setiap percobaan menyimpan **manifest**:
   "started_at": "2026-12-02T09:14:03+07:00",
   "finished_at": "2026-12-02T09:16:41+07:00",
   "dataset": "data/synthetic/documents",
-  "documents": 54,
+  "documents": 200,
   "config": { "provider": "openai", "model": "gpt-4o-mini", "prompt": "v1", "ocr": "default", "mode": "real" },
   "environment": { "os": "linux", "tesseract_available": true, "poppler_available": true },
   "result": { "f1_micro": 0.871, "auto_accept_precision": 0.96, "...": "..." },
@@ -77,7 +80,14 @@ cargo run -p eval -- compare --validate on,off --provider openai
 # E6 — kalibrasi ambang keyakinan (presisi auto-accept)
 cargo run -p eval -- calibrate --provider openai --model gpt-4o-mini
 
-# E6b — uji ketahanan berkas (tanpa LLM)
+# E6 — kalibrasi pada data yang **sengaja dirusak**, agar skor benar-benar menyebar
+#      (tanpa `--fixture`, semua dokumen mendarat di skor yang hampir sama dan sapuan
+#      ambang hanya menghasilkan baris identik — laporan akan memperingatkan hal itu)
+cargo run -p eval -- calibrate --provider mock --fixture \
+    --drop-field 0.10 --digit-flip 0.10 --out eval/fixture
+
+# Uji ketahanan berkas (dulu disebut E6b di dokumen ini; sekarang E6b dipakai untuk
+# kalibrasi-fixture di atas, dan perintah ini berdiri sendiri sebagai uji berkas buruk)
 cargo run -p eval -- robustness
 
 # Ringkasan semua percobaan yang pernah dijalankan
@@ -143,12 +153,13 @@ digital — dan itu ditulis di laporan, bukan disembunyikan.
 - E5 **bukan** sekadar "F1 dengan/tanpa validasi". Validasi tidak memperbaiki nilai hasil
   ekstraksi, sehingga F1 hampir tidak berubah; yang diukur adalah berapa temuan kritis yang
   lolos ke penyimpanan ketika validasi dimatikan (`report.md` bagian *Khasiat Validasi*).
-- Semua angka tetap bergantung pada dataset. Dataset sintetis 54 dokumen tidak mewakili
-  seluruh variasi PO nyata — ini batasan penelitian, bukan cacat alat.
+- Semua angka tetap bergantung pada dataset. Dataset sintetis 200 dokumen (150 normal,
+  50 mendesak) tidak mewakili seluruh variasi PO nyata — ini batasan penelitian, bukan
+  cacat alat.
 
 ---
 
-## 2. Uji ketahanan (E6b)
+## 2. Uji ketahanan berkas (perintah `robustness`)
 
 ### 2.1 Prinsip
 
