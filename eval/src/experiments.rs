@@ -118,6 +118,8 @@ pub struct RunResult {
     #[serde(default)]
     pub blocking_leaked: usize,
     /// Catatan penting yang harus muncul di laporan (mis. "provider mock").
+    /// `#[serde(default)]`: manifest uji lama bisa saja belum memuatnya.
+    #[serde(default)]
     pub notes: Vec<String>,
     /// E7 — dokumen mendesak menurut ground truth. `#[serde(default)]` supaya manifest
     /// lama (sebelum fitur prioritas) tetap terbaca; 0 berarti "tidak diukur".
@@ -132,9 +134,35 @@ pub struct RunResult {
     /// E7 — dokumen normal menurut ground truth.
     #[serde(default)]
     pub normal_truth: usize,
+    /// Skor dokumen **terendah** pada percobaan ini.
+    ///
+    /// Dilaporkan karena 200/200 auto-accept tidak bisa ditafsirkan tanpa tahu di mana
+    /// letak batasnya: kalau skor terendah 0,95, ambang 0,85 lolos dengan sisa ruang;
+    /// kalau terendah 0,86, kesimpulannya berbeda (satu selisih kecil bisa mengubah
+    /// keputusan seluruh dokumen). Tanpa angka ini, E6 hanya menunjukkan hasil, bukan
+    /// seberapa dekat hasil itu ke ambang.
+    #[serde(default)]
+    pub score_min: Option<f64>,
+    /// Skor dokumen **tertinggi**.
+    #[serde(default)]
+    pub score_max: Option<f64>,
+    /// Jumlah dokumen yang skornya < 1,0 (tidak sempurna menurut skoring internal).
+    /// Inilah dasar kalimat "skor tidak identik 1,000" di laporan.
+    #[serde(default)]
+    pub score_below_one: usize,
 }
 
 impl RunResult {
+    /// Rentang skor dokumen dalam bentuk siap cetak (`"0.871 – 1.000"`), atau `None`
+    /// bila tidak ada skor sama sekali. Dipakai laporan agar tidak ada yang perlu
+    /// menebak rentangnya.
+    pub fn score_range(&self) -> Option<String> {
+        match (self.score_min, self.score_max) {
+            (Some(a), Some(b)) => Some(format!("{a:.3} – {b:.3}")),
+            _ => None,
+        }
+    }
+
     /// Persentase dokumen yang seluruh field-nya tepat.
     pub fn exact_rate(&self) -> f64 {
         if self.documents == 0 {
@@ -249,6 +277,9 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
     let ada_e5 = rows.iter().any(|r| r.blocking_total > 0);
     // Kolom "dilewati" hanya muncul bila ada dokumen yang benar-benar terlewat.
     let ada_lewati = rows.iter().any(|r| r.skipped > 0);
+    // Kolom prioritas hanya muncul bila percobaannya memang mengukur prioritas (manifest
+    // lama tidak punya angkanya; kolom kosong akan terbaca seolah hasilnya nol).
+    let ada_prioritas = rows.iter().any(|r| r.urgent_truth > 0);
 
     let mut out = String::new();
     out.push_str("| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept |");
@@ -267,8 +298,14 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
     if ada_token {
         out.push_str(" Token | ms/dok |");
     }
+    if ada_prioritas {
+        out.push_str(" Recall mendesak | Presisi mendesak |");
+    }
     out.push('\n');
     out.push_str("|---|---:|---:|---:|---:|");
+    if ada_prioritas {
+        out.push_str("---:|---:|");
+    }
     if ada_lewati {
         out.push_str("---:|");
     }
@@ -333,6 +370,25 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
         }
         if ada_token {
             out.push_str(&format!(" {} | {:.0} |", r.tokens_used, r.mean_latency_ms));
+        }
+        if ada_prioritas {
+            // Persen recall/presisi; "—" bila penyebutnya nol — bukan 0%, yang justru
+            // berarti "gagal mendeteksi".
+            let recall = if r.urgent_truth == 0 {
+                "—".to_string()
+            } else {
+                format!(
+                    "{:.1}%",
+                    r.urgent_detected as f64 / r.urgent_truth as f64 * 100.0
+                )
+            };
+            let disebut = r.urgent_detected + r.urgent_false;
+            let presisi = if disebut == 0 {
+                "—".to_string()
+            } else {
+                format!("{:.1}%", r.urgent_detected as f64 / disebut as f64 * 100.0)
+            };
+            out.push_str(&format!(" {recall} | {presisi} |"));
         }
         out.push('\n');
     }
@@ -675,6 +731,45 @@ mod tests {
             notes.iter().any(|n| n.contains("diterima otomatis")),
             "salah terima otomatis harus disorot"
         );
+    }
+
+    #[test]
+    fn rentang_skor_dilaporkan_apa_adanya() {
+        // Regresi: laporan dulu hanya memuat presisi 100% tanpa menyebut di mana skornya
+        // berada. Dua percobaan dengan presisi sama bisa punya risiko berbeda jauh.
+        let mut r = hasil("a", 0.90, 10, 0);
+        assert_eq!(r.score_range(), None, "belum ada skor → tidak dikarang");
+
+        r.score_min = Some(0.8712);
+        r.score_max = Some(1.0);
+        r.score_below_one = 3;
+        assert_eq!(r.score_range().as_deref(), Some("0.871 – 1.000"));
+
+        // Hasil nol tetap dilaporkan sebagai 0,000 — bukan dianggap "belum diukur".
+        let nol = hasil("b", 0.0, 0, 0);
+        let mut nol = nol;
+        nol.score_min = Some(0.0);
+        nol.score_max = Some(0.0);
+        assert_eq!(nol.score_range().as_deref(), Some("0.000 – 0.000"));
+    }
+
+    #[test]
+    fn tabel_perbandingan_memuat_kolom_prioritas_hanya_bila_diukur() {
+        // Kolom yang selalu muncul tetapi selalu "—" membuat tabel lebih ramai tanpa
+        // informasi; kolom yang muncul tanpa header akan menggeser semua sel.
+        let tanpa = hasil("a", 0.9, 5, 0);
+        let md = comparison_table(&[tanpa.clone()]);
+        assert!(!md.contains("mendesak"), "kolom prioritas tidak relevan: {md}");
+
+        let mut dengan = hasil("b", 0.9, 5, 0);
+        dengan.urgent_truth = 4;
+        dengan.urgent_detected = 3;
+        dengan.urgent_false = 1;
+        dengan.normal_truth = 6;
+        let md = comparison_table(&[dengan]);
+        assert!(md.contains("Recall mendesak"), "{md}");
+        // 3/4 = 75.0%, presisi 3/(3+1) = 75.0%
+        assert!(md.contains("75.0%"), "{md}");
     }
 
     #[test]
