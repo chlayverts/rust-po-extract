@@ -146,6 +146,11 @@ pub async fn print_counts(pool: &SqlitePool) -> Result<()> {
 }
 
 /// Ringkasan PO per status + nilai total (untuk dashboard sederhana).
+///
+/// Dua tabel, bukan satu, karena status dan prioritas menjawab pertanyaan yang berbeda:
+/// status menjawab "sejauh mana dokumen diproses", prioritas menjawab "mana yang harus
+/// dikerjakan lebih dulu". Menggabungkannya menjadi satu tabel silang akan membuat
+/// barisnya berlipat tanpa menambah informasi yang dipakai orang.
 pub async fn print_status(pool: &SqlitePool) -> Result<()> {
     let rows: Vec<(String, i64, i64)> = sqlx::query_as(
         "SELECT status, COUNT(*), COALESCE(SUM(total_amount), 0)
@@ -178,5 +183,44 @@ pub async fn print_status(pool: &SqlitePool) -> Result<()> {
         total_count,
         po_core::money::format_thousands(total_value)
     );
+
+    print_priority_summary(pool).await
+}
+
+/// Ringkasan PO per prioritas, plus berapa yang **belum diproses** — angka terakhir itu
+/// yang menentukan urutan kerja: PO mendesak yang masih `draft`/`extracted` adalah
+/// pekerjaan yang tertinggal, sedangkan yang sudah `approved` tidak lagi mendesak.
+async fn print_priority_summary(pool: &SqlitePool) -> Result<()> {
+    // `source` dikelompokkan apa adanya (termasuk NULL) karena kolom itu yang membuat klaim
+    // "terdeteksi dari dokumen" bisa diperiksa: baris tanpa asal tidak boleh ikut dihitung.
+    let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT priority, priority_source, COUNT(*)
+           FROM purchase_orders GROUP BY priority, priority_source
+          ORDER BY priority DESC, priority_source NULLS LAST",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    println!();
+    println!("prioritas (asal)");
+    println!("{:<10} {:<12} {:>6}", "prioritas", "asal", "jumlah");
+    println!("{}", "-".repeat(30));
+    for (priority, source, count) in &rows {
+        println!(
+            "{priority:<10} {:<12} {count:>6}",
+            source.as_deref().unwrap_or("(tidak dicatat)")
+        );
+    }
+
+    // Satu angka yang bisa langsung dipakai: dokumen mendesak yang belum selesai.
+    let (outstanding,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM purchase_orders
+          WHERE priority = 'urgent'
+            AND status IN ('draft','extracted','needs_review','auto_accepted')",
+    )
+    .fetch_one(pool)
+    .await?;
+    println!();
+    println!("mendesak & belum selesai: {outstanding}");
     Ok(())
 }
