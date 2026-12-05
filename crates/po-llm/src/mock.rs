@@ -323,9 +323,15 @@ pub fn heuristic_extract(ocr_text: &str) -> Value {
 /// sempurna — dan itu memang tujuannya: ketidaksempurnaan inilah yang membuat
 /// confidence scoring dan review manusia punya pekerjaan.
 fn heuristic_items(ocr_text: &str) -> Vec<Value> {
-    const UNITS: [&str; 14] = [
+    // Daftar satuan **harus** sejalan dengan `render_po.py` (`UOM_ALIASES`) dan
+    // `po_core::normalize::normalize_unit`. Sebelumnya `roll`, `rol`, dan `jerigen`
+    // tidak ada di sini, sehingga setiap baris bersatuan itu dilewati — pada dataset 200
+    // dokumen itu 87 baris item (9,5%) yang hilang karena daftar yang tidak lengkap,
+    // bukan karena OCR atau model. `JERIGEN`/`JRG` juga dipakai katalog dataset
+    // (sabun cuci tangan, pembersih lantai), jadi kekurangan ini pasti terulang.
+    const UNITS: [&str; 17] = [
         "pcs", "pc", "unit", "units", "meter", "mtr", "m", "buah", "pack", "pak", "box", "dus",
-        "rim", "lusin",
+        "rim", "lusin", "roll", "rol", "jerigen",
     ];
 
     let mut items = Vec::new();
@@ -679,6 +685,22 @@ TOTAL Rp 2.519.700";
         let out = MockProvider::deterministic().extract(SAMPLE).await.unwrap();
         let v: Value = serde_json::from_str(&out.raw).unwrap();
         assert!(v["priority"].is_null(), "priority = {}", v["priority"]);
+    }
+
+    #[test]
+    fn satuan_roll_dan_jerigen_tidak_melewatkan_baris() {
+        // Regresi: "13 roll" dan "5 jerigen" dulu tidak dikenali sebagai satuan, sehingga
+        // barisnya hilang dari hasil. Efeknya bukan galat, melainkan item yang lenyap —
+        // sulit terlihat kecuali dengan membandingkan jumlah item per dokumen.
+        let teks = "\
+No Deskripsi Qty Satuan Harga Satuan Jumlah
+1 Kabel NYA 1x2.5 mm 13 roll 381.000 4.953.000
+2 Sabun Cuci Tangan 5L 5 jerigen 87.000 435.000";
+        let items = heuristic_items(teks);
+        assert_eq!(items.len(), 2, "items: {items:#?}");
+        assert_eq!(items[0]["unit"], "roll");
+        assert_eq!(items[1]["unit"], "jerigen");
+        assert_eq!(items[1]["line_total"], 435000);
     }
 
     #[test]
