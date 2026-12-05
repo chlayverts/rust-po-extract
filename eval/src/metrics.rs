@@ -124,6 +124,13 @@ pub struct Report {
     pub documents_exact: u64,
     /// Rata-rata skor dokumen dari sistem (bukan ground truth).
     pub document_score_sum: f64,
+    /// Skor dokumen terendah/tertinggi yang diamati (`None` bila belum ada).
+    /// Dipakai laporan untuk menunjukkan bahwa "200/200 auto-accept" punya rentang,
+    /// bukan skor identik 1,000.
+    pub document_score_min: Option<f64>,
+    pub document_score_max: Option<f64>,
+    /// Dokumen yang skornya < 1,0 — dasar kalimat "skor tidak sempurna".
+    pub document_score_below_one: u64,
     /// Distribusi keputusan sistem.
     pub decisions: BTreeMap<String, u64>,
     /// Berapa kali sistem memberi auto-accept padahal ada kesalahan.
@@ -287,6 +294,17 @@ impl Report {
         } else {
             Some((self.urgent_detected + (self.normal_truth - self.urgent_false)) as f64
                 / total as f64)
+        }
+    }
+
+    /// Catat satu skor dokumen (min/max/jumlah < 1,0 sekaligus, agar tidak ada pemanggil
+    /// yang memperbarui rata-rata tetapi lupa rentangnya).
+    pub fn note_document_score(&mut self, score: f64) {
+        self.document_score_sum += score;
+        self.document_score_min = Some(self.document_score_min.map_or(score, |m| m.min(score)));
+        self.document_score_max = Some(self.document_score_max.map_or(score, |m| m.max(score)));
+        if score < 1.0 {
+            self.document_score_below_one += 1;
         }
     }
 

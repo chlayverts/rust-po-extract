@@ -738,6 +738,7 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         "| Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |\n\
          |---:|---:|---:|---:|---:|---:|\n",
     );
+    let skor_terendah = data.iter().map(|d| d.skor).reduce(f64::min);
     println!();
     println!("| Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |");
     println!("|---:|---:|---:|---:|---:|---:|");
@@ -763,7 +764,20 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             titik.review
         ));
     }
+    // Rentang skor dokumen. Tanpa ini, "ambang 0,85 → 200/200 auto-accept" tidak bisa
+    // ditafsirkan: kalau semua dokumen berada di 0,87, kesimpulannya berbeda dari kalau
+    // semuanya 1,00 — dan pembaca tidak punya cara mengetahuinya.
     let n_tolak_total = data.iter().filter(|d| d.ditolak_validasi).count();
+    if let (Some(min), Some(max)) = (
+        data.iter().map(|d| d.skor).reduce(f64::min),
+        data.iter().map(|d| d.skor).reduce(f64::max),
+    ) {
+        let di_bawah_satu = data.iter().filter(|d| d.skor < 1.0).count();
+        println!(
+            "\nskor dokumen: {min:.3} – {max:.3} ({di_bawah_satu} dari {} di bawah 1,000)",
+            data.len()
+        );
+    }
     if n_tolak_total > 0 {
         baris.push_str(&format!(
             "\nDokumen yang ditolak validasi (temuan kritis) tidak pernah masuk hitungan \n\
@@ -858,6 +872,18 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     };
     // Ditulis sebagai kutipan supaya tidak terbaca sebagai bagian tabel ambang.
     report.push_str(&format!("\n> bab5-ringkas: {ringkas}\n"));
+    // Skor terendah ikut ditulis: "200/200 auto-accept" baru bermakna bila diketahui
+    // seberapa jauh jarak dokumen terlemah dari ambang. Diletakkan satu baris di bawah
+    // ringkasan agar tidak terpisah dari konteksnya.
+    if let Some(min) = skor_terendah {
+        let di_bawah = data.iter().filter(|d| d.skor < 1.0).count();
+        report.push_str(&format!(
+            "> skor-dokumen: terendah {min:.3}, maksimum {:.3}, {} dari {} di bawah 1,000\n",
+            data.iter().map(|d| d.skor).reduce(f64::max).unwrap_or(min),
+            di_bawah,
+            data.len()
+        ));
+    }
     report.push_str(&baris);
     if n_tolak_total > 0 {
         report.push_str(&format!(
@@ -1203,6 +1229,9 @@ fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
         urgent_detected: report.urgent_detected as usize,
         urgent_false: report.urgent_false as usize,
         normal_truth: report.normal_truth as usize,
+        score_min: report.document_score_min,
+        score_max: report.document_score_max,
+        score_below_one: report.document_score_below_one as usize,
     }
 }
 
@@ -1442,7 +1471,7 @@ async fn run_all(
                 .map(|(p, s)| (p.as_str(), s.clone()))
                 .collect::<Vec<_>>(),
         );
-        report.document_score_sum += overall;
+        report.note_document_score(overall);
 
         let decision = if summary.is_blocking() {
             Decision::Reject
@@ -2017,11 +2046,24 @@ fn render_markdown(cli: &Cli, report: &Report, _n: usize, ocr_note: Option<&str>
         report.documents
     ));
     s.push_str(&format!(
-        "| Presisi auto-accept | {:.1}% ({}/{} dokumen) |\n\n",
+        "| Presisi auto-accept | {:.1}% ({}/{} dokumen) |\n",
         report.auto_accept_precision() * 100.0,
         report.auto_accept_total - report.auto_accept_but_wrong,
         report.auto_accept_total
     ));
+    // Rentang skor: tanpa ini, "presisi 100%" mudah dibaca sebagai "sistem yakin
+    // sempurna". Yang sebenarnya terjadi bisa saja semua dokumen berada di 0,87 —
+    // hanya sedikit di atas ambang 0,85 — dan itu kesimpulan yang berbeda.
+    if let (Some(min), Some(max)) = (report.document_score_min, report.document_score_max) {
+        s.push_str(&format!(
+            "| Skor dokumen (min – maks) | {min:.3} – {max:.3} |\n",
+        ));
+        s.push_str(&format!(
+            "| Dokumen dengan skor < 1,0 | {} dari {} |\n",
+            report.document_score_below_one, report.documents
+        ));
+    }
+    s.push('\n');
 
     s.push_str("## Metrik per Field\n\n");
     s.push_str("| Field | N | TP | FP | FN | TN | Precision | Recall | F1 |\n");
