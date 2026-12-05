@@ -750,11 +750,34 @@ mod tests {
             payment_terms: Some("NET 30".into()),
             delivery_date: None,
             notes: None,
+            priority: "normal".into(),
+            priority_source: Some("dokumen".into()),
             status: "needs_review".into(),
             created_by: None,
             created_at: "2026-09-18 10:00:00".into(),
             updated_at: "2026-09-18 10:00:00".into(),
         }
+    }
+
+    #[test]
+    fn patch_prioritas_hanya_untuk_perubahan_nyata() {
+        let mut form = std::collections::HashMap::new();
+        let items = vec![item_contoh()];
+
+        // Nilai sama dengan yang tersimpan → tidak ada perubahan.
+        form.insert("priority".to_string(), "normal".to_string());
+        let patch = build_patch(&po_contoh(), &items, &form).expect("patch sah");
+        assert!(patch.priority.is_none());
+
+        // Naik ke mendesak → masuk patch.
+        form.insert("priority".to_string(), "urgent".to_string());
+        let patch = build_patch(&po_contoh(), &items, &form).expect("patch sah");
+        assert_eq!(patch.priority, Some(po_core::Priority::Urgent));
+
+        // Nilai tak dikenal ditolak dengan pesan, bukan diabaikan diam-diam: salah pilih
+        // di sini mengubah urutan antrean seluruh tim.
+        form.insert("priority".to_string(), "paling penting".to_string());
+        assert!(build_patch(&po_contoh(), &items, &form).is_err());
     }
 
     fn item_contoh() -> PoItemRow {
