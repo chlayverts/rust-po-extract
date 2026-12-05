@@ -193,10 +193,12 @@ pub async fn print_status(pool: &SqlitePool) -> Result<()> {
 async fn print_priority_summary(pool: &SqlitePool) -> Result<()> {
     // `source` dikelompokkan apa adanya (termasuk NULL) karena kolom itu yang membuat klaim
     // "terdeteksi dari dokumen" bisa diperiksa: baris tanpa asal tidak boleh ikut dihitung.
+    // Urutan sengaja tidak memakai `NULLS LAST`: pada SQLite lama klausa itu galat sintaks,
+    // dan urutan baris di sini tidak menentukan apa pun — yang dibaca orang adalah angkanya.
     let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
         "SELECT priority, priority_source, COUNT(*)
            FROM purchase_orders GROUP BY priority, priority_source
-          ORDER BY priority DESC, priority_source NULLS LAST",
+          ORDER BY priority DESC, priority_source",
     )
     .fetch_all(pool)
     .await?;
