@@ -650,3 +650,29 @@ Tiga bug alat ukur yang ditemukan saat itu: `calibrate` mengabaikan `--fixture`;
 fixture mencari folder dokumen lewat teks OCR sehingga semua dokumen gagal ("0 dokumen");
 dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah sampai ke
 `docs/bab5`.
+
+## 2026-12-05 — QA & Security Checkpoint (tanpa fitur baru)
+- Dilakukan: audit 5 aspek (alur fungsional, edge case, keamanan, responsif, regresi) atas
+  seluruh riwayat task; 9 temuan diperbaiki dan diuji. Laporan: `docs/15-qa-security-checkpoint.md`.
+- Keputusan:
+  - Masalah utama bukan XSS/SQL injection (keduanya sudah tertutup), melainkan **masukan
+    batas** dan **jawaban yang salah bentuk** — keduanya membuat permintaan sah berakhir 500
+    atau pesan galat tidak dapat ditindaklanjuti.
+  - Pelanggaran aturan data dijawab **409**, bukan 500: pengguna perlu tahu bahwa yang salah
+    adalah nilainya, bukan servernya.
+  - `login?err=` hanya menerima kode dari daftar tetap; halaman login adalah target phishing
+    paling wajar karena di situlah kata sandi diketik.
+- Masalah (dan cara mengatasi):
+  - TAB lolos `is_safe_next` → *open redirect*. Diperbaiki dengan menolak **seluruh** karakter
+    kontrol, bukan menambah satu per satu.
+  - Batas badan Axum (2 MB) lebih kecil dari aturan aplikasi (20 MB) — selama ini tidak
+    terlihat karena berkas uji selalu kecil. Batas kini diturunkan dari konstanta yang sama.
+  - Tiga uji CI pertama gagal; dua karena perilaku aplikasi yang memang belum benar
+    (pembatas diperiksa setelah sandi, `JsonRejection` ber-`text/plain`), satu karena
+    assertion yang menuntut kalimat berbeda dari yang dipakai parser.
+  - Log job CI tidak dapat diunduh dari sandbox ini (host penyimpanan log tidak terjangkau),
+    sehingga diagnosis memakai anotasi check-run + pembacaan kode. Ini alasan `ci.yml`
+    sengaja menganotasikan setiap uji yang lulus.
+- Selanjutnya: lanjutkan task fitur berikutnya; jalankan `tools/demo/tangkapan_layar.py`
+  dengan viewport ponsel bila verifikasi visual mobile diinginkan.
+
