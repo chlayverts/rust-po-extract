@@ -8,11 +8,17 @@
 //! - **baseline pembanding**: selisih akurasi baseline vs LLM sungguhan menunjukkan
 //!   kontribusi nyata model bahasa (argumen kuat di BAB 5).
 //!
-//! ## Mode 2 — [`MockProvider::with_fixture_dir`]
+//! ## Mode 2 — [`MockProvider::with_fixture_doc`] / [`MockProvider::with_fixture_dir`]
 //! Membaca `expected.json` dari folder dataset lalu **merusaknya secara terkendali**
 //! (menghilangkan field, menggeser digit, menukar satuan) sesuai `perturbation`. Ini
 //! memungkinkan menjalankan seluruh alur evaluasi dan mengukur metrik **tanpa memanggil
 //! API**, sehingga grafik BAB 5 bisa dibuat di mana pun, kapan pun.
+//!
+//! Pilih [`MockProvider::with_fixture_doc`] bila pemanggil sudah tahu folder dokumennya
+//! (jalur evaluasi selalu begitu): pencarian ditebak dari teks hanya sebagai upaya
+//! terakhir, dan tebakan yang gagal akan menggagalkan **seluruh** dokumen — pernah
+//! terjadi, dan hasilnya laporan berisi nol dokumen yang terlihat seperti "tidak ada
+//! data" alih-alih "pencarian gagal".
 //!
 //! Kedua mode mengembalikan [`ExtractionOutput`] yang sama bentuknya dengan provider nyata,
 //! jadi lapisan di atasnya tidak tahu (dan tidak perlu tahu) mana yang dipakai.
@@ -71,6 +77,8 @@ enum Mode {
     Deterministic,
     /// Baca `expected.json` di `dir` untuk dokumen yang teksnya disebut `tag`.
     FixtureDir(PathBuf, Perturbation),
+    /// Baca `expected.json` langsung di folder dokumen ini — tanpa menebak dari teks.
+    FixtureDoc(PathBuf, Perturbation),
 }
 
 impl MockProvider {
@@ -82,7 +90,22 @@ impl MockProvider {
         }
     }
 
-    /// Mode fixture + perusakan terkendali.
+    /// Mode fixture untuk **satu folder dokumen** yang sudah diketahui.
+    ///
+    /// Ini bentuk yang dipakai evaluasi: `expected.json` dibaca langsung, tanpa mencari
+    /// dokumen lewat teks OCR. Pencarian lewat teks rapuh — satu perubahan format nomor PO
+    /// membuat seluruh percobaan gagal, dan kegagalannya muncul sebagai "0 dokumen".
+    pub fn with_fixture_doc(doc_dir: impl Into<PathBuf>, perturbation: Perturbation) -> Self {
+        MockProvider {
+            mode: Mode::FixtureDoc(doc_dir.into(), perturbation),
+            options: LlmOptions::default(),
+        }
+    }
+
+    /// Mode fixture dengan pencarian dokumen dari teks OCR.
+    ///
+    /// Dipertahankan untuk pemanggil yang hanya punya teks (mis. perbandingan teks
+    /// sintetis vs `source.txt`). Untuk evaluasi, pakai [`MockProvider::with_fixture_doc`].
     pub fn with_fixture_dir(dir: impl Into<PathBuf>, perturbation: Perturbation) -> Self {
         MockProvider {
             mode: Mode::FixtureDir(dir.into(), perturbation),
@@ -105,7 +128,7 @@ impl LlmProvider for MockProvider {
     fn model(&self) -> &str {
         match &self.mode {
             Mode::Deterministic => "heuristic-v1",
-            Mode::FixtureDir(_, _) => "fixture-perturbed",
+            Mode::FixtureDir(_, _) | Mode::FixtureDoc(_, _) => "fixture-perturbed",
         }
     }
 
@@ -123,6 +146,12 @@ impl LlmProvider for MockProvider {
                 })?;
                 let gt = read_ground_truth(&doc_dir)?;
                 perturb(gt, *perturbation, &doc_dir)
+            }
+            Mode::FixtureDoc(doc_dir, perturbation) => {
+                let gt = read_ground_truth(doc_dir).map_err(|e| {
+                    LlmError::Config(format!("mock fixture ({}): {e}", doc_dir.display()))
+                })?;
+                perturb(gt, *perturbation, doc_dir)
             }
         };
 
@@ -769,6 +798,43 @@ No Deskripsi Qty Satuan Harga Satuan Jumlah
         assert_ne!(changed, original);
         // jumlah digit tetap sama
         assert_eq!(changed.to_string().len(), original.to_string().len());
+    }
+
+    #[tokio::test]
+    async fn fixture_doc_membaca_folder_tanpa_menebak_dari_teks() {
+        // E6b sempat menghasilkan 0 dokumen karena mode fixture mencari folder dokumen
+        // lewat teks OCR yang tidak memuat id maupun nomor PO. `with_fixture_doc` menerima
+        // folder yang sudah diketahui, sehingga teks apa pun tetap terpetakan.
+        let dir = std::env::temp_dir().join(format!("po-fixture-uji-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("expected.json"),
+            r#"{"po_number":"PO/2026/00001","po_date":"2026-11-01",
+                "subtotal":1000,"tax_amount":110,"total_amount":1110,
+                "items":[{"line_no":1,"unit_price":1000,"unit":"pcs"}]}"#,
+        )
+        .unwrap();
+
+        let p = MockProvider::with_fixture_doc(&dir, Perturbation::none());
+        let out = p
+            .extract("teks yang sama sekali tidak memuat nomor PO")
+            .await
+            .expect("folder diketahui, teks tidak perlu ditebak");
+        let v: Value = serde_json::from_str(&out.raw).unwrap();
+        assert_eq!(v["po_number"], "PO/2026/00001");
+        assert_eq!(out.model, "fixture-perturbed");
+
+        // Folder tanpa `expected.json` harus menjadi galat yang menyebut foldernya —
+        // bukan galat yang menyalahkan teks.
+        let kosong = dir.join("tanpa-gt");
+        std::fs::create_dir_all(&kosong).unwrap();
+        let err = MockProvider::with_fixture_doc(&kosong, Perturbation::none())
+            .extract("apa pun")
+            .await
+            .unwrap_err();
+        assert!(format!("{err}").contains("expected.json"), "dapat: {err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
