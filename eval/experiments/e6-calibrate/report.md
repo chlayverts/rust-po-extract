@@ -1,6 +1,6 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-05T02:33:54.382506238+00:00 → 2026-12-05T02:33:54.382547806+00:00
+Dijalankan: 2026-12-05T02:42:16.346761273+00:00 → 2026-12-05T02:42:16.346821471+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 
@@ -39,6 +39,14 @@ Provider `mock`, model `heuristic-v1`, 200 dokumen, teks masukan `auto`.
 | 0.85 | 200 | 100.0% | 0 | 0 | 0 |
 | 0.90 | 0 | 0.0% | 0 | 0 | 200 |
 | 0.95 | 0 | 0.0% | 0 | 0 | 200 |
+
+> **Peringatan daya pisah.** Skor dokumen hanya mencakup 0.866–0.870 
+> (lebar 0.004). 4 dari 6 ambang yang disapu berada **di bawah skor 
+> terendah**, sehingga barisnya identik bukan karena kalibrasi berhasil, 
+> melainkan karena ambang itu tidak pernah membelah data. Untuk E6 yang 
+> bermakna, percobaan harus memuat dokumen dengan skor rendah (mis. lewat 
+> `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori 
+> scan/foto) sehingga ada dokumen di kedua sisi ambang.
 
 ## Cara memilih ambang
 
