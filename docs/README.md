@@ -95,8 +95,8 @@ sebelum ditanya soal UI.
 |---|---|---|
 | Setup workspace Rust | ✅ selesai | 3 crate: `po-core`, `po-db`, `po-app`; `rust-toolchain.toml`, `rustfmt.toml`, `.env.example` |
 | `po-core` (aturan bisnis) | ✅ selesai & teruji | uang, tanggal ID, NPWP, normalisasi, validasi V1–V8, confidence, supplier match |
-| Database | ✅ selesai & terverifikasi | `migrations/0001_init.sql`, `db/schema.sql` (8 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
-| Dataset sintetis | ✅ selesai & terverifikasi | 54 dokumen (PDF/PNG/JPG) + ground truth + manifest + seed SQL, deterministik |
+| Database | ✅ selesai & terverifikasi | `migrations/0001`–`0003`, `db/schema.sql` (10 tabel), repository `sqlx`, `db/app.db` terbangun & lolos pemeriksaan |
+| Dataset sintetis | ✅ selesai & terverifikasi | 200 dokumen (PDF/PNG/JPG; 150 normal / 50 mendesak) + ground truth + manifest + seed SQL, deterministik |
 | CLI `po-app` | ✅ selesai | `migrate`, `seed`, `seed-synthetic`, `check`, `status` |
 | `po-ocr` | ✅ kode selesai (mock teruji; Tesseract butuh libtesseract) | Fase B1–B2 |
 | `po-llm` | ✅ kode selesai (mock teruji; OpenAI/Gemini/Groq butuh API key) | Fase B3–B5 |
@@ -141,10 +141,10 @@ runner (tanpa Tesseract/Poppler) berbeda dari lingkungan demo.
 
 Yang **sudah** dijalankan dan diverifikasi di sandbox (tanpa Rust):
 
-- dataset sintetis 54 dokumen + `tools/dataset/verify.py` (aritmatika, keunikan, hash),
+- dataset sintetis 200 dokumen + `tools/dataset/verify.py` (aritmatika, keunikan, hash),
 - database SQLite `db/app.db` + `tools/db/init_sqlite.py` (subtotal, total, status, FK, integrity),
 - idempotensi seed (`db/seed.sql` dijalankan dua kali tanpa duplikasi),
-- paritas `db/schema.sql` dengan **seluruh** migrasi (0001 + 0002) — 21 objek identik,
+- paritas `db/schema.sql` dengan **seluruh** migrasi (0001 + 0002 + 0003) — 22 objek identik,
 - logika lapisan web lewat mirror Python (`python3 tools/web/preview_web.py`):
   escape HTML, ambang badge keyakinan, cookie sesi, anti open-redirect, sanitasi nama
   berkas unggahan, filter daftar PO, `build_patch`, dan SHA-256.

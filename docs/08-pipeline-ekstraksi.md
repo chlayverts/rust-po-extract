@@ -197,11 +197,11 @@ antara dua implementasi berguna — bahan BAB 4.
 
 ## 7. Biaya & Batas Eksperimen
 
-Perkiraan untuk 54 dokumen (angka kasar, cek harga terkini):
+Perkiraan untuk 200 dokumen (angka kasar, cek harga terkini):
 
 | Skenario | Token per dokumen | Perkiraan biaya total |
 |---|---|---|
-| Model kecil (`gpt-4o-mini` kelas), 54 dokumen | ~1.200 | di bawah Rp 10.000 |
+| Model kecil (`gpt-4o-mini` kelas), 200 dokumen | ~1.200 | di bawah Rp 40.000 |
 | 6 kali eksperimen penuh (E2/E3/E4 ulang) | — | puluhan ribu rupiah |
 
 Karena itu: **tidak ada alasan untuk tidak menjalankan seluruh eksperimen.** Yang mahal

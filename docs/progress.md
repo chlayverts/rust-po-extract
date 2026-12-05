@@ -628,3 +628,25 @@ dokumen ini secara manual.
   kini diperbaiki dan dicatat sebagai contoh "kegagalan yang tidak tampak salah".
 - **Bukti akhir**: `web-audit.png` hasil CI menampilkan `Pemasok: CV Mitra Listrik Nusantara`;
   5 job hijau pada `71c7b42`.
+
+## Dataset 200 dokumen + prioritas mendesak + E6b (2026-12-05)
+
+Dataset naik dari 54 ke **200 dokumen** (88 digital, 52 scan, 44 foto, 16 rusak;
+150 normal, 50 mendesak). Fitur prioritas (`priority` + `priority_source`, migrasi 0003)
+menyusul di kode, web, CLI, dan JSON API.
+
+Angka resmi E0 pada dataset baru (`eval/report.md`, dari CI): mikro F1 1.000,
+200/200 dokumen tepat, presisi auto-accept 100%, skor dokumen 0.866–0.870,
+E7 recall 100% (50/50). Angka ini **batas atas** jalur LLM: provider mock membaca teks
+sintetis, dan tidak ada OCR sungguhan di runner.
+
+Temuan metodologis yang harus masuk BAB 5: pada skor 0,866–0,870, sapuan ambang E6
+(0,70–0,85) menghasilkan baris **identik** — ambangnya di bawah skor terendah, jadi tidak
+membelah data. Laporan sekarang memperingatkan itu otomatis, dan **E6b** (`--fixture`,
+drop 10% / flip 10%) menjawabnya: skor menyebar 0,737–0,870 (51 nilai), ambang terbaik
+0,85 → 96/200 auto-accept dengan presisi hanya **52,1%**.
+
+Tiga bug alat ukur yang ditemukan saat itu: `calibrate` mengabaikan `--fixture`; mode
+fixture mencari folder dokumen lewat teks OCR sehingga semua dokumen gagal ("0 dokumen");
+dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah sampai ke
+`docs/bab5`.

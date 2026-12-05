@@ -1,6 +1,6 @@
 # Ringkasan Sesi — BAB 4 & 5 + Demo
 
-Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `f5a095d`
+Diperbarui: 2026-12-05 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `f30d6d3`
 
 ---
 
@@ -8,7 +8,7 @@ Diperbarui: 2026-12-04 · Branch: `arena/9b14e39d-rust-po-extract` · HEAD `f5a0
 
 | Bagian | Berkas | Status |
 |---|---|---|
-| Bahan BAB 5 (angka resmi) | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dari `eval/metrics.csv` + manifest, mikro F1 0.948 (§7) |
+| Bahan BAB 5 (angka resmi) | `docs/bab5/bab5-bahan.md`, `metrics.csv` | ✅ dari `eval/metrics.csv` + manifest, mikro F1 1.000 pada 200 dokumen (§7) |
 | Hasil biner E0 & E6 | `eval/metrics.csv`, `eval/report.md`, `eval/experiments/*` | ✅ di-commit balik oleh CI, bukan diketik tangan |
 | Daftar gambar | `docs/bab5/lampiran-gambar.md` | ✅ + status per gambar |
 | Gambar g4-3 … g4-7 | `docs/bab5/gambar/bab4/*.png` | ✅ otomatis dari CI, **5/5 ada** |
@@ -68,7 +68,8 @@ job `build-test` sekarang mencetak tiap uji yang lulus sebagai anotasi.
 | g5-3 (`ocr-cer.png`) | butuh Tesseract (`make eval-ocr`) |
 | g5-4 (`kalibrasi.png`) | E6 sudah jalan; grafiknya belum dibuat dari tabel ambang |
 | g5-5 (`sus.png`) | butuh `eval/d4/sus.csv` berisi jawaban responden |
-| E1, E2, E3, E4b, E5, E6b, D4 | dijalankan di laptop (Tesseract / API key / responden) |
+| E1, E2, E3, E4b, E5, D4 | dijalankan di laptop (Tesseract / API key / responden) |
+| ~~E6b (kalibrasi fixture)~~ | ✅ jalan di CI (dispatch `simpan_eval=true`), lihat §7b |
 | Pratinjau dokumen di g4-6 | kosong karena Chromium headless tanpa penampil PDF; ambil manual lewat `make demo` bila ingin terisi |
 
 ## 4. Yang harus dinyatakan di teks (jangan disembunyikan)
@@ -110,44 +111,55 @@ check-run untuk commit itu, dan memang begitu yang diinginkan.
 ## 7. Angka resmi E0 (dari CI, bukan pratinjau)
 
 Dijalankan `cargo run -p eval -- run --provider mock --out eval` di runner
-(`eval-mock`, dispatch `simpan_eval=true`), hasilnya di-commit balik ke repo sehingga
-`make bab5` memakai angka sungguhan.
+(job `eval-mock`, dispatch `simpan_eval=true`), hasilnya di-commit balik ke repo sehingga
+`make bab5` memakai angka sungguhan. Dataset sekarang **200 dokumen**
+(88 digital, 52 scan, 44 foto, 16 rusak; 150 normal, 50 mendesak).
 
-Dua run tercatat, dan bedanya penting: angka pertama adalah hasil sebelum bug pembangkit
-teks diperbaiki, angka kedua sesudahnya. Yang dipakai di BAB 5 adalah yang kedua.
+| Metrik | Nilai |
+|---|---|
+| Mikro F1 | **1.000** (TP 6.258 / FP 0 / FN 0) |
+| Makro F1 | **1.000** |
+| Dokumen tepat 100% | 100.0% (200/200) |
+| Presisi auto-accept | 100.0% (200/200 dokumen) |
+| Skor dokumen (min – maks) | **0.866 – 0.870** |
+| Dokumen dengan skor < 1,0 | 200 dari 200 |
+| Keputusan | otomatis 200 · review 0 |
+| E1 CER / WER | 0.000 / 0.000 (teks `synthetic`, 200 sampel) |
+| E7 recall mendesak | 100.0% (50/50), presisi 100%, alarm palsu 0, konflik 0 |
 
-| Metrik | Run 1 (sebelum perbaikan) | Run 2 (`f5a095d`) |
+Seluruh 15 field F1 = 1.000, termasuk `shipping` (n=40) dan `discount` (n=28); `items.*`
+n=918 per subfield.
+
+### 7a. Yang harus dibaca bersama angka itu
+
+1. **F1 1.000 bukan bukti ketahanan.** Provider `mock` membaca teks sintetis yang dibangun
+   dari ground truth, jadi angka ini adalah **batas atas** jalur LLM, bukan akurasi sistem
+   pada dokumen nyata. Tesseract tidak ada di runner sehingga tidak ada OCR sungguhan yang
+   diuji; E1 karena itu melaporkan CER 0,000 dari teks `synthetic`, bukan dari Tesseract.
+2. **Skor dokumen hanya 0,866–0,870.** OCR default (0,8) dan kesepakatan antar-field (0,5)
+   menahan skor di bawah 1,0 untuk semua dokumen. Akibatnya lihat §7b.
+3. **`temuan kritis lolos = 0` bukan hasil pengukuran validasi.** Di E0 validasi selalu
+   aktif, dan `kritis_lolos` hanya bertambah ketika tidak ada temuan kritis sama sekali —
+   angkanya nol karena konstruksinya. Yang mengukur itu **E5**, dan E5 belum dijalankan.
+
+### 7b. E6 dan E6b: dua percobaan, dua pertanyaan
+
+| | E6 (teks sintetis) | E6b (`--fixture`, data dirusak) |
 |---|---|---|
-| Mikro F1 | 0.917 (TP 1576 / FP 11 / FN 273) | **0.948** (TP 1593 / FP 11 / FN 165) |
-| Makro F1 | 0.837 | **0.970** |
-| Dokumen tepat 100% | 0.0% (0/54) | **59.3% (32/54)** |
-| Presisi auto-accept | 100.0% (28/28) | 100.0% (32/32) |
-| Temuan kritis | 30 pada 26 dokumen | 22 pada 22 dokumen |
-| Keputusan | otomatis 28 · review 26 | otomatis 32 · review 22 |
+| Berkas | `eval/experiments/e6-calibrate/` | `eval/fixture/experiments/e6-calibrate/` |
+| Skor dokumen | 0.866 – 0.870 (lebar **0.004**, 4 nilai) | 0.737 – 0.870 (lebar **0.133**, 51 nilai) |
+| Ambang terbaik | 0.70 → 200/200, presisi **100.0%** | 0.85 → 96/200, presisi **52.1%** |
+| Ditolak validasi | 0 | 90 |
+| Artinya | ambang di bawah skor terendah **tidak membelah data**; tabel 0,70–0,85 identik | ambang benar-benar membelah; presisi jatuh saat hasil ekstraksi rusak |
 
-F1 = 1.000: `po_number`, `po_date`, `supplier.name`, `supplier.npwp`, `subtotal`,
-`tax_amount`, `total_amount`, **`shipping` (n=10)**, **`discount` (n=7)**.
-F1 = 0.933: seluruh `items[].*` (n=264); `items.count` 0.887.
-**E6 kalibrasi**: ambang 0.70–0.85 → 32/54 dokumen auto-accept, presisi 100%, 22 dokumen
-ditolak validasi; ambang 0.90+ → 0 auto-accept (semua ke review).
+E6b sengaja ditulis ke folder terpisah supaya tidak menimpa E6, dan `susun.py` membaca
+keduanya sehingga keduanya muncul di rekap `docs/bab5/bab5-bahan.md`.
 
-> **Baris "temuan kritis lolos = 0" bukan hasil pengukuran validasi.** Di E0 validasi
-> selalu aktif, dan `kritis_lolos` hanya bertambah ketika `!summary.is_blocking()` — yaitu
-> ketika tidak ada temuan kritis sama sekali. Angkanya 0 karena konstruksinya, bukan karena
-> validasinya bekerja. Yang mengukur itu **E5** (`make eval-validate`, validasi `off` vs
-> `on`), dan E5 belum dijalankan. Jangan kutip "validasi menahan 100%" dari E0.
-
-`discount` dan `shipping` adalah kasus tersendiri: F1 keduanya 0,000 di run pertama
-karena **pembangkit teks** untuk mode `auto` tidak pernah menulis baris ongkir/diskon,
-padahal dokumennya punya (10 ongkir, 7 diskon). Itu sudah diperbaiki: nilai ≠ 0 kini
-dicetak sebagai `Ongkos Kirim`/`Diskon`, dan nol diperlakukan sebagai "tidak disebut"
-(TN) alih-alih FN. Efeknya di run 2: kedua field menjadi F1 1.000 **dan** dokumen yang
-seluruh nilainya tepat naik dari 0 menjadi 32/54 — teks yang kehilangan baris ongkir
-membuat total tidak cocok secara aritmatika (V7), dan itu yang menjatuhkan dokumennya.
-
-Tiga peringatan yang wajib ikut di tabel BAB 5: provider `mock` = **baseline pembanding**
-bukan LLM; teks sintetis = **batas atas**, bukan akurasi OCR; Tesseract tidak ada di
-runner sehingga **hanya PDF digital** yang dinilai.
+Pelajaran metodologis yang layak masuk BAB 5: **tabel yang terlihat bagus bisa berarti
+percobaannya tidak menguji apa pun**. Pada E6, "presisi 100% di empat ambang" terjadi
+karena semua dokumen berada di atas ambang itu — bukan karena kalibrasi berhasil. Laporan
+sekarang mencetak peringatan itu otomatis (lebar rentang, jumlah nilai berbeda, ambang yang
+tidak membelah), dan E6b dibuat justru untuk menjawabnya.
 
 ## 8. Empat bug yang ditemukan karena angka resmi pertama masuk
 
@@ -159,10 +171,12 @@ Angka asli mengungkap cacat yang tidak mungkin terlihat dari pratinjau:
 2. **Mikro F1 tampil 0.000.** Dihitung dari tabel field yang kosong untuk bentuk biner,
    bukan dari `result.f1_micro` di manifest. Nol di kolom itu terbaca sebagai kegagalan
    total — sekarang ada cadangan ke manifest.
-3. **E6 tidak sejalan dengan E0.** E6 melaporkan "54/54 auto-accept, presisi 59,3%" pada
-   dokumen yang sama dengan E0 "28/28 benar", karena sapuan ambang menghitung dokumen
-   yang di pipeline sudah **ditolak validasi**. Sekarang kolom `blocking` dipakai dan
-   ditampilkan terpisah sebagai "Ditolak validasi" — ada uji yang mengunci perilaku ini.
+3. **E6 tidak sejalan dengan E0.** Pada dataset lama (54 dokumen), E6 melaporkan
+   "54/54 auto-accept, presisi 59,3%" untuk dokumen yang sama dengan E0 "28/28 benar",
+   karena sapuan ambang menghitung dokumen yang di pipeline sudah **ditolak validasi**.
+   Sekarang kolom `blocking` dipakai dan ditampilkan terpisah sebagai "Ditolak validasi" —
+   ada uji yang mengunci perilaku ini. (Pada dataset 200, lihat §7b: masalahnya berganti
+   menjadi skor yang terlalu rapat, bukan dokumen yang salah dihitung.)
 4. **F1 0,000 pada `discount`/`shipping` adalah kegagalan pembangkit teks**, bukan
    ekstraktor: `synthesize_ocr_text` tidak menulis baris ongkir/diskon, dan tidak ada
    satu pun `source.txt` di dataset sehingga mode `auto` selalu memakai teks itu. Sekalian
@@ -178,3 +192,27 @@ paling mahal adalah bug nomor 4, karena angkanya terlihat sah: 0,000 terbaca seb
 "sistem tidak bisa mengekstrak ongkir", padahal ongkirnya tidak pernah masuk ke
 masukannya. Sebelum angka dipakai di BAB 5, periksa dulu apakah **masukannya** memuat
 informasi yang dinilai — bukan hanya apakah skripnya jalan.
+
+## 9. Tiga bug lagi yang ditemukan saat dataset naik ke 200 dan E6b ditambahkan
+
+Pola yang sama terulang: yang rusak bukan aplikasinya, melainkan jalan menuju angka.
+
+1. **`calibrate` mengabaikan `--fixture`.** Cabang fixture hanya ada di jalur baseline,
+   sehingga `calibrate --provider mock --fixture` tetap memakai provider mock biasa.
+   Gejalanya halus: laporan tetap terbentuk, angkanya tetap "masuk akal", dan skornya
+   persis sama dengan E6 tanpa fixture. Sekarang provider fixture dibuat per dokumen.
+2. **Mode fixture mencari folder dokumen lewat teks OCR.** Karena teks sintetis tidak
+   selalu memuat id/nomor PO, pencarian gagal untuk **semua** dokumen, dan laporannya
+   berbunyi "0 dokumen" — yang mudah terbaca sebagai "dataset kosong". Sekarang dipakai
+   `with_fixture_doc(doc.dir)` yang tidak menebak, dan nol dokumen dilaporkan sebagai
+   kegagalan, bukan sebagai hasil.
+3. **E6b tidak pernah sampai ke `make bab5`.** `susun.py` hanya membaca `out/experiments`,
+   sedangkan E6b ditulis ke `out/fixture/experiments` supaya tidak menimpa E6. Angkanya ada
+   tetapi tidak pernah muncul di dokumen. Sekarang kedua lokasi dibaca dan E6b tampil
+   sebagai baris `E6b` tersendiri.
+
+Ditambah satu perbaikan label: peringatan daya pisah dulu memakai kalimat "barisnya identik"
+untuk semua kasus. Pada data yang menyebar, kalimat itu salah dan justru menutupi temuan
+sebenarnya (presisi 52,1%). Sekarang ada dua cabang: **bertumpuk** (masalah data) dan
+**menyebar** (hanya mencatat ambang tertinggi yang kosong dan ambang di bawah skor
+terendah).

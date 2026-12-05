@@ -207,7 +207,7 @@ Ini juga keputusan metodologis: ekstraksi yang dijalankan dari CLI **mudah direp
 ```bash
 # 1. siapkan database
 cargo run -p po-app -- migrate
-cargo run -p po-app -- seed-synthetic     # 54 PO sintetis
+cargo run -p po-app -- seed-synthetic     # 200 PO sintetis (50 mendesak)
 
 # 2. buat akun (kata sandi tidak disimpan di riwayat shell)
 PO_PASSWORD='Rahasia123!' cargo run -p po-app -- \

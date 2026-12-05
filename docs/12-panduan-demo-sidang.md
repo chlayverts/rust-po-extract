@@ -10,7 +10,7 @@ job CI `web-e2e` pada setiap commit).
 
 ```bash
 make setup-py          # Pillow + reportlab + pypdf (dataset & pratinjau evaluasi)
-make dataset           # 54 dokumen sintetis (~10 detik)
+make dataset           # 200 dokumen sintetis (~15 detik)
 make bab5              # opsional: bahan angka BAB 5
 ```
 
