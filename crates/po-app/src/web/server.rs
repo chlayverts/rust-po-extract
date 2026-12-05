@@ -32,8 +32,14 @@ pub async fn serve(state: AppState, bind_addr: &str) -> Result<()> {
     println!("  Kesehatan  : http://{local}/healthz");
     println!("Tekan Ctrl+C untuk berhenti.");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+    // `into_make_service_with_connect_info` membuat alamat IP klien tersedia bagi handler.
+    // Pembatas login membutuhkannya: tanpa IP, semua percobaan gagal dari mana pun
+    // dihitung sebagai satu sumber (dan satu penyerang dapat mengunci pengguna lain).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
         .await
         .context("server berhenti dengan galat")?;
 

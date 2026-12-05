@@ -23,6 +23,93 @@ use crate::web::AppState;
 /// Umur sesi: 8 jam kerja. Cukup untuk satu hari demo, tidak berlarut-larut.
 const SESSION_TTL: i64 = 8 * 60 * 60;
 
+/// Pembatas percobaan login per alamat IP.
+///
+/// Sebelumnya tidak ada sama sekali: kata sandi sepanjang apa pun dapat ditebak tanpa
+/// batas lewat formulir. Catatan "pembatasan ada di reverse proxy" berlaku untuk
+/// penyebaran tertentu saja — build ini harus aman apa adanya.
+///
+/// Pilihannya sengaja sederhana: **jendela geser** 15 menit dengan maksimum 10 kegagalan.
+/// Bukan penghitung per akun (itu akan membocorkan akun mana yang ada), dan bukan token
+/// bucket (tidak perlu presisi untuk tujuan ini). Login berhasil menghapus catatan IP
+/// tersebut, supaya pengguna sah yang sempat salah ketik tidak terkunci seharian.
+///
+/// Batas ini disimpan di memori proses. Untuk satu proses (cara `po-app serve` berjalan)
+/// itu cukup; bila nanti dijalankan banyak replika, pembatasnya harus pindah ke Redis.
+pub struct LoginLimiter {
+    jendela: std::time::Duration,
+    maks: usize,
+    catatan: std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>>,
+}
+
+impl Default for LoginLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LoginLimiter {
+    pub fn new() -> Self {
+        Self::dengan_batas(std::time::Duration::from_secs(15 * 60), 10)
+    }
+
+    pub fn dengan_batas(jendela: std::time::Duration, maks: usize) -> Self {
+        LoginLimiter {
+            jendela,
+            maks,
+            catatan: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    /// Catat satu kegagalan. Mengembalikan `true` bila IP ini sudah melewati batas.
+    pub fn catat_gagal(&self, ip: &str) -> bool {
+        self.catat_gagal_pada(ip, std::time::Instant::now())
+    }
+
+    /// Varian yang dapat diuji tanpa menunggu 15 menit.
+    fn catat_gagal_pada(&self, ip: &str, sekarang: std::time::Instant) -> bool {
+        // Mutex beracun (panic di thread lain) tidak boleh membuat login mustahil:
+        // lebih baik membuka pembatas daripada mengunci semua orang.
+        let Ok(mut peta) = self.catatan.lock() else {
+            return false;
+        };
+        // Pembersihan oportunistik: tanpa ini, peta tumbuh seumur proses dan setiap
+        // percobaan dari IP baru meninggalkan satu vektor kosong selamanya.
+        if peta.len() > 4_096 {
+            let jendela = self.jendela;
+            peta.retain(|_, v| {
+                v.retain(|t| sekarang.duration_since(*t) < jendela);
+                !v.is_empty()
+            });
+        }
+        let v = peta.entry(ip.to_string()).or_default();
+        v.retain(|t| sekarang.duration_since(*t) < self.jendela);
+        v.push(sekarang);
+        v.len() > self.maks
+    }
+
+    /// Login berhasil → lupakan kegagalan IP ini.
+    pub fn lupakan(&self, ip: &str) {
+        if let Ok(mut peta) = self.catatan.lock() {
+            peta.remove(ip);
+        }
+    }
+}
+
+/// Alamat IP klien untuk pembatas login.
+///
+/// `ConnectInfo` hanya tersedia bila server dijalankan lewat `into_make_service_with_connect_info`.
+/// Bila tidak ada, dipakai penanda tetap `"lokal"` — pembatas tetap berlaku, hanya saja
+/// berlaku untuk semua klien sekaligus. Itu pilihan yang sadar: lebih baik terlalu ketat
+/// daripada tanpa batas sama sekali. Nilai `X-Forwarded-For` **tidak** dipakai karena
+/// dapat dipalsukan klien dan justru melumpuhkan pembatasnya.
+fn alamat_klien(cx: &Option<axum::extract::ConnectInfo<std::net::SocketAddr>>) -> String {
+    match cx {
+        Some(axum::extract::ConnectInfo(addr)) => addr.ip().to_string(),
+        None => "lokal".to_string(),
+    }
+}
+
 pub async fn login_form(
     State(_state): State<AppState>,
     CurrentUser(sess): CurrentUser,
@@ -40,10 +127,10 @@ pub async fn login_form(
     body.push_str("<h1>Masuk</h1>");
     body.push_str("<p class=\"sub\">Gunakan akun yang terdaftar. Peran menentukan hak akses: staf dapat mengoreksi, pimpinan hanya melihat.</p>");
 
-    if let Some(err) = query.get("err") {
+    if let Some(pesan) = query.get("err").and_then(|kode| pesan_galat(kode)) {
         body.push_str(&format!(
             "<div class=\"flash bad\" role=\"alert\">{}</div>",
-            esc(err)
+            esc(pesan)
         ));
     }
 
@@ -66,8 +153,10 @@ pub async fn login_form(
 
 pub async fn login_submit(
     State(state): State<AppState>,
+    cx: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, WebError> {
+    let ip = alamat_klien(&cx);
     let email = form.get("email").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = form.get("password").cloned().unwrap_or_default();
     // Log tanpa nilai rahasia: hanya panjang & panjang email. Tanpa jejak ini, kegagalan
@@ -85,21 +174,16 @@ pub async fn login_submit(
     };
 
     if email.is_empty() || password.is_empty() {
-        return Ok(Redirect::to(&format!(
-            "/login?err={}",
-            urlencode("Email dan kata sandi wajib diisi")
-        ))
-        .into_response());
+        return Ok(Redirect::to("/login?err=kosong").into_response());
     }
 
-    // Pembatasan laju sederhana ada di lapisan reverse proxy pada penyebaran nyata;
-    // di sini cukup log untuk memantau percobaan gagal.
     let outcome =
         po_auth::login(&state.db, &email, &password, std::time::Duration::from_secs(SESSION_TTL as u64))
             .await;
 
     match outcome {
         Ok(ok) => {
+            state.login_limiter.lupakan(&ip);
             tracing::info!(user_id = ok.user_id, "sesi dibuat");
             let mut resp = Redirect::to(&next).into_response();
             if let Ok(hv) = session_cookie(&ok.token, SESSION_TTL).parse() {
@@ -108,11 +192,20 @@ pub async fn login_submit(
             Ok(resp)
         }
         Err(err) => {
-            tracing::warn!(%err, "login ditolak");
-            // Pesan seragam: tidak membocorkan apakah akun terdaftar.
+            let terbatas = state.login_limiter.catat_gagal(&ip);
+            tracing::warn!(%err, terbatas, "login ditolak");
+            // Pesan seragam: tidak membocorkan apakah akun terdaftar. Setelah batas
+            // tercapai, jawabannya **429** — bukan sekadar pesan yang sama — supaya
+            // penyerang tidak bisa membedakan "salah" dari "diblokir" hanya dari isi
+            // halaman, dan supaya percobaan berikutnya benar-benar berhenti.
+            if terbatas {
+                return Err(WebError::TooManyRequests(format!(
+                    "Terlalu banyak percobaan masuk. Coba lagi dalam {} menit.",
+                    15
+                )));
+            }
             Ok(Redirect::to(&format!(
-                "/login?err={}&next={}",
-                urlencode("Email atau kata sandi tidak cocok"),
+                "/login?err=kredensial&next={}",
                 urlencode(&next)
             ))
             .into_response())
@@ -146,12 +239,35 @@ pub async fn logout(
 /// ke domain lain setelah login (open redirect) — pola phishing klasik.
 pub fn is_safe_next(next: &str) -> bool {
     let n = next.trim();
+    // `is_control()` menutup seluruh kelas karakter, bukan hanya yang sempat terpikirkan.
+    // Sebelumnya TAB lolos: `/%09/evil.example` dibaca peramban sebagai `//evil.example`
+    // — *open redirect* ke situs lain sesudah pengguna login. Karakter kontrol lain
+    // (NUL, VT) juga tidak pernah sah di dalam jalur; menolaknya lebih murah daripada
+    // menebak pembaca URL mana yang mengabaikannya.
     n.starts_with('/')
         && !n.starts_with("//")
         && !n.contains("\\")
-        && !n.contains('\n')
-        && !n.contains('\r')
+        && !n.chars().any(|c: char| c.is_control())
         && n.len() <= 200
+}
+
+/// Kode pesan galat yang dikenali di halaman login.
+///
+/// Halaman login adalah satu-satunya halaman yang dapat dibuka siapa pun, dan teks
+/// `?err=` berasal dari URL. Dulu nilainya dirender apa adanya (hanya di-`esc`), sehingga
+/// siapa pun dapat mengirim tautan `…/login?err=<kalimat meyakinkan>` yang tampil sebagai
+/// pesan resmi sistem — bahan phishing yang sempurna. Sekarang alamat memuat **kode**,
+/// dan kode itu dipetakan ke kalimat tetap milik aplikasi. Kode asing → tidak ada pesan,
+/// bukan pesan kosong yang membingungkan.
+fn pesan_galat(kode: &str) -> Option<&'static str> {
+    match kode {
+        // `kredensial` sengaja tidak membedakan "email tidak terdaftar" dan "sandi salah".
+        "kredensial" => Some("Email atau kata sandi tidak cocok"),
+        "kosong" => Some("Email dan kata sandi wajib diisi"),
+        "sesi" => Some("Sesi berakhir. Silakan masuk lagi."),
+        "keluar" => Some("Anda telah keluar."),
+        _ => None,
+    }
 }
 
 fn urlencode(s: &str) -> String {
@@ -189,10 +305,79 @@ mod tests {
         assert!(!is_safe_next(""));
     }
 
+    /// TAB lolos dari pemeriksaan lama (hanya `\\n`/`\\r` yang ditolak), sehingga
+    /// `/%09/evil.example` menjadi `//evil.example` di mata peramban: *open redirect*
+    /// tepat setelah pengguna memasukkan kata sandi — momen paling meyakinkan untuk
+    /// menjebak. Uji ini mengunci seluruh kelas karakter kontrol, bukan satu contoh.
+    #[test]
+    fn karakter_kontrol_dalam_next_ditolak() {
+        assert!(!is_safe_next("/\t/evil.example"), "TAB lolos → open redirect");
+        assert!(!is_safe_next("/\u{0b}/evil.example"), "VT");
+        assert!(!is_safe_next("/\u{0}/evil.example"), "NUL");
+        assert!(!is_safe_next(" /\u{1f}/x"));
+        // Jalur normal dengan spasi tetap boleh: spasi bukan karakter kontrol.
+        assert!(is_safe_next("/po?q=po%20list"));
+    }
+
+    #[test]
+    fn pesan_galat_hanya_dari_whitelist() {
+        // Kode yang dikenal → kalimat milik aplikasi.
+        assert_eq!(
+            pesan_galat("kredensial"),
+            Some("Email atau kata sandi tidak cocok")
+        );
+        assert_eq!(pesan_galat("kosong"), Some("Email dan kata sandi wajib diisi"));
+        // Kalimat bebas (percobaan phishing) tidak pernah dirender.
+        assert_eq!(pesan_galat("Akun Anda diblokir, hubungi 0812-xxxx"), None);
+        assert_eq!(pesan_galat("<script>alert(1)</script>"), None);
+    }
+
     #[test]
     fn next_terlalu_panjang_ditolak() {
         let panjang = format!("/{}", "a".repeat(300));
         assert!(!is_safe_next(&panjang));
+    }
+
+    /// Pembatas harus benar-benar mengunci setelah batas tercapai, dan **tidak** mengunci
+    /// pengguna sah yang berhasil masuk di tengah jalan.
+    #[test]
+    fn pembatas_login_mengunci_setelah_batas() {
+        use std::time::{Duration, Instant};
+        let l = LoginLimiter::dengan_batas(Duration::from_secs(60), 3);
+        let t0 = Instant::now();
+
+        for i in 0..3 {
+            assert!(
+                !l.catat_gagal_pada("10.0.0.1", t0 + Duration::from_secs(i)),
+                "kegagalan ke-{i} belum boleh mengunci"
+            );
+        }
+        assert!(
+            l.catat_gagal_pada("10.0.0.1", t0 + Duration::from_secs(4)),
+            "kegagalan ke-4 harus mengunci"
+        );
+        // IP lain tidak terkena.
+        assert!(!l.catat_gagal_pada("10.0.0.2", t0 + Duration::from_secs(5)));
+
+        // Setelah jendela lewat, catatan lama kedaluwarsa.
+        assert!(
+            !l.catat_gagal_pada("10.0.0.1", t0 + Duration::from_secs(120)),
+            "jendela geser harus membebaskan IP setelah lewat"
+        );
+
+        // Login berhasil menghapus catatan.
+        let _ = l.catat_gagal_pada("10.0.0.3", t0);
+        l.lupakan("10.0.0.3");
+        assert!(!l.catat_gagal_pada("10.0.0.3", t0 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn cookie_sesi_selalu_httponly_dan_samesite() {
+        let c = session_cookie("token-uji", 60);
+        assert!(c.contains("HttpOnly"));
+        assert!(c.contains("SameSite=Lax"));
+        assert!(c.contains("Path=/"));
+        assert!(c.contains("Max-Age=60"));
     }
 
     #[test]

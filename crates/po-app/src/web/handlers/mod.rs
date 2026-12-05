@@ -32,6 +32,8 @@ pub enum WebError {
     NotFound(String),
     /// Masukan pengguna tidak valid (pesan aman untuk ditampilkan).
     BadRequest(String),
+    /// Terlalu banyak permintaan dalam waktu singkat (pembatas login).
+    TooManyRequests(String),
     /// Masalah database/IO.
     Internal(String),
 }
@@ -42,6 +44,7 @@ impl WebError {
             WebError::Unauthorized => StatusCode::UNAUTHORIZED,
             WebError::Forbidden => StatusCode::FORBIDDEN,
             WebError::Conflict(_) => StatusCode::CONFLICT,
+            WebError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             WebError::NotFound(_) => StatusCode::NOT_FOUND,
             WebError::BadRequest(_) => StatusCode::BAD_REQUEST,
             WebError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -53,6 +56,7 @@ impl WebError {
             WebError::Unauthorized => "Perlu masuk",
             WebError::Forbidden => "Tidak punya izin",
             WebError::Conflict(_) => "Tidak dapat dilakukan",
+            WebError::TooManyRequests(_) => "Terlalu banyak percobaan",
             WebError::NotFound(_) => "Tidak ditemukan",
             WebError::BadRequest(_) => "Masukan tidak valid",
             WebError::Internal(_) => "Terjadi kesalahan",
@@ -71,6 +75,7 @@ impl WebError {
                 "Peran Anda hanya dapat melihat data, tidak mengubahnya.".into()
             }
             WebError::Conflict(msg) => msg.clone(),
+            WebError::TooManyRequests(msg) => msg.clone(),
             WebError::NotFound(what) => format!("{what} tidak ditemukan."),
             WebError::BadRequest(msg) => msg.clone(),
             WebError::Internal(_) => {

@@ -179,7 +179,7 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     // Semua halaman internal menolak anonim. Daftar ini sengaja eksplisit: kebocoran
     // pertama (halaman review mengembalikan 200 berisi nominal PO) ditemukan justru
     // karena uji ini memeriksa satu per satu, bukan hanya /po.
-    for path in ["/", "/po/1", "/po/1/review", "/api/pos", "/api/pos/1", "/api/stats"] {
+    for path in ["/", "/po/0", "/po/0/review", "/api/pos", "/api/pos/1", "/api/stats"] {
         let (status, _, _) = send(&app, Method::GET, path, None, None).await;
         assert!(
             status.is_redirection() || status == StatusCode::UNAUTHORIZED,
@@ -997,6 +997,159 @@ async fn unggahan_terlalu_besar_ditolak_dengan_pesan_batas() {
     assert!(
         teks.contains("melebihi batas") || teks.contains("E6-TOO-LARGE"),
         "pesan menyebut batas ukuran: {teks:.300}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Setiap halaman harus membawa header yang mencegah pembingkaian dan penyadapan tipe isi.
+/// Sebelum audit, satu-satunya header semacam itu ada di pratinjau dokumen.
+#[tokio::test]
+async fn halaman_membawa_header_keamanan() {
+    let (app, _pool, dir, cookie) = siapkan_staf("header").await;
+
+    for jalur in ["/login", "/", "/po"] {
+        let (status, headers, _) = send(&app, Method::GET, jalur, Some(&cookie), None).await;
+        assert_eq!(status, StatusCode::OK, "{jalur} terbuka");
+        let h = |n: header::HeaderName| {
+            headers
+                .get(&n)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert_eq!(h(header::X_FRAME_OPTIONS), "DENY", "{jalur}");
+        assert_eq!(h(header::X_CONTENT_TYPE_OPTIONS), "nosniff", "{jalur}");
+        assert_eq!(h(header::REFERRER_POLICY), "same-origin", "{jalur}");
+        let csp = h(header::CONTENT_SECURITY_POLICY);
+        assert!(csp.contains("frame-ancestors 'none'"), "{jalur}: {csp}");
+        assert!(csp.contains("form-action 'self'"), "{jalur}: {csp}");
+    }
+
+    // Halaman galat juga harus membawa header — justru di situ pembingkaian dicoba.
+    let (status, headers, _) = send(&app, Method::GET, "/po/999999", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        headers
+            .get(header::X_FRAME_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("DENY"),
+        "halaman 404 tetap tidak boleh dibingkai"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `login?err=` hanya menerima kode yang dikenal. Kalimat bebas dibuang, sehingga tautan
+/// phishing tidak dapat menampilkan "pesan resmi" di halaman login.
+#[tokio::test]
+async fn pesan_galat_login_hanya_dari_daftar_tetap() {
+    let (dir, url) = temp_db("phishing");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        "/login?err=Akun%20Anda%20diblokir%2C%20hubungi%200812-3456",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !body.contains("diblokir"),
+        "teks dari URL tidak boleh tampil sebagai pesan sistem: {body:.300}"
+    );
+    assert!(!body.contains("flash bad"), "tidak ada kotak galat palsu");
+
+    // Kode yang sah tetap tampil.
+    let (_, _, body) = send(&app, Method::GET, "/login?err=kredensial", None, None).await;
+    assert!(
+        body.contains("Email atau kata sandi tidak cocok"),
+        "kode sah dipetakan ke kalimat tetap"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Penebakan kata sandi harus berhenti. Sebelum audit tidak ada batas sama sekali.
+#[tokio::test]
+async fn percobaan_login_berulang_dibatasi_429() {
+    let (dir, url) = temp_db("bataslogin");
+    let (app, pool) = build(&dir, &url).await;
+    po_auth::create_user(
+        &pool,
+        "target@pengadaan.local",
+        "Target",
+        "sandi-benar-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun target");
+
+    let coba = |body: &'static [u8]| {
+        let app = app.clone();
+        async move { send(&app, Method::POST, "/login", None, Some(("application/x-www-form-urlencoded".into(), body.to_vec()))).await }
+    };
+
+    let salah: &[u8] = b"email=target%40pengadaan.local&password=salah";
+    let mut kena_batas = false;
+    for _ in 0..12 {
+        let (status, _, _) = coba(salah).await;
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            kena_batas = true;
+            break;
+        }
+        assert!(status.is_redirection(), "percobaan salah dijawab {status}");
+    }
+    assert!(kena_batas, "12 percobaan gagal harus memicu pembatasan (429)");
+
+    // Setelah dibatasi, kata sandi yang BENAR pun tidak boleh langsung membuka sesi.
+    let (status, _, _) = coba(b"email=target%40pengadaan.local&password=sandi-benar-123").await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "pembatas harus berlaku juga untuk sandi benar selama jendela aktif"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `?next=` dengan karakter kontrol pernah lolos sebagai *open redirect*: TAB dibaca
+/// peramban sebagai pemisah, sehingga `/%09/evil.example` menjadi `//evil.example`.
+#[tokio::test]
+async fn next_dengan_karakter_kontrol_tidak_mengalihkan_ke_luar() {
+    let (dir, url) = temp_db("nexttab");
+    let (app, pool) = build(&dir, &url).await;
+    po_auth::create_user(
+        &pool,
+        "tab@pengadaan.local",
+        "Tab",
+        "tab-sandi-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun");
+
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        "/login",
+        None,
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"email=tab%40pengadaan.local&password=tab-sandi-123&next=%2F%09%2Fevil.example".to_vec(),
+        )),
+    )
+    .await;
+    assert!(status.is_redirection(), "login berhasil: {status}");
+    let loc = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert_eq!(
+        loc, "/",
+        "tujuan tidak aman harus jatuh ke dasbor, bukan ke luar situs"
     );
 
     let _ = std::fs::remove_dir_all(&dir);

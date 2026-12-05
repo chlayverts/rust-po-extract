@@ -23,6 +23,27 @@ use crate::web::templates::{confidence_badge, esc, layout, priority_badge, statu
 use crate::web::AppState;
 use po_db::models::{ExtractionFieldRow, PoItemRow};
 
+/// Status yang **masih boleh** diberi keputusan akhir.
+///
+/// Tanpa daftar ini, PO yang sudah `approved` bisa "ditolak" belakangan — dan karena
+/// setiap keputusan hanya menulis satu baris audit, jejaknya berbunyi seolah PO itu
+/// ditolak sejak awal. Keputusan yang saling bertentangan harus terlihat sebagai
+/// keputusan baru pada status baru, bukan sebagai penimpaan diam-diam.
+const DECIDABLE: [&str; 4] = ["extracted", "needs_review", "auto_accepted", "draft"];
+
+/// Batas atas satu nilai uang yang boleh disimpan lewat formulir.
+///
+/// Bukan kehati-hatian teoretis: halaman detail menjumlahkan
+/// `subtotal + tax_amount + shipping − discount` untuk memeriksa rumus. Empat nilai yang
+/// masing-masing mendekati `i64::MAX` membuat penjumlahan itu **meluap** — panic di build
+/// debug, nilai negatif di build release. Satu triliun rupiah jauh di atas PO pengadaan
+/// mana pun dan masih menyisakan ruang aman untuk penjumlahan.
+const MAX_NOMINAL: i64 = 1_000_000_000_000;
+
+/// Batas atas qty satu item. `parse_qty` mengembalikan `f64`, sehingga deretan angka yang
+/// sangat panjang bisa menjadi `inf` — bukan "qty besar", melainkan bukan angka.
+const MAX_QTY: f64 = 1_000_000.0;
+
 /// Field tingkat dokumen yang dapat dikoreksi di form.
 const DOC_FIELDS: [(&str, &str); 4] = [
     ("po_number", "Nomor PO"),
@@ -509,12 +530,26 @@ fn build_patch(
             patch.po_date = Some(v);
         }
     }
+    // Batas panjang teks bebas. Formulir HTML sudah memasang `maxlength`, tetapi itu
+    // hanya berlaku di peramban: permintaan yang dibuat langsung (curl, skrip) melewatinya.
+    // Tanpa pemeriksaan ini, 10 MB `notes` masuk ke database dan memperlambat setiap
+    // halaman yang menampilkannya.
     if let Some(v) = text("payment_terms") {
+        if v.chars().count() > 200 {
+            return Err(WebError::BadRequest(
+                "Syarat pembayaran terlalu panjang (maks 200 karakter)".into(),
+            ));
+        }
         if Some(&v) != po.payment_terms.as_ref() {
             patch.payment_terms = Some(v);
         }
     }
     if let Some(v) = text("notes") {
+        if v.chars().count() > 2_000 {
+            return Err(WebError::BadRequest(
+                "Catatan terlalu panjang (maks 2000 karakter)".into(),
+            ));
+        }
         if Some(&v) != po.notes.as_ref() {
             patch.notes = Some(v);
         }
@@ -543,6 +578,12 @@ fn build_patch(
         let value = parsed.as_i64();
         if value < 0 {
             return Err(WebError::BadRequest(format!("{label} tidak boleh negatif")));
+        }
+        if value > MAX_NOMINAL {
+            return Err(WebError::BadRequest(format!(
+                "{label} melebihi batas wajar (maks Rp {})",
+                po_core::money::format_thousands(MAX_NOMINAL)
+            )));
         }
         if value == current {
             Ok(None)
@@ -597,8 +638,23 @@ fn build_patch(
                 let q = po_core::money::parse_qty(value).ok_or_else(|| {
                     WebError::BadRequest(format!("Qty item {} tidak dapat dibaca", item.line_no))
                 })?;
+                // `parse_qty` mengembalikan `f64`: deretan angka yang sangat panjang
+                // menghasilkan `inf`. Nilai itu bukan "qty besar", ia bukan angka — dan
+                // menyimpannya membuat laporan item tidak bisa dibaca.
+                if !q.is_finite() {
+                    return Err(WebError::BadRequest(format!(
+                        "Qty item {} di luar rentang yang dapat dibaca",
+                        item.line_no
+                    )));
+                }
                 if q < 0.0 {
                     return Err(WebError::BadRequest("Qty tidak boleh negatif".into()));
+                }
+                if q > MAX_QTY {
+                    return Err(WebError::BadRequest(format!(
+                        "Qty item {} melebihi batas wajar (maks 1.000.000)",
+                        item.line_no
+                    )));
                 }
                 if (q - item.qty).abs() > f64::EPSILON {
                     entry.qty = Some(q);
@@ -616,6 +672,13 @@ fn build_patch(
                 if v < 0 {
                     return Err(WebError::BadRequest("Harga satuan tidak boleh negatif".into()));
                 }
+                if v > MAX_NOMINAL {
+                    return Err(WebError::BadRequest(format!(
+                        "Harga satuan item {} melebihi batas wajar (maks Rp {})",
+                        item.line_no,
+                        po_core::money::format_thousands(MAX_NOMINAL)
+                    )));
+                }
                 if v != item.unit_price {
                     entry.unit_price = Some(v);
                 }
@@ -631,6 +694,13 @@ fn build_patch(
                     .as_i64();
                 if v < 0 {
                     return Err(WebError::BadRequest("Jumlah item tidak boleh negatif".into()));
+                }
+                if v > MAX_NOMINAL {
+                    return Err(WebError::BadRequest(format!(
+                        "Jumlah item {} melebihi batas wajar (maks Rp {})",
+                        item.line_no,
+                        po_core::money::format_thousands(MAX_NOMINAL)
+                    )));
                 }
                 if v != item.line_total {
                     entry.line_total = Some(v);
