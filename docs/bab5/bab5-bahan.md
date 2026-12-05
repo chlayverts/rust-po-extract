@@ -71,10 +71,12 @@ Jumlah contoh pada laporan ini: **1668** untuk field tingkat dokumen dan **4590*
 |---|---|---|---|---|---|---|
 | `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 200 | 1.000 | 100.0% | 200/200 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+2) |
 | `E6` | Sapuan ambang: ambang 0.70 → 200/200 dokumen auto-accept, presisi 100.0% | 200 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.; Daya pisah: skor 0.866–0.870 (lebar 0.004), 4 nilai berbeda dari 200 dokumen. |
+| `E6b` | Sapuan ambang: ambang 0.85 → 96/200 dokumen auto-accept, presisi 52.1% | 200 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.; Mode fixture: ground truth dirusak (drop_field 10%, digit_flip 10%). (+1) |
 
 Setiap baris dapat dibuka ulang:
 - `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
 - `E6` → `eval/experiments/e6-calibrate/`
+- `E6b` → `eval/fixture/experiments/e6-calibrate/`
 
 ## Kondisi lingkungan saat percobaan
 
@@ -131,7 +133,7 @@ jangan sunting tabelnya dengan tangan karena akan tertimpa.
 ## Percobaan yang belum dijalankan
 
 Tabel di atas hanya berisi percobaan yang manifest-nya ada di `eval/experiments/`.
-Yang sudah ada pada dokumen ini: `E0`, `E6`. Sisanya masih kosong — dan
+Yang sudah ada pada dokumen ini: `E0`, `E6`, `E6b`. Sisanya masih kosong — dan
 sebagian pertanyaan skripsi hanya bisa dijawab oleh percobaan itu, bukan
 oleh angka E0.
 
