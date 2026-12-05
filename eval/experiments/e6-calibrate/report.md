@@ -1,6 +1,6 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-05T02:58:28.850891183+00:00 → 2026-12-05T02:58:28.850955752+00:00
+Dijalankan: 2026-12-05T03:07:30.847968431+00:00 → 2026-12-05T03:07:30.848023494+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 

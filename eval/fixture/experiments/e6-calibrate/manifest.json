@@ -1,18 +1,18 @@
 {
-  "code": "E6",
-  "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
-  "started_at": "2026-12-05T02:58:29.025345324+00:00",
-  "finished_at": "2026-12-05T02:58:29.025412656+00:00",
+  "code": "E6b",
+  "label": "kalibrasi fixture provider=mock, model=heuristic-v1, drop 10%/flip 10%",
+  "started_at": "2026-12-05T03:07:31.209390796+00:00",
+  "finished_at": "2026-12-05T03:07:31.209440601+00:00",
   "dataset": "data/synthetic/documents",
   "documents": 200,
   "config": {
-    "code": "E6",
-    "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+    "code": "E6b",
+    "label": "kalibrasi fixture provider=mock, model=heuristic-v1, drop 10%/flip 10%",
     "provider": "mock",
     "model": "heuristic-v1",
     "prompt": "v2",
     "ocr": "auto",
-    "mode": "calibrate"
+    "mode": "fixture"
   },
   "environment": {
     "os": "linux",
@@ -23,13 +23,13 @@
   },
   "result": {
     "config": {
-      "code": "E6",
-      "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
+      "code": "E6b",
+      "label": "kalibrasi fixture provider=mock, model=heuristic-v1, drop 10%/flip 10%",
       "provider": "mock",
       "model": "heuristic-v1",
       "prompt": "v2",
       "ocr": "auto",
-      "mode": "calibrate"
+      "mode": "fixture"
     },
     "documents": 200,
     "documents_exact": 0,

@@ -1,6 +1,6 @@
-# Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
+# Percobaan E6b — kalibrasi fixture provider=mock, model=heuristic-v1, drop 10%/flip 10%
 
-Dijalankan: 2026-12-05T02:58:29.025345324+00:00 → 2026-12-05T02:58:29.025412656+00:00
+Dijalankan: 2026-12-05T03:07:31.209390796+00:00 → 2026-12-05T03:07:31.209440601+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 
@@ -12,7 +12,7 @@ Dataset: `data/synthetic/documents` (200 dokumen)
 | Model | `heuristic-v1` |
 | Prompt | `v2` |
 | OCR | `auto` |
-| Mode | `calibrate` |
+| Mode | `fixture` |
 
 ## Lingkungan
 
@@ -45,14 +45,16 @@ Provider `mock`, model `heuristic-v1`, 200 dokumen, teks masukan `auto`.
 Dokumen yang ditolak validasi (temuan kritis) tidak pernah masuk hitungan 
 auto-accept, berapa pun ambangnya: 90 dari 200 dokumen.
 
-> **Peringatan daya pisah.** Skor dokumen hanya mencakup 0.737–0.870 (lebar 0.133), dengan 51 nilai berbeda 
-> dari 200 dokumen. 1 dari 6 ambang yang disapu berada **di bawah skor terendah**, 
-> sehingga barisnya identik bukan karena kalibrasi berhasil, melainkan karena ambang 
-> itu tidak pernah membelah data.
+> **Peringatan daya pisah.** Skor dokumen menyebar 0.737–0.870 (lebar 0.133), 51 nilai berbeda dari 200 dokumen.
 > 
-> Percobaan ini **sudah** memakai `--fixture`; skor yang tetap bertumpuk berarti 
-> perusakan tidak sampai ke jalur penilaian (skor dihitung dari temuan validasi atas 
-> hasil ekstraksi), bukan berarti datanya terlalu bersih.
+> Ambang tertinggi yang disapu (0.95) tidak menerima satu dokumen pun; 
+> seluruh auto-accept berasal dari ambang di bawahnya. Baris 0 di ujung tabel 
+> berarti dokumen terbaik pun belum mencapai ambang itu, bukan berarti tidak ada 
+> dokumen.
+> 
+> Ambang [0.7] berada di bawah skor terendah 0.737: seluruh dokumen lolos ambang itu,
+> sehingga barisnya sama satu sama lain. Itu wajar pada data yang menyebar — tidak 
+> ada dokumen di bawah ambang itu untuk dibelah, dan itu bukan tanda kalibrasi gagal.
 
 Kolom **Ditolak validasi** berisi dokumen yang punya temuan kritis, sehingga
 pipeline menolaknya sebelum sempat auto-accept (90 dokumen pada
