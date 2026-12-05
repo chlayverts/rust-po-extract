@@ -460,7 +460,13 @@ jobs:
           git config user.email "ci@users.noreply.github.com"
           # Hanya keluaran eval yang di-commit; dataset sintetis dibangun ulang di CI
           # dan besar, jadi tidak ikut.
-          git add eval/experiments eval/metrics.csv eval/report.md 2>/dev/null || git add eval
+          #
+          # `details.csv` **wajib** ikut: report.md hanya memuat angka agregat, sedangkan
+          # rincian per dokumen adalah satu-satunya cara memeriksa dari mana FP/FN berasal
+          # (mis. apakah 87 FN item berasal dari dokumen yang sama atau tersebar). Tanpa
+          # berkas ini, angka di BAB 5 tidak bisa ditelusuri kembali ke dokumennya —
+          # dan itu melanggar aturan repo "jangan mengarang angka".
+          git add eval/experiments eval/metrics.csv eval/report.md eval/details.csv 2>/dev/null || git add eval
           if git diff --cached --quiet; then
             echo "tidak ada perubahan eval untuk disimpan"
             exit 0
