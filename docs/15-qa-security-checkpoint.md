@@ -14,8 +14,9 @@ statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commi
 | Pertanyaan | Jawaban |
 |---|---|
 | Semua task aman? | **Ya** untuk 11 task yang diaudit (lihat §3) |
-| Bug/celah ditemukan | **9** (1 tinggi, 5 sedang, 3 rendah) |
-| Sudah diperbaiki | **9 / 9**, masing-masing dengan uji regresi |
+| Bug/celah ditemukan | **10** (1 tinggi, 6 sedang, 3 rendah) |
+| Sudah diperbaiki | **10 / 10**, masing-masing dengan uji regresi |
+| Ditemukan dari gambar, bukan dari uji | No. 10 — gambar ponsel CI memperlihatkan input tanpa label; hanya terlihat setelah ada tangkapan layar 390 px |
 | Build | `cargo check --workspace --all-targets` bersih |
 | Test | 7 crate, semuanya lulus |
 | CI | `build + test`, `e2e web`, `make verify-all`, `fmt + clippy`, `tangkapan layar` — **SUCCESS** |
@@ -75,6 +76,7 @@ Kolom "Bukti" menyebut uji yang akan gagal bila perbaikan dibatalkan.
 | 7 | Sedang | PO yang sudah diputuskan masih dapat diputuskan lagi; audit tampak seolah keputusan awal tidak pernah ada | Hanya status yang menunggu tinjauan dapat diputuskan (409), tombol diganti keterangan, audit ditulis setelah status berubah dengan kegagalan yang dilaporkan eksplisit | `keputusan_kedua_ditolak_409_dan_audit_tidak_ditimpa` |
 | 8 | Rendah | Batas badan Axum 2 MB < aturan aplikasi 20 MB → berkas sah ditolak dengan pesan transport; JSON rusak dijawab `text/plain` | Batas badan diturunkan dari `po_core::robustness`; galat Axum (413/415/400) diterjemahkan: JSON untuk `/api/*`, halaman untuk sisanya | `unggahan_terlalu_besar_ditolak_dengan_pesan_batas`, `galat_api_berbentuk_json` |
 | 9 | Rendah | Badge `danger` dipakai `priority_badge("urgent")` tetapi tidak ada di CSS → penanda PO mendesak tak terlihat; tidak ada batas percobaan login | Kelas `.badge.danger` ditambahkan; `LoginLimiter` 10 kegagalan / 15 menit per IP → **429** sebelum kata sandi diperiksa | uji unit pembatas + `percobaan_login_berulang_dibatasi_429` |
+| 10 | Sedang | Di ponsel, `.ihead` (judul kolom item) disembunyikan, sedangkan input hanya punya `aria-label` → tiga kotak angka per item tampil tanpa keterangan: pengguna tidak tahu mana Qty, mana Harga, mana Jumlah | Setiap input dibungkus `<label class="ifield">` dengan label terlihat yang hanya dimunculkan di bawah 820 px; kolom ditumpuk, input lebar penuh dan lebih tinggi | `formulir_item_punya_label_terlihat_untuk_setiap_input` |
 
 Tambahan penguatan pada No. 9: nilai nominal/qty di luar batas wajar kini ditolak **400**
 dengan pesan per field (`MAX_NOMINAL` 1 triliun, `MAX_QTY` 1 juta, `notes` ≤ 2000 karakter,
@@ -135,3 +137,24 @@ dan `cargo test -p po-db`.
 Catatan dari pekerjaan lanjutan ini: `docs/14-deploy.md` §5 dulu menyebut "cookie belum
 `Secure`" dan "belum ada rate limit" sebagai hal yang belum dikerjakan — keduanya sudah ada
 di kode, jadi dokumen itu diperbarui agar tidak menyesatkan pembaca (termasuk penguji).
+
+---
+
+## 8. Lanjutan setelah laporan pertama
+
+Dua hal yang sebelumnya berstatus "disarankan" sudah dikerjakan, dan keduanya menghasilkan
+temuan baru — bukan sekadar melengkapi dokumentasi.
+
+| Pekerjaan | Hasil |
+|---|---|
+| Tangkapan layar ponsel otomatis | Konteks kedua 390×844 (`is_mobile`) mewarisi cookie sesi lewat `storage_state`. Skrip **mengukur** `scrollWidth` sebelum memotret; halaman yang melebar dilaporkan sebagai anotasi CI. Hasil terukur: halaman **390 px**, tabel dasbor **684 px** yang bergulir di dalam kartunya → tidak ada peringatan |
+| Pengerasan penyebaran | `COOKIE_SECURE` didokumentasikan di `.env.example` dan `docs/14-deploy.md` §5; §5 dan tabel §7 yang masih menyebut "belum ada `Secure`/rate limit" diperbarui karena keduanya sudah ada di kode |
+
+Temuan No. 10 (label input item di ponsel) muncul **hanya** karena gambar 390 px itu ada.
+Ini bukti bahwa verifikasi visual bukan pelengkap: uji e2e memeriksa status dan isi teks
+halaman, tetapi tidak dapat melihat bahwa tiga kotak angka kehilangan keterangannya.
+
+Gambar terbaru di repo berasal dari CI pada commit `fc9bd7d` dan disimpan otomatis oleh
+job `tangkapan-layar` (`simpan_gambar=true`), sehingga setiap klaim di atas dapat ditelusuri
+ke satu run tertentu.
+
