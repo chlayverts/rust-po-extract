@@ -12,10 +12,10 @@
 
 | Metrik | Nilai |
 |---|---|
-| Mikro F1 | 0.917 |
-| Makro F1 | 0.837 |
-| Dokumen tepat 100% | 0.0% (0/54) |
-| Presisi auto-accept | 100.0% (28/28 dokumen) |
+| Mikro F1 | 0.948 |
+| Makro F1 | 0.970 |
+| Dokumen tepat 100% | 59.3% (32/54) |
+| Presisi auto-accept | 100.0% (32/32 dokumen) |
 
 ## Metrik per Field
 
@@ -28,12 +28,12 @@
 | `subtotal` | 54 | 54 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `supplier.name` | 54 | 54 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `total_amount` | 54 | 54 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
-| `discount` | 54 | 0 | 0 | 54 | 0 | 0.000 | 0.000 | 0.000 |
+| `discount` | 7 | 7 | 0 | 0 | 47 | 1.000 | 1.000 | 1.000 |
 | `items.count` | 43 | 43 | 11 | 0 | 0 | 0.796 | 1.000 | 0.887 |
 | `items[].description` | 264 | 231 | 0 | 33 | 0 | 1.000 | 0.875 | 0.933 |
 | `items[].qty` | 264 | 231 | 0 | 33 | 0 | 1.000 | 0.875 | 0.933 |
 | `items[].unit` | 264 | 231 | 0 | 33 | 0 | 1.000 | 0.875 | 0.933 |
-| `shipping` | 54 | 0 | 0 | 54 | 0 | 0.000 | 0.000 | 0.000 |
+| `shipping` | 10 | 10 | 0 | 0 | 44 | 1.000 | 1.000 | 1.000 |
 | `supplier.npwp` | 54 | 54 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `tax_amount` | 54 | 54 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 
@@ -59,7 +59,7 @@ sebagai bukti kualitas Tesseract.
 
 | Metrik | Nilai |
 |---|---|
-| Temuan kritis (validasi penuh) | 30 pada 26 dokumen |
+| Temuan kritis (validasi penuh) | 22 pada 22 dokumen |
 | Temuan kritis yang lolos | 0 pada 0 dokumen |
 | Temuan kritis tertahan | 100.0% |
 
@@ -68,8 +68,8 @@ sebagai bukti kualitas Tesseract.
 
 | Keputusan | Jumlah |
 |---|---|
-| otomatis | 28 |
-| wajib dikoreksi | 26 |
+| otomatis | 32 |
+| wajib dikoreksi | 22 |
 
 ## Catatan Metodologi
 

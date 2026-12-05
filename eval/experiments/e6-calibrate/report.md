@@ -1,6 +1,6 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-04T16:12:43.670506986+00:00 → 2026-12-04T16:12:43.670556901+00:00
+Dijalankan: 2026-12-05T01:39:23.161371682+00:00 → 2026-12-05T01:39:23.161427566+00:00
 
 Dataset: `data/synthetic/documents` (54 dokumen)
 
@@ -29,21 +29,21 @@ Dataset: `data/synthetic/documents` (54 dokumen)
 Provider `mock`, model `heuristic-v1`, 54 dokumen, teks masukan `auto`.
 
 
-> bab5-ringkas: Sapuan ambang: ambang 0.70 → 28/54 dokumen auto-accept, presisi 100.0%
+> bab5-ringkas: Sapuan ambang: ambang 0.70 → 32/54 dokumen auto-accept, presisi 100.0%
 | Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |
 |---:|---:|---:|---:|---:|---:|
-| 0.70 | 28 | 100.0% | 0 | 26 | 0 |
-| 0.75 | 28 | 100.0% | 0 | 26 | 0 |
-| 0.80 | 28 | 100.0% | 0 | 26 | 0 |
-| 0.85 | 28 | 100.0% | 0 | 26 | 0 |
-| 0.90 | 0 | 0.0% | 0 | 26 | 28 |
-| 0.95 | 0 | 0.0% | 0 | 26 | 28 |
+| 0.70 | 32 | 100.0% | 0 | 22 | 0 |
+| 0.75 | 32 | 100.0% | 0 | 22 | 0 |
+| 0.80 | 32 | 100.0% | 0 | 22 | 0 |
+| 0.85 | 32 | 100.0% | 0 | 22 | 0 |
+| 0.90 | 0 | 0.0% | 0 | 22 | 32 |
+| 0.95 | 0 | 0.0% | 0 | 22 | 32 |
 
 Dokumen yang ditolak validasi (temuan kritis) tidak pernah masuk hitungan 
-auto-accept, berapa pun ambangnya: 26 dari 54 dokumen.
+auto-accept, berapa pun ambangnya: 22 dari 54 dokumen.
 
 Kolom **Ditolak validasi** berisi dokumen yang punya temuan kritis, sehingga
-pipeline menolaknya sebelum sempat auto-accept (26 dokumen pada
+pipeline menolaknya sebelum sempat auto-accept (22 dokumen pada
 percobaan ini). Dokumen itu tidak masuk hitungan presisi: presisinya adalah
 presisi *di antara yang benar-benar lolos*, bukan di antara seluruh dokumen.
 
