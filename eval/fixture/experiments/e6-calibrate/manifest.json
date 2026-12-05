@@ -1,10 +1,10 @@
 {
   "code": "E6",
   "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
-  "started_at": "2026-12-05T02:52:37.580267486+00:00",
-  "finished_at": "2026-12-05T02:52:37.580322369+00:00",
+  "started_at": "2026-12-05T02:58:29.025345324+00:00",
+  "finished_at": "2026-12-05T02:58:29.025412656+00:00",
   "dataset": "data/synthetic/documents",
-  "documents": 0,
+  "documents": 200,
   "config": {
     "code": "E6",
     "label": "kalibrasi provider=mock, model=heuristic-v1, masukan=auto",
@@ -31,7 +31,7 @@
       "ocr": "auto",
       "mode": "calibrate"
     },
-    "documents": 0,
+    "documents": 200,
     "documents_exact": 0,
     "skipped": 0,
     "f1_micro": 0.0,
@@ -58,6 +58,7 @@
   },
   "warnings": [
     "Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.",
-    "Mode fixture: ground truth dirusak (drop_field 10%, digit_flip 10%)."
+    "Mode fixture: ground truth dirusak (drop_field 10%, digit_flip 10%).",
+    "Daya pisah: skor 0.737–0.870 (lebar 0.133), 51 nilai berbeda dari 200 dokumen."
   ]
 }
