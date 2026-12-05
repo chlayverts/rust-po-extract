@@ -1,8 +1,8 @@
 # Percobaan E0 — baseline provider=mock, prompt=v2, masukan=auto
 
-Dijalankan: 2026-12-05T01:39:22.644115244+00:00 → 2026-12-05T01:39:22.986589547+00:00
+Dijalankan: 2026-12-05T02:19:31.727209301+00:00 → 2026-12-05T02:19:32.900424020+00:00
 
-Dataset: `data/synthetic/documents` (54 dokumen)
+Dataset: `data/synthetic/documents` (200 dokumen)
 
 ## Konfigurasi
 
@@ -30,7 +30,7 @@ Dataset: `data/synthetic/documents` (54 dokumen)
 
 | Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept | Asal teks | CER | WER | Kritis tertahan | Token | ms/dok |
 |---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| baseline provider=mock, prompt=v2, masukan=auto | 54 | 59.3% | 0.948 | 1.000 | synthetic (54) | 0.000 | 0.000 | 100% (22/22) | 6070 | 0 |
+| baseline provider=mock, prompt=v2, masukan=auto | 200 | 67.5% | 0.962 | 1.000 | synthetic (200) | 0.000 | 0.000 | 100% (69/69) | 22246 | 0 |
 
 ## Tafsir wajib
 
