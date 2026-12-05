@@ -601,43 +601,85 @@ fn peringatan_daya_pisah(
     let dp = daya_pisah(data)?;
     let unik = jumlah_skor_unik(data);
     let tak = dp.ambang_tak_berpengaruh(kandidat);
-    // Ambang di bawah skor terendah selalu identik; selain itu, skor yang nyaris seluruhnya
-    // bertumpuk (lebar < 0,05 atau < 5 nilai berbeda) juga membuat sapuan tidak menjawab
-    // apa pun meskipun tidak ada ambang yang "di bawah terendah".
-    if tak.is_empty() && dp.lebar() >= 0.05 && unik >= 5 {
-        return None;
+
+    // Dua gejala yang mirip di tabel tetapi berbeda artinya:
+    //  (a) skor **bertumpuk** — hanya sedikit nilai berbeda, sehingga hampir semua ambang
+    //      memberi keputusan yang sama. Ini masalah data/percobaan.
+    //  (b) skor **menyebar** — setiap ambang benar-benar membelah data. Ambang yang lebih
+    //      rendah dari skor terendah memang tidak berpengaruh, tetapi itu bukan cacat:
+    //      tidak ada dokumen di bawahnya untuk dibelah.
+    // Menyamakan keduanya pernah menghasilkan kalimat "barisnya identik" untuk tabel yang
+    // barisnya jelas berbeda.
+    let bertumpuk = dp.lebar() < 0.05 || unik < 5;
+
+    if bertumpuk {
+        let mut t = format!(
+            "Skor dokumen hanya mencakup {:.3}–{:.3} (lebar {:.3}), dengan {} nilai berbeda \n\
+             dari {} dokumen. {} dari {} ambang yang disapu berada **di bawah skor terendah**, \n\
+             sehingga barisnya identik bukan karena kalibrasi berhasil, melainkan karena ambang \n\
+             itu tidak pernah membelah data.\n",
+            dp.terendah,
+            dp.tertinggi,
+            dp.lebar(),
+            unik,
+            data.len(),
+            tak.len(),
+            kandidat.len()
+        );
+        if dirusak {
+            // Bila `--fixture` sudah dipakai tetapi skor tetap bertumpuk, penyebabnya bukan
+            // data — melainkan perusakan yang tidak sampai ke jalur penilaian. Itu masalah
+            // kode, dan pembaca berhak tahu bedanya.
+            t.push_str(
+                "\nPercobaan ini **sudah** memakai `--fixture`; skor yang tetap bertumpuk berarti \n\
+                 perusakan tidak sampai ke jalur penilaian (skor dihitung dari temuan validasi \n\
+                 atas hasil ekstraksi), bukan berarti datanya terlalu bersih.\n",
+            );
+        } else {
+            t.push_str(
+                "\nUntuk ambang yang bermakna, percobaan harus memuat dokumen dengan skor rendah \n\
+                 (mis. lewat `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori \n\
+                 scan/foto) sehingga ada dokumen di kedua sisi ambang.\n",
+            );
+        }
+        return Some(t);
     }
 
-    let mut t = format!(
-        "Skor dokumen hanya mencakup {:.3}–{:.3} (lebar {:.3}), dengan {} nilai berbeda \n\
-         dari {} dokumen. {} dari {} ambang yang disapu berada **di bawah skor terendah**, \n\
-         sehingga barisnya identik bukan karena kalibrasi berhasil, melainkan karena ambang \n\
-         itu tidak pernah membelah data.\n",
+    // Skor menyebar: yang perlu dicatat hanya dua hal yang bisa menyesatkan pembaca tabel.
+    let mut catatan: Vec<String> = Vec::new();
+    if let (Some(&tertinggi), Some(titik)) = (
+        kandidat.last(),
+        kandidat.last().copied().map(|t| sapu_ambang(data, t)),
+    ) {
+        if titik.auto_accept == 0 {
+            catatan.push(format!(
+                "Ambang tertinggi yang disapu ({tertinggi:.2}) tidak menerima satu dokumen pun; \n\
+                 seluruh auto-accept berasal dari ambang di bawahnya. Baris 0 di ujung tabel \n\
+                 berarti dokumen terbaik pun belum mencapai ambang itu, bukan berarti tidak ada \n\
+                 dokumen."
+            ));
+        }
+    }
+    if !tak.is_empty() {
+        catatan.push(format!(
+            "Ambang {:?} berada di bawah skor terendah {:.3}, sehingga barisnya identik — \n\
+             tidak ada dokumen di bawah ambang itu untuk dibelah. Ini wajar pada data yang \n\
+             menyebar, bukan tanda kalibrasi gagal.",
+            tak, dp.terendah
+        ));
+    }
+    if catatan.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Skor dokumen menyebar {:.3}–{:.3} (lebar {:.3}), {} nilai berbeda dari {} dokumen.\n\n{}\n",
         dp.terendah,
         dp.tertinggi,
         dp.lebar(),
         unik,
         data.len(),
-        tak.len(),
-        kandidat.len()
-    );
-    if dirusak {
-        // Bila `--fixture` sudah dipakai tetapi skor tetap bertumpuk, penyebabnya bukan
-        // data — melainkan perusakan yang tidak sampai ke jalur penilaian. Itu masalah
-        // kode, dan pembaca berhak tahu bedanya.
-        t.push_str(
-            "\nPercobaan ini **sudah** memakai `--fixture`; skor yang tetap bertumpuk berarti \n\
-             perusakan tidak sampai ke jalur penilaian (skor dihitung dari temuan validasi atas \n\
-             hasil ekstraksi), bukan berarti datanya terlalu bersih.\n",
-        );
-    } else {
-        t.push_str(
-            "\nUntuk ambang yang bermakna, percobaan harus memuat dokumen dengan skor rendah \n\
-             (mis. lewat `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori \n\
-             scan/foto) sehingga ada dokumen di kedua sisi ambang.\n",
-        );
-    }
-    Some(t)
+        catatan.join("\n\n")
+    ))
 }
 
 /// Hasil sapuan satu ambang. Dipakai untuk tabel, untuk ringkasan `bab5-ringkas`, dan
@@ -2773,6 +2815,26 @@ mod tests {
             .map(|i| kalibrasi(0.60 + i as f64 * 0.04, true, false))
             .collect();
         assert!(peringatan_daya_pisah(&sebar, &[0.70, 0.85], false).is_none());
+    }
+
+    #[test]
+    fn data_menyebar_diberi_catatan_yang_berbeda_dari_data_bertumpuk() {
+        // Kasus E6b: skor 0,737–0,870 (lebar 0,133), ambang tertinggi 0,95 tidak menerima
+        // apa pun. Kalimat "barisnya identik karena ambang tidak membelah data" akan salah
+        // di sini — tabelnya jelas berbeda di setiap ambang yang membelah.
+        let sebar: Vec<DokumenKalibrasi> = (0..20)
+            .map(|i| kalibrasi(0.737 + i as f64 * 0.007, i % 3 != 0, false))
+            .collect();
+        let p = peringatan_daya_pisah(&sebar, &[0.70, 0.85, 0.95], true)
+            .expect("ambang tertinggi kosong harus dicatat");
+        assert!(p.contains("Ambang tertinggi"), "dapat: {p}");
+        assert!(!p.contains("barisnya identik"), "dapat: {p}");
+        assert!(!p.contains("sudah** memakai `--fixture`"), "dapat: {p}");
+
+        // Ambang di bawah skor terendah pada data menyebar disebutkan sebagai wajar,
+        // bukan sebagai tanda kalibrasi gagal.
+        let p = peringatan_daya_pisah(&sebar, &[0.60, 0.85], true).expect("0,60 di bawah 0,737");
+        assert!(p.contains("bukan tanda kalibrasi gagal"), "dapat: {p}");
     }
 
     #[test]
