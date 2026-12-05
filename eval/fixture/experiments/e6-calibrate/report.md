@@ -1,8 +1,8 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-05T02:47:28.724360455+00:00 → 2026-12-05T02:47:28.724442306+00:00
+Dijalankan: 2026-12-05T02:52:37.580267486+00:00 → 2026-12-05T02:52:37.580322369+00:00
 
-Dataset: `data/synthetic/documents` (200 dokumen)
+Dataset: `data/synthetic/documents` (0 dokumen)
 
 ## Konfigurasi
 
@@ -23,30 +23,22 @@ Dataset: `data/synthetic/documents` (200 dokumen)
 ## Peringatan
 
 - ⚠ Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.
+- ⚠ Mode fixture: ground truth dirusak (drop_field 10%, digit_flip 10%).
 
 ## Hasil — sapuan ambang
 
-Provider `mock`, model `heuristic-v1`, 200 dokumen, teks masukan `auto`.
+Provider `mock`, model `heuristic-v1`, 0 dokumen, teks masukan `auto`.
 
 
-> bab5-ringkas: Sapuan ambang: ambang 0.70 → 200/200 dokumen auto-accept, presisi 100.0%
-> skor-dokumen: terendah 0.866, maksimum 0.870, 200 dari 200 di bawah 1,000
+> bab5-ringkas: Sapuan ambang: 6 nilai diuji
 | Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |
 |---:|---:|---:|---:|---:|---:|
-| 0.70 | 200 | 100.0% | 0 | 0 | 0 |
-| 0.75 | 200 | 100.0% | 0 | 0 | 0 |
-| 0.80 | 200 | 100.0% | 0 | 0 | 0 |
-| 0.85 | 200 | 100.0% | 0 | 0 | 0 |
-| 0.90 | 0 | 0.0% | 0 | 0 | 200 |
-| 0.95 | 0 | 0.0% | 0 | 0 | 200 |
-
-> **Peringatan daya pisah.** Skor dokumen hanya mencakup 0.866–0.870 
-> (lebar 0.004). 4 dari 6 ambang yang disapu berada **di bawah skor 
-> terendah**, sehingga barisnya identik bukan karena kalibrasi berhasil, 
-> melainkan karena ambang itu tidak pernah membelah data. Untuk E6 yang 
-> bermakna, percobaan harus memuat dokumen dengan skor rendah (mis. lewat 
-> `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori 
-> scan/foto) sehingga ada dokumen di kedua sisi ambang.
+| 0.70 | 0 | 0.0% | 0 | 0 | 0 |
+| 0.75 | 0 | 0.0% | 0 | 0 | 0 |
+| 0.80 | 0 | 0.0% | 0 | 0 | 0 |
+| 0.85 | 0 | 0.0% | 0 | 0 | 0 |
+| 0.90 | 0 | 0.0% | 0 | 0 | 0 |
+| 0.95 | 0 | 0.0% | 0 | 0 | 0 |
 
 ## Cara memilih ambang
 

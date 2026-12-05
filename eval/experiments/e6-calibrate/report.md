@@ -1,6 +1,6 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-05T02:47:28.340403844+00:00 → 2026-12-05T02:47:28.340451205+00:00
+Dijalankan: 2026-12-05T02:52:37.236799028+00:00 → 2026-12-05T02:52:37.236869545+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 
@@ -23,6 +23,7 @@ Dataset: `data/synthetic/documents` (200 dokumen)
 ## Peringatan
 
 - ⚠ Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.
+- ⚠ Daya pisah: skor 0.866–0.870 (lebar 0.004), 4 nilai berbeda dari 200 dokumen.
 
 ## Hasil — sapuan ambang
 
@@ -40,12 +41,13 @@ Provider `mock`, model `heuristic-v1`, 200 dokumen, teks masukan `auto`.
 | 0.90 | 0 | 0.0% | 0 | 0 | 200 |
 | 0.95 | 0 | 0.0% | 0 | 0 | 200 |
 
-> **Peringatan daya pisah.** Skor dokumen hanya mencakup 0.866–0.870 
-> (lebar 0.004). 4 dari 6 ambang yang disapu berada **di bawah skor 
-> terendah**, sehingga barisnya identik bukan karena kalibrasi berhasil, 
-> melainkan karena ambang itu tidak pernah membelah data. Untuk E6 yang 
-> bermakna, percobaan harus memuat dokumen dengan skor rendah (mis. lewat 
-> `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori 
+> **Peringatan daya pisah.** Skor dokumen hanya mencakup 0.866–0.870 (lebar 0.004), dengan 4 nilai berbeda 
+> dari 200 dokumen. 4 dari 6 ambang yang disapu berada **di bawah skor terendah**, 
+> sehingga barisnya identik bukan karena kalibrasi berhasil, melainkan karena ambang 
+> itu tidak pernah membelah data.
+> 
+> Untuk ambang yang bermakna, percobaan harus memuat dokumen dengan skor rendah 
+> (mis. lewat `--fixture` yang merusak hasil, atau OCR sungguhan pada kategori 
 > scan/foto) sehingga ada dokumen di kedua sisi ambang.
 
 ## Cara memilih ambang
