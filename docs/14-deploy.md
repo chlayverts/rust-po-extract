@@ -72,7 +72,7 @@ Yang wajib ada di konfigurasi container:
 | Volume untuk `/data` | `DATABASE_URL=sqlite:///data/app.db`, `UPLOAD_DIR=/data/uploads` | Tanpa volume, **semua PO hilang setiap redeploy** |
 | Health check | `GET /healthz` → 200 | Supaya platform tahu kapan siap |
 | Port | `BIND_ADDR=0.0.0.0:3000` | Default sudah benar |
-| Reverse proxy | Caddy/Nginx + HTTPS | Cookie sesi sebaiknya hanya lewat HTTPS |
+| Reverse proxy | Caddy/Nginx + HTTPS, lalu `COOKIE_SECURE=1` | Cookie sesi diberi `Secure` hanya lewat HTTPS |
 | Worker | `po-app extract-queue` terjadwal (cron/timer), bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |
 
 Migrasi & seed dijalankan sekali sebagai perintah, bukan otomatis di image:
@@ -84,17 +84,29 @@ docker compose run --rm app po-app create-user --email anda@kampus.ac.id --role 
 
 ---
 
-## 5. Tiga hal yang harus diperbaiki sebelum menyentuh internet
+## 5. Yang wajib diatur sebelum menyentuh internet
 
 Ini bukan teori; semuanya terbaca dari kode sekarang.
 
-1. **Cookie sesi belum `Secure`.** `crates/po-app/src/web/auth_mw.rs:101` menulis
-   `HttpOnly; SameSite=Lax` tanpa `Secure`. Di HTTPS itu artinya cookie masih bisa ikut
-   terkirim pada permintaan HTTP. Tambahkan `Secure` bila `BIND_ADDR` di balik proxy HTTPS.
-2. **Belum ada pembatasan percobaan login.** Belum ada rate limit di `/login`. Untuk demo
-   tertutup risikonya kecil; untuk URL publik, tambahkan pembatasan sederhana per IP.
+1. **Setel `COOKIE_SECURE=1`.** Cookie sesi ditulis `HttpOnly; SameSite=Lax`, dan penanda
+   `Secure` ditambahkan **hanya** bila variabel ini bernilai `1` (`secure_flag()` di
+   `crates/po-app/src/web/auth_mw.rs`). Tidak dibuat otomatis dengan dua alasan: aplikasi
+   tidak dapat mengetahui apakah dirinya di balik TLS, dan pada demo HTTP lokal cookie
+   `Secure` dibuang peramban — login akan tampak berhasil lalu langsung logout. Di VPS
+   dengan Caddy/Nginx: **setel `COOKIE_SECURE=1`**.
+2. **Pembatasan percobaan login sudah ada** — 10 kegagalan per alamat IP dalam jendela
+   15 menit, dijawab `429` (`LoginLimiter` di `handlers/auth.rs`), dan diperiksa **sebelum**
+   kata sandi diverifikasi. Batas ini disimpan di memori proses: cukup untuk satu container,
+   tetapi bila dijalankan lebih dari satu replika, pembatasnya harus dipindah ke Redis.
+   Alamat IP diambil dari `ConnectInfo` (bukan `X-Forwarded-For`, yang dapat dipalsukan) —
+   artinya di balik proxy semua permintaan tampak berasal dari IP proxy, sehingga batasnya
+   berlaku untuk semua pengguna sekaligus. Itu pilihan yang sadar: lebih baik terlalu ketat
+   daripada tanpa batas sama sekali.
 3. **`db/seed.sql` memuat akun contoh.** Jangan pasang seed di server publik, atau ganti
    kata sandinya sebelum dibuka. Akun dibuat lewat `create-user`.
+
+Header keamanan (`X-Frame-Options: DENY`, CSP, `nosniff`, `Referrer-Policy`) sudah dipasang
+aplikasi pada setiap jawaban, jadi reverse proxy tidak perlu menambahkannya lagi.
 
 Tambahan kecil: `po-app` tidak menangani TLS sendiri (tidak ada `rustls` di `po-app`) —
 itu memang tugas reverse proxy. Jangan buka port 3000 langsung ke internet tanpa proxy.
@@ -122,11 +134,12 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 | `Dockerfile` multi-stage (Rust build → runtime berisi Tesseract + Poppler) | ⬜ belum ada |
 | `docker-compose.yml` dengan volume `/data` + health check | ⬜ belum ada |
 | Konfigurasi Caddy/Nginx (HTTPS + proxy) | ⬜ belum ada |
-| `Secure` pada cookie + rate limit login | ⬜ belum ada |
+| `Secure` pada cookie + rate limit login | ✅ ada (`COOKIE_SECURE=1`, `LoginLimiter`) |
 | Jadwal `extract-queue` (cron/timer di container) | ⬜ belum ada |
 
 Empat yang pertama bisa dikerjakan dalam satu sesi kerja; ukurannya kecil dan tidak
 menyentuh logika penelitian, sehingga aman dilakukan setelah angka BAB 5 beres.
+Baris keempat sudah selesai pada checkpoint QA (`docs/15-qa-security-checkpoint.md`).
 
 ---
 

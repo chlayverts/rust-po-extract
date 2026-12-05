@@ -126,8 +126,12 @@ dan `cargo test -p po-db`.
 
 ## 7. Sisa pekerjaan yang disarankan (bukan blocker)
 
-| Hal | Alasan belum dikerjakan |
+| Hal | Status |
 |---|---|
-| Tangkapan layar **ponsel** otomatis | Runner CI memotret desktop; menambah viewport 375 px di `tools/demo/tangkapan_layar.py` layak dikerjakan, tetapi bukan bagian audit ini |
-| Pembatas login lintas replika | Pembatas disimpan di memori proses; cukup untuk satu proses `po-app serve`, perlu Redis bila direplikasi |
-| `COOKIE_SECURE=1` di penyebaran | Wajib diisi saat berjalan di HTTPS; sengaja tidak otomatis agar demo HTTP tidak kehilangan cookie |
+| Tangkapan layar **ponsel** otomatis | ✅ **dikerjakan**: viewport 390×844 (`is_mobile`), dua gambar baru (g4-9, g4-10), dan skrip **mengukur** `scrollWidth` sebelum memotret — halaman yang melebar dilaporkan sebagai anotasi CI, bukan hanya terlihat mata |
+| Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses. Cukup untuk satu proses `po-app serve`; perlu Redis bila direplikasi |
+| `COOKIE_SECURE=1` di penyebaran | ✅ **didokumentasikan**: `.env.example` + `docs/14-deploy.md` §5 menjelaskan kapan wajib diisi dan mengapa tidak otomatis |
+
+Catatan dari pekerjaan lanjutan ini: `docs/14-deploy.md` §5 dulu menyebut "cookie belum
+`Secure`" dan "belum ada rate limit" sebagai hal yang belum dikerjakan — keduanya sudah ada
+di kode, jadi dokumen itu diperbarui agar tidak menyesatkan pembaca (termasuk penguji).
