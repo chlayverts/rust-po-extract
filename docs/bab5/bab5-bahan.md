@@ -9,9 +9,9 @@ nilai yang diketik tangan.
 
 ## Angka kunci
 
-- Mikro F1 keluaran `eval run`: **0.948**
+- Mikro F1 keluaran `eval run`: **1.000**
 - Field diukur: **15**
-- Dokumen: **54**
+- Dokumen: **200**
 - Percobaan: `E0` — baseline provider=mock, prompt=v2, masukan=auto
 
 ## Metrik per field (keluaran eval run)
@@ -20,23 +20,23 @@ Sumber: `eval/metrics.csv`
 
 | Field | N | TP | FP | FN | Precision | Recall | F1 | Keyakinan |
 |---|---|---|---|---|---|---|---|---|
-| `po_number` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `po_date` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `supplier.name` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `supplier.npwp` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `subtotal` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `tax_amount` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `total_amount` | 54 | 54 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `items.count` | 43 | 43 | 11 | 0 | 0.796 | 1.000 | 0.887 | — |
-| `items[].description` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `items[].qty` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `items[].unit` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `items[].unit_price` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `items[].line_total` | 264 | 231 | 0 | 33 | 1.000 | 0.875 | 0.933 | — |
-| `discount` | 7 | 7 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `shipping` | 10 | 10 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `po_number` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `po_date` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `supplier.name` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `supplier.npwp` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `subtotal` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `tax_amount` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `total_amount` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items.count` | 200 | 200 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items[].description` | 918 | 918 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items[].qty` | 918 | 918 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items[].unit` | 918 | 918 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items[].unit_price` | 918 | 918 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `items[].line_total` | 918 | 918 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `discount` | 28 | 28 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `shipping` | 40 | 40 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 
-**Mikro F1 = 0.948** (TP 1593, FP 11, FN 165)
+**Mikro F1 = 1.000** (TP 6258, FP 0, FN 0)
 
 
 > **Sebagai pembanding, bukan hasil:** mirror Python di `eval/report_preview.md`
@@ -58,7 +58,7 @@ Sumber: `eval/metrics.csv`
 | F1 | rata-rata harmonik precision & recall |
 | Mikro F1 | dihitung dari total TP/FP/FN seluruh field — field dengan banyak contoh (item) berbobot lebih besar |
 
-Jumlah contoh pada laporan ini: **438** untuk field tingkat dokumen dan **1320** untuk field tingkat item. Toleransi nominal: —.
+Jumlah contoh pada laporan ini: **1668** untuk field tingkat dokumen dan **4590** untuk field tingkat item. Toleransi nominal: —.
 
 > **Mengapa mikro, bukan makro saja.** Field item punya ratusan contoh sedangkan
 > field dokumen hanya puluhan. Rerata biasa (makro) akan memberi bobot sama pada
@@ -69,8 +69,8 @@ Jumlah contoh pada laporan ini: **438** untuk field tingkat dokumen dan **1320**
 
 | Kode | Konfigurasi | Dokumen | Mikro F1 | Dokumen tepat | Auto-accept benar | Peringatan |
 |---|---|---|---|---|---|---|
-| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 54 | 0.948 | 59.3% | 32/32 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+1) |
-| `E6` | Sapuan ambang: ambang 0.70 → 32/54 dokumen auto-accept, presisi 100.0% | 54 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi. |
+| `E0` | provider `mock`, prompt `v2`, OCR `auto`, model `heuristic-v1` | 200 | 1.000 | 100.0% | 200/200 benar | Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.; Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5. (+2) |
+| `E6` | Sapuan ambang: ambang 0.70 → 200/200 dokumen auto-accept, presisi 100.0% | 200 | — | — | — | Angka kalibrasi ada di report.md; manifest ini hanya merekam konfigurasi.; Daya pisah: skor 0.866–0.870 (lebar 0.004), 4 nilai berbeda dari 200 dokumen. |
 
 Setiap baris dapat dibuka ulang:
 - `E0` → `eval/experiments/e0-baseline-provider-mock-prompt-v2-masukan-auto/`
@@ -89,6 +89,7 @@ Setiap baris dapat dibuka ulang:
 **Peringatan yang tercatat pada manifest** (harus disebut di BAB 5):
 - Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.
 - Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.
+- Ada percobaan dengan F1 = 1.000. Periksa apakah dataset yang dievaluasi hanya PDF digital (teks lapisan digital, tanpa OCR): bila ya, angka ini mengukur kemampuan parser, bukan ketahanan OCR.
 - Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR.
 
 ## Keterbatasan yang harus dinyatakan
