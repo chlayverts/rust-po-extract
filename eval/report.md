@@ -12,27 +12,27 @@
 
 | Metrik | Nilai |
 |---|---|
-| Mikro F1 | 0.962 |
-| Makro F1 | 0.980 |
-| Dokumen tepat 100% | 67.5% (135/200) |
-| Presisi auto-accept | 100.0% (135/135 dokumen) |
+| Mikro F1 | 1.000 |
+| Makro F1 | 1.000 |
+| Dokumen tepat 100% | 100.0% (200/200) |
+| Presisi auto-accept | 100.0% (200/200 dokumen) |
 
 ## Metrik per Field
 
 | Field | N | TP | FP | FN | TN | Precision | Recall | F1 |
 |---|---|---|---|---|---|---|---|---|
-| `items[].line_total` | 918 | 831 | 0 | 87 | 0 | 1.000 | 0.905 | 0.950 |
-| `items[].unit_price` | 918 | 831 | 0 | 87 | 0 | 1.000 | 0.905 | 0.950 |
+| `items[].line_total` | 918 | 918 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| `items[].unit_price` | 918 | 918 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `po_date` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `po_number` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `subtotal` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `supplier.name` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `total_amount` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `discount` | 28 | 28 | 0 | 0 | 172 | 1.000 | 1.000 | 1.000 |
-| `items.count` | 178 | 178 | 22 | 0 | 0 | 0.890 | 1.000 | 0.942 |
-| `items[].description` | 918 | 831 | 0 | 87 | 0 | 1.000 | 0.905 | 0.950 |
-| `items[].qty` | 918 | 831 | 0 | 87 | 0 | 1.000 | 0.905 | 0.950 |
-| `items[].unit` | 918 | 831 | 0 | 87 | 0 | 1.000 | 0.905 | 0.950 |
+| `items.count` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| `items[].description` | 918 | 918 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| `items[].qty` | 918 | 918 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| `items[].unit` | 918 | 918 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `shipping` | 40 | 40 | 0 | 0 | 160 | 1.000 | 1.000 | 1.000 |
 | `supplier.npwp` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
 | `tax_amount` | 200 | 200 | 0 | 0 | 0 | 1.000 | 1.000 | 1.000 |
@@ -59,17 +59,16 @@ sebagai bukti kualitas Tesseract.
 
 | Metrik | Nilai |
 |---|---|
-| Temuan kritis (validasi penuh) | 69 pada 65 dokumen |
+| Temuan kritis (validasi penuh) | 0 pada 0 dokumen |
 | Temuan kritis yang lolos | 0 pada 0 dokumen |
-| Temuan kritis tertahan | 100.0% |
+| Temuan kritis tertahan | — (tidak ada temuan kritis pada percobaan ini) |
 
 
 ## Distribusi Keputusan Sistem
 
 | Keputusan | Jumlah |
 |---|---|
-| otomatis | 135 |
-| wajib dikoreksi | 65 |
+| otomatis | 200 |
 
 ## Deteksi Prioritas Mendesak (E7)
 

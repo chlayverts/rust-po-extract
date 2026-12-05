@@ -1,6 +1,6 @@
 # Percobaan E0 — baseline provider=mock, prompt=v2, masukan=auto
 
-Dijalankan: 2026-12-05T02:21:25.276969896+00:00 → 2026-12-05T02:21:26.879922230+00:00
+Dijalankan: 2026-12-05T02:26:33.701182038+00:00 → 2026-12-05T02:26:34.805772487+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 
@@ -24,15 +24,17 @@ Dataset: `data/synthetic/documents` (200 dokumen)
 
 - ⚠ Tesseract tidak terdeteksi: dokumen scan/foto tidak dapat diproses. Hasil hanya mencerminkan PDF digital.
 - ⚠ Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.
+- ⚠ Ada percobaan dengan F1 = 1.000. Periksa apakah dataset yang dievaluasi hanya PDF digital (teks lapisan digital, tanpa OCR): bila ya, angka ini mengukur kemampuan parser, bukan ketahanan OCR.
 - ⚠ Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR.
 
 ## Hasil
 
-| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept | Asal teks | CER | WER | Kritis tertahan | Token | ms/dok |
-|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| baseline provider=mock, prompt=v2, masukan=auto | 200 | 67.5% | 0.962 | 1.000 | synthetic (200) | 0.000 | 0.000 | 100% (69/69) | 22246 | 1 |
+| Percobaan | Dokumen | Dokumen tepat | F1 mikro | Presisi auto-accept | Asal teks | CER | WER | Token | ms/dok |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| baseline provider=mock, prompt=v2, masukan=auto | 200 | 100.0% | 1.000 | 1.000 | synthetic (200) | 0.000 | 0.000 | 22246 | 0 |
 
 ## Tafsir wajib
 
 - Sebagian/semua baris memakai provider `mock` atau mode `fixture`. Angka ini adalah baseline pembanding, bukan hasil LLM sungguhan. Wajib dilabeli demikian di tabel BAB 5.
+- Ada percobaan dengan F1 = 1.000. Periksa apakah dataset yang dievaluasi hanya PDF digital (teks lapisan digital, tanpa OCR): bila ya, angka ini mengukur kemampuan parser, bukan ketahanan OCR.
 - Ada percobaan yang memakai teks **sintetis** dari ground truth. F1-nya adalah batas atas kualitas LLM, **bukan** akurasi sistem pada dokumen nyata — angka ini tidak boleh dipakai menjawab pertanyaan tentang kualitas OCR.
