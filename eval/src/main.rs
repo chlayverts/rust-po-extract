@@ -2627,9 +2627,11 @@ mod tests {
         );
 
         // Kalau skornya benar-benar menyebar, tidak ada yang perlu diperingatkan.
+        // Kandidat dimulai dari 0,75 — di atas skor terendah 0,71 — karena ambang 0,70
+        // memang tetap "di bawah skor terendah" walau datanya menyebar.
         let sebar = [kalibrasi(0.99, true, false), kalibrasi(0.71, false, false)];
         let dp = daya_pisah(&sebar).expect("ada skor");
-        assert!(dp.ambang_tak_berpengaruh(&[0.70, 0.85, 0.95]).is_empty());
+        assert!(dp.ambang_tak_berpengaruh(&[0.75, 0.85, 0.95]).is_empty());
     }
 
     #[test]
