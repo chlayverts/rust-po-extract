@@ -459,7 +459,8 @@ jobs:
           {
             echo "### E0 baseline (mock)"
             echo '```'
-            find eval/experiments -name metrics.csv -newermt '-30 minutes' -print -exec cat {} \;
+            find eval/experiments eval/fixture/experiments -name metrics.csv \
+            -newermt '-30 minutes' -print -exec cat {} \; 2>/dev/null || true
             echo '--- log (40 baris terakhir) ---'
             tail -n 40 /tmp/eval-run.log || true
             echo '```'
@@ -478,7 +479,12 @@ jobs:
           # (mis. apakah 87 FN item berasal dari dokumen yang sama atau tersebar). Tanpa
           # berkas ini, angka di BAB 5 tidak bisa ditelusuri kembali ke dokumennya —
           # dan itu melanggar aturan repo "jangan mengarang angka".
-          git add eval/experiments eval/metrics.csv eval/report.md eval/details.csv 2>/dev/null || git add eval
+          # `eval/fixture/` ikut: E6b (fixture) menghasilkan tabel ambang yang benar-benar
+          # membelah data, dan angka itu harus tersimpan bersama E6 agar bisa dibandingkan.
+          # Cadangan `git add eval` sengaja tetap ada, tetapi hanya sebagai jaring bila
+          # salah satu jalur di atas tidak ada (mis. E6b gagal).
+          git add eval/experiments eval/metrics.csv eval/report.md eval/details.csv \
+                  eval/fixture 2>/dev/null || git add eval
           if git diff --cached --quiet; then
             echo "tidak ada perubahan eval untuk disimpan"
             exit 0
