@@ -676,3 +676,19 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
 - Selanjutnya: lanjutkan task fitur berikutnya; jalankan `tools/demo/tangkapan_layar.py`
   dengan viewport ponsel bila verifikasi visual mobile diinginkan.
 
+## 2026-12-05 (lanjutan) — Gambar ponsel & temuan dari gambar itu
+- Dilakukan: `tools/demo/tangkapan_layar.py` memotret dua halaman pada viewport 390×844
+  (`is_mobile`, cookie diwarisi lewat `storage_state`), **mengukur** `scrollWidth` sebelum
+  memotret, dan melaporkan pelebaran sebagai anotasi CI. `COOKIE_SECURE` didokumentasikan
+  di `.env.example` + `docs/14-deploy.md`.
+- Keputusan: pengukuran (`cek_lebar`) dipisah dari peramban agar dapat diuji di self-test —
+  kalau tidak, "responsif" hanya bisa dipercaya, bukan diperiksa. Ambang pelebaran dibuat
+  **tanpa kelonggaran**: 1 px pun berarti ada yang tidak muat.
+- Masalah: gambar ponsel pertama memperlihatkan formulir item dengan **tiga input tanpa
+  label** — `.ihead` hilang di layar kecil dan `aria-label` tidak menolong pengguna mata.
+  Diperbaiki dengan label terlihat yang hanya muncul di bawah 820 px, ditambah uji e2e.
+  Angka dari CI: halaman 390 px, tabel dasbor 684 px bergulir sendiri.
+- Lain-lain: `data/synthetic` tidak ikut di-commit, jadi `make verify-all` di sandbox baru
+  perlu `python3 tools/dataset/build.py` lebih dulu (dependensi di `tools/requirements.txt`).
+- Selanjutnya: `Dockerfile` + `docker-compose.yml` (lihat `docs/14-deploy.md` §7).
+
