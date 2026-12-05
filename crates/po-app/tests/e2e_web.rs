@@ -421,6 +421,88 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Antrean tinjauan harus menampilkan dokumen mendesak lebih dulu, **apa pun tanggalnya**.
+///
+/// Ini uji integrasi, bukan uji unit: urutannya diputuskan SQL di `repo::list_pos`, jadi
+/// hanya bisa dibuktikan lewat halaman sungguhan. Kesalahan yang dicegah: mengurutkan di
+/// handler (`sort_by` pada satu halaman hasil) akan tampak benar di dasbor tetapi salah
+/// pada halaman 2 dan pada filter /po.
+#[tokio::test]
+async fn antrean_mendahulukan_po_mendesak() {
+    let (dir, url) = temp_db("prioritas");
+    let (app, pool) = build(&dir, &url).await;
+
+    po_auth::create_user(
+        &pool,
+        "staf@prioritas.local",
+        "Staf",
+        "antrean-uji-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun staf");
+
+    // Tiga PO: satu mendesak bertanggal PALING LAMA, dua normal yang lebih baru.
+    // Tanpa fitur prioritas, yang lama ini justru muncul terakhir.
+    for (nomor, tanggal, priority) in [
+        ("PO/2026/70001", "2026-01-05", "urgent"),
+        ("PO/2026/70002", "2026-11-20", "normal"),
+        ("PO/2026/70003", "2026-11-25", "normal"),
+    ] {
+        sqlx::query(
+            "INSERT INTO purchase_orders
+               (po_number, po_date, subtotal, tax_amount, total_amount, priority,
+                priority_source, status, created_by)
+             VALUES (?1, ?2, 1000000, 110000, 1110000, ?3, 'dokumen', 'needs_review', 1)",
+        )
+        .bind(nomor)
+        .bind(tanggal)
+        .bind(priority)
+        .execute(&pool)
+        .await
+        .expect("PO uji");
+    }
+
+    let cookie = login(&app, &pool, "staf@prioritas.local", "antrean-uji-123").await;
+
+    // 1. Dasbor: urutan baris mengikuti prioritas.
+    let (status, _, body) = send(&app, Method::GET, "/", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "dasbor terbuka");
+    let pos_pertama = body.find("PO/2026/70001").expect("PO mendesak tampil");
+    for lain in ["PO/2026/70002", "PO/2026/70003"] {
+        let pos = body.find(lain).expect("PO normal tampil");
+        assert!(
+            pos_pertama < pos,
+            "PO mendesak harus lebih dulu dari {lain} (dasbor)"
+        );
+    }
+    assert!(
+        body.contains("1 PO mendesak"),
+        "dasbor menyebut jumlah PO mendesak yang menunggu: {body:.0}"
+    );
+
+    // 2. Halaman /po: urutan yang sama, karena keduanya memakai query yang sama.
+    let (status, _, body) = send(&app, Method::GET, "/po?status=needs_review", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let pos_pertama = body.find("PO/2026/70001").expect("PO mendesak tampil di /po");
+    let pos_kedua = body.find("PO/2026/70002").expect("PO normal tampil di /po");
+    assert!(
+        pos_pertama < pos_kedua,
+        "urutan /po harus sama dengan dasbor (satu sumber query)"
+    );
+
+    // 3. Filter prioritas benar-benar menyaring, bukan hanya mengurutkan.
+    let (status, _, body) = send(&app, Method::GET, "/po?priority=urgent", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("PO/2026/70001"));
+    assert!(
+        !body.contains("PO/2026/70002"),
+        "filter prioritas=urgent tidak boleh memuat PO normal"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn peran_pimpinan_tidak_boleh_mengubah() {
     let (dir, url) = temp_db("rbac");

@@ -8,6 +8,9 @@ Yang diperiksa (semua murah, tanpa OCR/LLM):
      + ongkir − diskon, line_total = qty × harga (dengan toleransi pembulatan).
   4. Nomor PO unik dan berpola baku.
   5. Field wajib tidak kosong (po_number, po_date, supplier.name, total_amount).
+  5b. Prioritas konsisten: nilai sah (`normal`/`urgent`), cocok dengan manifest, dan
+      dokumen mendesak benar-benar **bertanda** di berkas sumbernya (PDF) — ground truth
+      yang mengaku mendesak tanpa label di dokumen akan membuat presisi deteksi palsu.
   6. `source.pdf` benar-benar PDF dan bisa dibaca (bila pypdf tersedia).
 
 Keluar dengan kode ≠ 0 bila ada masalah — sehingga bisa dipakai di CI.
@@ -48,12 +51,18 @@ def main() -> int:
 
     seen_po: dict[str, str] = {}
     cat_count: dict[str, int] = {}
+    prio_count: dict[str, int] = {}
 
     for entry in entries:
         doc_id = entry["id"]
         doc_dir = DOCS / doc_id
         cat = entry["category"]
         cat_count[cat] = cat_count.get(cat, 0) + 1
+        prio = entry.get("priority")
+        if prio not in ("normal", "urgent"):
+            problems.append(f"{doc_id}: prioritas tidak sah di manifest: {prio!r}")
+        else:
+            prio_count[prio] = prio_count.get(prio, 0) + 1
 
         # 1. berkas wajib
         if not doc_dir.is_dir():
@@ -143,6 +152,54 @@ def main() -> int:
         ):
             warnings.append(f"{doc_id}: expected_sha256 di manifest tidak cocok")
 
+    # 4b. prioritas di manifest == prioritas di ground truth, dan penanda benar-benar ada
+    #     di berkas PDF (kategori digital/scan yang PDF-nya bisa dibaca tanpa OCR).
+    for entry in entries:
+        doc_id = entry["id"]
+        exp_file = DOCS / doc_id / "expected.json"
+        if not exp_file.exists():
+            continue  # sudah dilaporkan pada pemeriksaan berkas wajib
+        gt = json.loads(exp_file.read_text(encoding="utf-8"))
+        if gt.get("priority") != entry.get("priority"):
+            problems.append(
+                f"{doc_id}: prioritas expected.json {gt.get('priority')!r} "
+                f"!= manifest {entry.get('priority')!r}"
+            )
+
+    try:
+        from pypdf import PdfReader  # type: ignore
+    except ImportError:
+        PdfReader = None  # type: ignore
+
+    if PdfReader is not None:
+        diperiksa = 0
+        for entry in entries:
+            if entry.get("source_kind") != "pdf":
+                continue
+            doc_id = entry["id"]
+            pdf = DOCS / doc_id / "source.pdf"
+            if not pdf.exists():
+                continue
+            try:
+                teks = "\n".join(
+                    (hal.extract_text() or "") for hal in PdfReader(str(pdf)).pages
+                )
+            except Exception:  # noqa: BLE001 - sudah dilaporkan pada pemeriksaan berkas
+                continue
+            diperiksa += 1
+            mendesak = entry.get("priority") == "urgent"
+            ada = "SEGERA" in teks.upper()
+            if mendesak and not ada:
+                problems.append(f"{doc_id}: ditandai mendesak tetapi tidak ada label SEGERA di PDF")
+            if not mendesak and ada:
+                problems.append(f"{doc_id}: ada label SEGERA padahal ground truth normal")
+            # Baris "Prioritas :" wajib ada di **kedua** jenis dokumen: keputusan "normal"
+            # harus punya bukti tertulis, bukan hanya kesimpulan dari tidak adanya tanda.
+            if "PRIORITAS" not in teks.upper():
+                problems.append(f"{doc_id}: baris 'Prioritas' tidak ada di dokumen")
+        if diperiksa:
+            print(f"prioritas (PDF)   : {diperiksa} dokumen diperiksa labelnya")
+
     # 5. jumlah per kategori sesuai manifest
     if cat_count != manifest.get("categories"):
         problems.append(f"jumlah kategori berbeda: folder {cat_count} vs manifest {manifest.get('categories')}")
@@ -165,6 +222,7 @@ def main() -> int:
     # --- laporan ---
     print(f"dokumen diperiksa : {len(entries)}")
     print(f"kategori          : {cat_count}")
+    print(f"prioritas         : {prio_count}")
     print(f"nomor PO unik     : {len(seen_po)}")
     print(f"total item        : {sum(len(json.loads((DOCS / e['id'] / 'expected.json').read_text())['items']) for e in entries if (DOCS / e['id'] / 'expected.json').exists())}")
 

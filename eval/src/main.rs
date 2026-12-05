@@ -1199,6 +1199,10 @@ fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
         blocking_total: report.kritis_total as usize,
         blocking_leaked: report.kritis_lolos as usize,
         notes: Vec::new(),
+        urgent_truth: report.urgent_truth as usize,
+        urgent_detected: report.urgent_detected as usize,
+        urgent_false: report.urgent_false as usize,
+        normal_truth: report.normal_truth as usize,
     }
 }
 
@@ -1211,6 +1215,19 @@ fn print_summary(report: &Report) {
         println!("dokumen dilewati : {}", report.skipped);
     }
     println!("presisi auto-acc : {:.1}%", report.auto_accept_precision() * 100.0);
+    match report.urgent_recall() {
+        Some(r) => println!(
+            "prioritas (E7)   : recall {:.1}% ({}/{}) · presisi {}",
+            r * 100.0,
+            report.urgent_detected,
+            report.urgent_truth,
+            report
+                .urgent_precision()
+                .map(|p| format!("{:.1}%", p * 100.0))
+                .unwrap_or_else(|| "—".into())
+        ),
+        None => println!("prioritas (E7)   : — (tidak ada dokumen mendesak)"),
+    }
     if report.ocr_samples > 0 {
         println!(
             "teks masukan     : CER {:.3} · WER {:.3} ({} dokumen)",
@@ -1337,12 +1354,19 @@ async fn run_all(
         let mut tokens_used: i64 = 0;
         let mut latency_ms: i64 = 0;
 
+        // Prioritas: label dari JSON LLM digabung dengan label yang terbaca di teks
+        // masukan. `label_llm` disimpan terpisah karena setelah normalisasi hanya tersisa
+        // satu nilai — konflik antara keduanya hilang.
+        let mut label_llm: Option<po_core::Priority> = None;
         let predicted = match output {
             Ok(o) => {
                 tokens_used += o.tokens_used.unwrap_or(0);
                 latency_ms += o.latency_ms.max(0);
                 match po_core::schema::parse_llm_json(&o.raw) {
-                    Ok(raw) => raw.normalize(),
+                    Ok(raw) => {
+                        label_llm = raw.priority.as_deref().and_then(po_core::Priority::parse);
+                        raw.normalize()
+                    }
                     Err(e) => {
                         details.push(format!(
                             "{},{},<parse>,gagal,OK,parse_error,",
@@ -1433,6 +1457,32 @@ async fn run_all(
             .decisions
             .entry(decision.label().to_string())
             .or_insert(0) += 1;
+
+        // ---- Prioritas mendesak (E7) ----
+        //
+        // Keputusan memakai **dua** sumber: label JSON dari model dan label yang benar-benar
+        // tercetak di teks masukan (`po_core::priority::decide`). Diukur sebagai klasifikasi
+        // biner per dokumen, bukan sebagai field F1: "mendesak" adalah sifat dokumen yang
+        // punya akibat operasional (urutan antrean), dan presisi/recall lebih mudah
+        // ditafsirkan daripada F1 sebuah field teks.
+        let keputusan_prioritas = po_core::priority::decide(label_llm, &input_text);
+        let sebenarnya = gt.priority;
+        match (sebenarnya, keputusan_prioritas.priority()) {
+            (po_core::Priority::Urgent, po_core::Priority::Urgent) => report.urgent_detected += 1,
+            (po_core::Priority::Urgent, po_core::Priority::Normal) => {}
+            (po_core::Priority::Normal, po_core::Priority::Urgent) => report.urgent_false += 1,
+            (po_core::Priority::Normal, po_core::Priority::Normal) => {}
+        }
+        if sebenarnya == po_core::Priority::Urgent {
+            report.urgent_truth += 1;
+        } else {
+            report.normal_truth += 1;
+        }
+        if keputusan_prioritas.is_conflict() {
+            report.priority_conflict += 1;
+        } else if label_llm.is_some() {
+            report.priority_agree += 1;
+        }
 
         let fields = compare_documents(&predicted, &gt, cli.tolerance);
         let mut doc_all_correct = true;
@@ -1701,6 +1751,13 @@ fn source_file_of(doc: &Doc) -> PathBuf {
 /// bisa direkam ke `source.txt` saat menjalankan OCR sungguhan (`po-app extract --dump-text`).
 fn synthesize_ocr_text(po: &NormalizedPo) -> String {
     let mut s = String::from("PURCHASE ORDER\n");
+    // Label prioritas ikut ditulis bila dokumennya mendesak. Tanpa ini, teks masukan
+    // kehilangan satu-satunya bukti yang dipakai untuk keputusan prioritas, dan presisi
+    // E7 akan terukur dari informasi yang memang tidak pernah diberikan kepadanya.
+    // Dokumen normal tidak perlu baris ini: ketiadaan penanda sudah berarti normal.
+    if po.priority.is_urgent() {
+        s.push_str(&format!("Prioritas : {}\n", "SEGERA (mendesak)"));
+    }
     if let Some(n) = &po.po_number {
         s.push_str(&format!("No. PO : {n}\n"));
     }
@@ -2035,6 +2092,51 @@ fn render_markdown(cli: &Cli, report: &Report, _n: usize, ocr_note: Option<&str>
         s.push_str(&format!("| {k} | {v} |\n"));
     }
 
+    // Prioritas mendesak (E7). Ditampilkan selalu — termasuk saat tidak ada dokumen
+    // mendesak — karena "recall —" adalah informasi yang sah, sedangkan menghilangkan
+    // bagian ini membuat pembaca mengira prioritas tidak diukur sama sekali.
+    s.push_str("\n## Deteksi Prioritas Mendesak (E7)\n\n");
+    s.push_str("| Metrik | Nilai |\n|---|---|\n");
+    match report.urgent_recall() {
+        Some(r) => s.push_str(&format!(
+            "| Recall dokumen mendesak | {:.1}% ({}/{}) |\n",
+            r * 100.0, report.urgent_detected, report.urgent_truth
+        )),
+        None => s.push_str("| Recall dokumen mendesak | — (tidak ada dokumen mendesak di dataset) |\n"),
+    }
+    match report.urgent_precision() {
+        Some(p) => s.push_str(&format!("| Presisi | {:.1}% |\n", p * 100.0)),
+        None => s.push_str("| Presisi | — (sistem tidak menyebut satu pun dokumen mendesak) |\n"),
+    }
+    match report.urgent_accuracy() {
+        Some(a) => s.push_str(&format!("| Akurasi biner | {:.1}% |\n", a * 100.0)),
+        None => s.push_str("| Akurasi biner | — |\n"),
+    }
+    s.push_str(&format!(
+        "| Dokumen normal (ground truth) | {} |\n",
+        report.normal_truth
+    ));
+    s.push_str(&format!(
+        "| Salah sebut mendesak (alarm palsu) | {} |\n",
+        report.urgent_false
+    ));
+    s.push_str(&format!(
+        "| Label LLM sepakat dengan dokumen | {} dokumen |\n",
+        report.priority_agree
+    ));
+    s.push_str(&format!(
+        "| Konflik LLM vs dokumen | {} dokumen |\n",
+        report.priority_conflict
+    ));
+    s.push_str(
+        "\nKeputusan prioritas memakai **dua** sumber: label `priority` dari JSON model dan\n\
+         label yang benar-benar tercetak di teks masukan (banner SEGERA / baris Prioritas).\n\
+         Dokumen yang tidak memuat penanda dianggap normal, dan sistem **tidak** menyimpulkan\n\
+         prioritas dari besarnya nominal atau dekatnya tanggal pengiriman. Karena dataset\n\
+         sintetis menuliskan label itu ke berkas, angka di atas adalah batas atas: pada\n\
+         dokumen nyata, label bisa hilang karena OCR — dan itulah yang diukur E1.\n",
+    );
+
     s.push_str("\n## Catatan Metodologi\n\n");
     if report.kritis_lolos > 0 {
         s.push_str(
@@ -2128,6 +2230,26 @@ mod tests {
         assert!(t.contains("20 November 2026"));
         assert!(t.contains("TOTAL"));
         assert!(t.contains("1.110.000"));
+    }
+
+    #[test]
+    fn teks_sintetis_memuat_label_prioritas_hanya_bila_mendesak() {
+        // Regresi E7: teks sintetis dulu tidak pernah menulis prioritas, sehingga
+        // keputusan prioritas hanya bisa berasal dari label JSON model.
+        let normal = synthesize_ocr_text(&po_minimal());
+        assert!(!normal.contains("Prioritas"));
+
+        let mut po = po_minimal();
+        po.priority = po_core::Priority::Urgent;
+        let teks = synthesize_ocr_text(&po);
+        assert!(teks.contains("Prioritas"));
+        assert!(teks.to_uppercase().contains("SEGERA"));
+
+        // Dan label itu harus benar-benar terbaca oleh modul deteksi.
+        assert_eq!(
+            po_core::read_priority(&teks).priority,
+            po_core::Priority::Urgent
+        );
     }
 
     #[test]

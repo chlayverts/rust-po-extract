@@ -5,7 +5,7 @@ Deterministik: seed tetap → output identik setiap kali dijalankan, sehingga
 eksperimen BAB 5 dapat direproduksi dan hasilnya bisa dibandingkan antar versi prompt.
 
 Pemakaian:
-    python3 tools/dataset/build.py                      # 45 dokumen (default)
+    python3 tools/dataset/build.py                      # 200 dokumen (default)
     python3 tools/dataset/build.py --count 12 --force   # dataset kecil untuk uji cepat
     python3 tools/dataset/build.py --seed 42            # seed berbeda (data baru)
 
@@ -37,17 +37,43 @@ DATA = ROOT / "data" / "synthetic"
 
 # Komposisi kategori mengikuti docs/06 §1 (proporsi disesuaikan untuk dataset sintetis).
 # `variant` = variasi format tanggal/label pajak; `degradation` = perlakuan gambar.
+#
+# Total 200 dokumen (sebelumnya 54). Alasan menaikkan jumlahnya bukan "biar banyak":
+# pada 54 dokumen, satu dokumen menyumbang 1,9 poin persentase pada tingkat dokumen,
+# sehingga selisih antar-konfigurasi (baseline vs LLM, ambang 0,80 vs 0,85) berada di
+# dalam derau. Proporsi tiap kategori **dipertahankan** dari dataset lama
+# (digital 44%, scan 26%, foto 22%, rusak 7%) agar angka baru masih sebanding dengan
+# hasil yang sudah dilaporkan di docs/13 — membandingkan dua ukuran dataset sekaligus
+# dua konfigurasi tidak bisa ditafsirkan.
+# Rincian: 48+24+16 digital (88 = 44%), 32+20 scan (52 = 26%), 28+16 foto (44 = 22%),
+# 16 rusak (8%; dibulatkan dari 7%) → 200 dokumen.
 CATEGORIES = [
     # (kode, jumlah, sumber berkas, variant, degradasi, keterangan)
-    ("digital",   14, "pdf", "clean",   None,     "PDF teks digital, tata letak rapi"),
-    ("digital",    6, "pdf", "short",   None,     "PDF digital, tanggal numerik DD/MM/YYYY"),
-    ("digital",    4, "pdf", "formal",  None,     "PDF digital, label 'PPN 12% (DPP Nilai Lain)'"),
-    ("scan",      10, "png", "clean",   None,     "hasil scan bersih 200 dpi"),
-    ("scan",       4, "png", "english", None,     "scan dwibahasa, tanggal format Inggris"),
-    ("photo",      8, "jpg", "clean",   "medium", "foto HP: miring, bayangan, blur sedang"),
-    ("photo",      4, "jpg", "short",   "high",   "foto HP kualitas rendah"),
-    ("broken",     4, "jpg", "clean",   "broken", "dokumen rusak: kontras rendah, terpotong"),
+    ("digital",   48, "pdf", "clean",   None,     "PDF teks digital, tata letak rapi"),
+    ("digital",   24, "pdf", "short",   None,     "PDF digital, tanggal numerik DD/MM/YYYY"),
+    ("digital",   16, "pdf", "formal",  None,     "PDF digital, label 'PPN 12% (DPP Nilai Lain)'"),
+    ("scan",      32, "png", "clean",   None,     "hasil scan bersih 200 dpi"),
+    ("scan",      20, "png", "english", None,     "scan dwibahasa, tanggal format Inggris"),
+    ("photo",     28, "jpg", "clean",   "medium", "foto HP: miring, bayangan, blur sedang"),
+    ("photo",     16, "jpg", "short",   "high",   "foto HP kualitas rendah"),
+    ("broken",    16, "jpg", "clean",   "broken", "dokumen rusak: kontras rendah, terpotong"),
 ]
+
+# Setiap dokumen ke-N bertanda SEGERA. 1 dari 4 (25%) dipilih, bukan 1 dari 10:
+# - cukup banyak untuk mengukur presisi/recall deteksi prioritas sebagai angka, bukan
+#   anekdot (pada 200 dokumen itu 50 dokumen mendesak);
+# - cukup jarang sehingga dokumen mendesak benar-benar **menonjol** di antrean tinjauan —
+#   kalau separuhnya mendesak, prioritas berhenti menjadi informasi.
+# Penanda ini sengaja dipasang **setelah** undian lain (supplier, item, ongkir) dan
+# tidak bergantung pada kategorinya, sehingga kategori digital/scan/foto/rusak punya
+# proporsi dokumen mendesak yang sama.
+URGENT_EVERY = 4
+
+
+def is_urgent_index(idx: int) -> bool:
+    """Dokumen ke-`idx` (mulai 1) bertanda mendesak?"""
+    return idx % URGENT_EVERY == 0
+
 
 HARD_NOTES = {
     "digital": "Teks tajam. Kesalahan yang diharapkan: salah pilih baris total (E-AGG).",
@@ -88,10 +114,18 @@ def write_notes(path: Path, plan: Plan, doc: R.PoDocument, doc_id: str) -> None:
 - Tanggal: `{doc.po_date.isoformat()}`
 - Supplier: {doc.supplier_name} ({doc.supplier_npwp})
 - Jumlah item: {len(doc.items)}
+- Prioritas: **{R.PRIORITY_LABEL[doc.priority]}** (`{doc.priority}`)
 - Subtotal: {doc.subtotal:,} | Pajak: {doc.tax_amount:,} | Total: {doc.total_amount:,}
 
 ## Catatan kesulitan (hipotesis sebelum pengujian)
 {HARD_NOTES[plan.code]}
+
+{("Dokumen **mendesak**: selain aritmatika, sistem harus menemukan banner SEGERA / baris "
+  "Prioritas. Bila tanda ini hilang (kategori foto/rusak), poin yang diuji adalah apakah "
+  "sistem memilih 'tidak menyebut' alih-alih menebak 'normal'.")
+ if doc.priority == R.PRIORITY_URGENT else
+ "Dokumen **normal**: baris 'Prioritas : Normal' tetap tercetak, sehingga keputusan "
+ "'tidak mendesak' punya bukti tertulis — bukan hanya kesimpulan dari ketiadaan label."}
 
 ## Metadata
 - Dokumen **sintetis** — dibuat oleh `tools/dataset/build.py`, bukan transaksi nyata.
@@ -149,6 +183,7 @@ def main() -> int:
         doc_dir.mkdir(parents=True, exist_ok=True)
 
         # 1. data PO (kebenaran)
+        urgent = is_urgent_index(idx)
         doc_rng = random.Random(args.seed * 1000 + idx)
         # dokumen 'formal' memakai tarif nominal 12% dengan DPP nilai lain -> tax_amount efektif 11%
         tax_rate = 0.11
@@ -158,6 +193,7 @@ def main() -> int:
             tax_rate=tax_rate,
             with_discount=(idx % 7 == 0),
             with_shipping=(idx % 5 == 0),
+            priority=(R.PRIORITY_URGENT if urgent else R.PRIORITY_NORMAL),
         )
 
         # 2. dokumen (penampakan)
@@ -197,6 +233,7 @@ def main() -> int:
             {
                 "id": doc_id,
                 "category": plan.code,
+                "priority": doc.priority,
                 "source_kind": plan.source_kind,
                 "variant": plan.variant,
                 "degradation": plan.degradation,
@@ -214,6 +251,13 @@ def main() -> int:
     for m in manifest:
         summary[m["category"]] = summary.get(m["category"], 0) + 1
 
+    # Prioritas ikut dirangkum: tanpa angka ini, pembaca laporan tidak bisa tahu berapa
+    # dokumen mendesak yang seharusnya terdeteksi (penyebut recall).
+    priority_summary: dict[str, int] = {}
+    for m in manifest:
+        p = m["priority"]
+        priority_summary[p] = priority_summary.get(p, 0) + 1
+
     (DATA / "manifest.json").write_text(
         json.dumps(
             {
@@ -221,6 +265,7 @@ def main() -> int:
                 "seed": args.seed,
                 "count": len(manifest),
                 "categories": summary,
+                "priorities": priority_summary,
                 "note": "Seluruh dokumen sintetis. Ground truth = model data, bukan hasil OCR.",
                 "documents": manifest,
             },
@@ -236,6 +281,7 @@ def main() -> int:
 
     print(f"✔ {len(manifest)} dokumen dibuat di {out_root.relative_to(ROOT)}")
     print(f"  kategori: {summary}")
+    print(f"  prioritas: {priority_summary}")
     print(f"  manifest: {(DATA / 'manifest.json').relative_to(ROOT)}")
     print(f"  seed SQL: {(DATA / 'seed.sql').relative_to(ROOT)}")
     return 0

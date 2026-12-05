@@ -10,8 +10,8 @@ murni logika dan mudah salah:
 3. cookie parsing & atribut keamanan,
 4. `is_safe_next` (anti open redirect),
 5. sanitasi nama berkas unggahan (anti path traversal),
-6. parsing filter & paginasi daftar PO,
-7. build_patch: hanya perubahan nyata yang masuk patch,
+6. parsing filter & paginasi daftar PO (termasuk filter prioritas),
+7. build_patch: hanya perubahan nyata yang masuk patch (termasuk prioritas),
 8. hash token sesi (SHA-256) terhadap vektor uji.
 
 Jalankan:  python3 tools/web/preview_web.py
@@ -162,7 +162,10 @@ def parse_filter(params: dict[str, str]) -> dict:
     if q and len(q) > 100:
         q = None
     offset = (page - 1) * PER_PAGE
-    return {"page": page, "status": status, "q": q, "offset": offset}
+    # Prioritas: hanya dua nilai sah; selain itu diabaikan (bukan diteruskan ke SQL).
+    priority = params.get("priority", "").strip().lower()
+    priority = priority if priority in ("urgent", "normal") else None
+    return {"page": page, "status": status, "q": q, "priority": priority, "offset": offset}
 
 
 check("page default", parse_filter({})["page"], 1)
@@ -173,6 +176,9 @@ check("status sah", parse_filter({"status": "approved"})["status"], "approved")
 check("status liar", parse_filter({"status": "'; DROP TABLE x"})["status"], None)
 check("q kosong", parse_filter({"q": "   "})["q"], None)
 check("q panjang", parse_filter({"q": "x" * 150})["q"], None)
+check("prioritas sah", parse_filter({"priority": "URGENT"})["priority"], "urgent")
+check("prioritas liar", parse_filter({"priority": "paling penting"})["priority"], None)
+check("prioritas kosong", parse_filter({})["priority"], None)
 
 # ---------------------------------------------------------------------------
 # 7. build_patch — hanya perubahan nyata
@@ -185,6 +191,7 @@ class Po:
     tax_amount: int = 110_000
     total_amount: int = 1_110_000
     payment_terms: str | None = "NET 30"
+    priority: str = "normal"
 
 
 @dataclass
@@ -202,6 +209,7 @@ class Patch:
     payment_terms: str | None = None
     subtotal: int | None = None
     total_amount: int | None = None
+    priority: str | None = None
     items: list = field(default_factory=list)
 
     def empty(self) -> bool:
@@ -212,6 +220,7 @@ class Patch:
                 self.payment_terms,
                 self.subtotal,
                 self.total_amount,
+                self.priority,
                 self.items,
             ]
         )
@@ -237,6 +246,14 @@ def build_patch(po: Po, items: list[Item], form: dict[str, str]) -> Patch:
         patch.po_date = text("po_date")
     if text("payment_terms") and text("payment_terms") != (po.payment_terms or ""):
         patch.payment_terms = text("payment_terms")
+    # Prioritas manual: nilai tak dikenal ditolak, bukan diabaikan diam-diam — salah pilih
+    # di sini mengubah urutan antrean seluruh tim.
+    prio = text("priority")
+    if prio is not None and prio not in ("urgent", "normal"):
+        raise ValueError(f"Prioritas '{prio}' tidak dikenal")
+    if prio is not None and prio != po.priority:
+        patch.priority = prio
+
     for key, current in (("subtotal", po.subtotal), ("total_amount", po.total_amount)):
         v = text(key)
         if v is None:
@@ -287,6 +304,14 @@ check("koreksi nominal titik ribuan", p2.subtotal, 1_250_000)
 
 p3 = build_patch(po, [item], {"item_42_qty": "12"})
 check("koreksi qty", p3.items, [{"id": 42, "qty": 12.0}])
+
+check("prioritas sama tidak masuk patch", build_patch(po, [item], {"priority": "normal"}).empty(), True)
+check("prioritas naik", build_patch(po, [item], {"priority": "urgent"}).priority, "urgent")
+try:
+    build_patch(po, [item], {"priority": "tinggi sekali"})
+    check("prioritas tak dikenal ditolak", "tidak gagal", "ValueError")
+except ValueError:
+    pass
 
 # ---------------------------------------------------------------------------
 # 8. SHA-256 untuk hash token sesi

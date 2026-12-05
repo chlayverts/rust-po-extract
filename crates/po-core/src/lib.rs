@@ -21,6 +21,7 @@
 //! - [`schema`] — kontrak JSON antara LLM dan aplikasi (raw + ternormalisasi)
 //! - [`validate`] — aturan V1–V8 (aritmatika & format)
 //! - [`confidence`] — perhitungan skor & keputusan auto-accept/review/reject
+//! - [`priority`] — prioritas dokumen (PO bertanda SEGERA) dan dasar penetapannya
 //! - [`supplier_match`] — pencocokan nama supplier ke master data
 
 pub mod confidence;
@@ -28,6 +29,7 @@ pub mod date;
 pub mod money;
 pub mod normalize;
 pub mod npwp;
+pub mod priority;
 pub mod robustness;
 pub mod schema;
 pub mod supplier_match;
@@ -38,6 +40,7 @@ pub use confidence::{
     Thresholds,
 };
 pub use money::{parse_qty, parse_rupiah, Rupiah};
+pub use priority::{decide, read_priority, Priority, PriorityDecision, PrioritySource};
 pub use schema::{
     BuyerRaw, ItemRaw, NormalizedItem, NormalizedPo, NormalizedSupplier, RawExtraction, RawSupplier,
 };

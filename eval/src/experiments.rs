@@ -119,6 +119,19 @@ pub struct RunResult {
     pub blocking_leaked: usize,
     /// Catatan penting yang harus muncul di laporan (mis. "provider mock").
     pub notes: Vec<String>,
+    /// E7 — dokumen mendesak menurut ground truth. `#[serde(default)]` supaya manifest
+    /// lama (sebelum fitur prioritas) tetap terbaca; 0 berarti "tidak diukur".
+    #[serde(default)]
+    pub urgent_truth: usize,
+    /// E7 — dokumen mendesak yang berhasil dideteksi sistem.
+    #[serde(default)]
+    pub urgent_detected: usize,
+    /// E7 — dokumen normal yang salah disebut mendesak.
+    #[serde(default)]
+    pub urgent_false: usize,
+    /// E7 — dokumen normal menurut ground truth.
+    #[serde(default)]
+    pub normal_truth: usize,
 }
 
 impl RunResult {

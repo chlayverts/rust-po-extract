@@ -44,6 +44,13 @@ CREATE TABLE purchase_orders (
     payment_terms TEXT,
     delivery_date TEXT,
     notes         TEXT,
+    -- 0003: prioritas dokumen. 'urgent' = PO bertanda SEGERA/mendesak; antrean review
+    -- mendahulukannya. `priority_source` mencatat dasar penetapannya ('dokumen' bila
+    -- label terbaca di berkas, 'manual' bila ditetapkan operator) — dua asal yang
+    -- berbeda tidak boleh tercampur saat dihitung di BAB 5.
+    priority        TEXT    NOT NULL DEFAULT 'normal'
+                    CHECK (priority IN ('normal','urgent')),
+    priority_source TEXT    CHECK (priority_source IS NULL OR priority_source IN ('dokumen','manual','dataset')),
     status        TEXT    NOT NULL DEFAULT 'draft'
                   CHECK (status IN ('draft','extracted','needs_review','auto_accepted','approved','rejected')),
     created_by    INTEGER REFERENCES users(id),
@@ -53,6 +60,9 @@ CREATE TABLE purchase_orders (
 CREATE UNIQUE INDEX idx_po_number ON purchase_orders(po_number);
 CREATE INDEX idx_po_status ON purchase_orders(status);
 CREATE INDEX idx_po_date ON purchase_orders(po_date);
+-- Antrean tinjauan diurutkan: mendesak dulu, lalu tanggal. Indeks menopang urutan itu
+-- tanpa memindai seluruh tabel (halaman /po dan dasbor adalah halaman paling sering dibuka).
+CREATE INDEX idx_po_priority ON purchase_orders(priority, po_date);
 
 CREATE TABLE po_items (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

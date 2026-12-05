@@ -21,19 +21,27 @@ INSERT OR IGNORE INTO suppliers (name, name_norm, npwp, address, email, phone, s
   ('CV Mitra Listrik Nusantara', 'mitra listrik nusantara', '02.345.678.9-013.000',
    'Jl. Gatot Subroto No. 88, Jakarta Selatan', 'order@mitralistrik.co.id', '021-5550987', 'verified');
 
--- PO 1: contoh PO digital (semua field lengkap, aritmatika konsisten)
+-- Nomor PO contoh sengaja memakai rentang 9000x, DI LUAR rentang dataset sintetis
+-- (PO/2026/00001 … PO/2026/00200 yang dibuat tools/dataset/build.py). Sebelumnya contoh
+-- ini memakai PO/2026/90001 dan PO/2026/90002: di dataset 54 dokumen keduanya kebetulan
+-- kosong, tetapi dataset 200 memuat keduanya, sehingga `db/seed.sql` + `data/synthetic/
+-- seed.sql` gagal dimuat bersama dengan "UNIQUE constraint failed: po_number".
+-- Gejalanya menyesatkan (terlihat seperti seed sintetis yang rusak), jadi diperbaiki di
+-- sumbernya: contoh manual tidak boleh memakai nomor yang mungkin dihasilkan generator.
+
+-- PO 90001: contoh PO digital (semua field lengkap, aritmatika konsisten)
 INSERT OR IGNORE INTO purchase_orders
   (po_number, po_date, supplier_id, buyer_name, buyer_npwp, subtotal, tax_rate, tax_amount,
    shipping, discount, total_amount, currency, payment_terms, delivery_date, status, created_by)
 VALUES
-  ('PO/2026/00123', '2026-11-20', 1, 'PT Nusantara Jaya', '05.987.654.3-011.000',
+  ('PO/2026/90001', '2026-11-20', 1, 'PT Nusantara Jaya', '05.987.654.3-011.000',
    2270000, 0.11, 249700, 0, 0, 2519700, 'IDR',
    '30 hari setelah invoice', '2026-12-05', 'approved', 2);
 
 -- po_id diambil lewat nomor PO agar seed tetap benar walau database sudah berisi data lain
 INSERT OR IGNORE INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total) VALUES
-  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/00123'), 1, 'Kabel NYM 2x1.5 mm', 100, 'meter', 12500, 1250000),
-  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/00123'), 2, 'MCB 10A Schneider', 12, 'pcs', 85000, 1020000);
+  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/90001'), 1, 'Kabel NYM 2x1.5 mm', 100, 'meter', 12500, 1250000),
+  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/90001'), 2, 'MCB 10A Schneider', 12, 'pcs', 85000, 1020000);
 
 -- PO 2: contoh hasil ekstraksi berstatus needs_review.
 -- Aritmatikanya konsisten; status needs_review dipakai karena ada field berkeyakinan
@@ -43,15 +51,15 @@ INSERT OR IGNORE INTO purchase_orders
   (po_number, po_date, supplier_id, buyer_name, subtotal, tax_rate, tax_amount,
    shipping, discount, total_amount, currency, status, created_by)
 VALUES
-  ('PO/2026/00124', '2026-11-22', 2, 'PT Nusantara Jaya',
+  ('PO/2026/90002', '2026-11-22', 2, 'PT Nusantara Jaya',
    5000000, 0.11, 550000, 0, 0, 5550000, 'IDR', 'needs_review', 2);
 
 INSERT OR IGNORE INTO po_items (po_id, line_no, description, qty, unit, unit_price, line_total) VALUES
-  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/00124'), 1, 'Panel Distribusi 12 MCB', 1, 'unit', 5000000, 5000000);
+  ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/90002'), 1, 'Panel Distribusi 12 MCB', 1, 'unit', 5000000, 5000000);
 
 -- Contoh jejak audit: operator mengoreksi total pada PO 2 setelah review
 INSERT OR IGNORE INTO audit_entries (po_id, user_id, field_path, machine_value, final_value, action)
-VALUES ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/00124'),
+VALUES ((SELECT id FROM purchase_orders WHERE po_number = 'PO/2026/90002'),
         2, 'total_amount', '5500000', '5550000', 'corrected');
 
 -- Pengaturan awal aplikasi

@@ -34,6 +34,10 @@ pub struct Analysis {
     pub decision: Decision,
     /// Statistik pemanggilan LLM (untuk audit & analisis biaya).
     pub llm: LlmRunInfo,
+    /// Keputusan prioritas: label yang dinyatakan LLM vs label yang terbaca di dokumen.
+    /// Disimpan di [`Analysis`] (bukan hanya di `po`) karena konflik antara keduanya
+    /// hanya terlihat di sini — setelah dinormalisasi, `po.priority` sudah berupa satu nilai.
+    pub priority: po_core::PriorityDecision,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +70,11 @@ impl Analysis {
         self.status() == "auto_accepted"
     }
 
+    /// Prioritas efektif dokumen (selalu yang lebih mendesak bila ada konflik).
+    pub fn priority(&self) -> po_core::Priority {
+        self.priority.priority()
+    }
+
     /// Field yang wajib dicek operator (kritis atau keputusan Reject/Review).
     pub fn fields_needing_review(&self) -> Vec<&(String, FieldScore)> {
         self.field_scores
@@ -95,7 +104,7 @@ pub async fn analyze(
         .await
         .map_err(|e| PipelineError::Llm(e.to_string()))?;
 
-    analyze_output(&output, ocr_confidence, thresholds, ctx)
+    analyze_output_with_text(&output, ocr_text, ocr_confidence, thresholds, ctx)
 }
 
 /// Bagian setelah LLM: parse → normalisasi → validasi → skor.
@@ -108,12 +117,35 @@ pub fn analyze_output(
     thresholds: Thresholds,
     ctx: &ValidationContext,
 ) -> Result<Analysis, PipelineError> {
+    analyze_output_with_text(output, "", ocr_confidence, thresholds, ctx)
+}
+
+/// Seperti [`analyze_output`], tetapi juga menafsirkan **teks dokumen** untuk prioritas.
+///
+/// Dipisah karena dua pemanggil butuh hal berbeda: biner evaluasi bekerja pada teks
+/// sintetis dari ground truth (dan tetap ingin menguji jalur prioritas), sedangkan
+/// pipeline aplikasi memegang teks OCR sungguhan. Versi lama fungsi ini tidak menerima
+/// teks sama sekali; menambahkannya sebagai parameter wajib akan memaksa setiap uji
+/// menyiapkan teks palsu yang tidak relevan dengan yang sedang diuji.
+pub fn analyze_output_with_text(
+    output: &ExtractionOutput,
+    document_text: &str,
+    ocr_confidence: Option<f32>,
+    thresholds: Thresholds,
+    ctx: &ValidationContext,
+) -> Result<Analysis, PipelineError> {
     let raws = parse_llm_json(&output.raw).map_err(|e| PipelineError::InvalidJson {
         message: e.to_string(),
         raw: truncate_for_log(&output.raw, 400),
     })?;
 
     let po = raws.normalize();
+
+    // Prioritas: gabungkan label dari JSON LLM dengan label yang benar-benar terbaca di
+    // dokumen. Bila keduanya berbeda, `Analysis::priority` menyimpan konfliknya sehingga
+    // halaman tinjauan bisa menampilkannya — bukan diam-diam memilih salah satu.
+    let label_llm = raws.priority.as_deref().and_then(po_core::Priority::parse);
+    let priority = po_core::priority::decide(label_llm, document_text);
     let findings = validate(&po, ctx);
     let summary = ValidationSummary::from_findings(&findings);
 
@@ -143,6 +175,7 @@ pub fn analyze_output(
         field_scores,
         overall_score: overall,
         decision,
+        priority,
         llm: LlmRunInfo {
             provider: output.provider.clone(),
             model: output.model.clone(),
@@ -329,7 +362,10 @@ pub async fn run_job(
 
     // 4. Normalisasi → validasi → skor
     let ctx = ValidationContext::new(today);
-    let analysis = match analyze_output(&output, ocr_conf, thresholds, &ctx) {
+    // Teks OCR ikut diberikan: label SEGERA biasanya hanya ada di teks, bukan di JSON
+    // LLM. Tanpa teks, satu-satunya sumber prioritas adalah dugaan model — dan deteksi
+    // yang tidak bisa dibandingkan dengan dokumen tidak layak dilaporkan di BAB 5.
+    let analysis = match analyze_output_with_text(&output, &ocr_text, ocr_conf, thresholds, &ctx) {
         Ok(a) => a,
         Err(e) => {
             let msg = e.to_string();
@@ -541,6 +577,8 @@ pub fn analysis_to_new_po(
         payment_terms: po.payment_terms.clone(),
         delivery_date: po.delivery_date,
         notes: catatan_dengan_pemasok(analysis),
+        priority: analysis.priority(),
+        priority_source: analysis.priority.source(),
         status: analysis.status().to_string(),
         created_by,
         items: po
@@ -841,6 +879,82 @@ TOTAL Rp 2.519.700";
         assert_eq!(new_po.items[0].line_total, 1_250_000);
         assert_eq!(new_po.items[0].unit.as_deref(), Some("meter"));
         assert_eq!(new_po.supplier_id, Some(1));
+    }
+
+    /// Teks dengan banner SEGERA — bentuk yang benar-benar muncul di dokumen dataset.
+    fn sample_mendesak() -> String {
+        SAMPLE.replace(
+            "TOTAL Rp 2.519.700",
+            "Prioritas : SEGERA (mendesak)\nTOTAL Rp 2.519.700",
+        )
+    }
+
+    #[tokio::test]
+    async fn prioritas_mendesak_terbaca_dari_teks_dan_tersimpan_di_new_po() {
+        // Rantai yang diuji: teks OCR → analisis → `NewPurchaseOrder` → kolom database.
+        // Tanpa uji ini, nilai prioritas bisa "hilang" di antara analisis dan penyimpanan
+        // (dua tempat berbeda), dan yang terlihat di UI hanya `normal` selamanya.
+        let provider = MockProvider::deterministic();
+        let a = analyze(
+            &sample_mendesak(),
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            Some(0.95),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(a.priority(), po_core::Priority::Urgent);
+        assert!(!a.priority.is_conflict(), "LLM dan dokumen sepakat");
+
+        let new_po = analysis_to_new_po(&a, Some(1), None).expect("bisa dikonversi");
+        assert_eq!(new_po.priority, po_core::Priority::Urgent);
+        assert_eq!(new_po.priority_source, po_core::PrioritySource::Dokumen);
+    }
+
+    #[tokio::test]
+    async fn prioritas_normal_tidak_pernah_mengaku_dari_dokumen_bila_tidak_ada_label() {
+        // SAMPLE tidak memuat baris Prioritas. Yang benar: normal, dan **bukan** dari
+        // dokumen (tidak ada bukti tertulis) — supaya presisi deteksi tidak menggelembung.
+        let provider = MockProvider::deterministic();
+        let a = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), None)
+            .await
+            .unwrap();
+        assert_eq!(a.priority(), po_core::Priority::Normal);
+        let new_po = analysis_to_new_po(&a, None, None).expect("bisa dikonversi");
+        assert_eq!(new_po.priority_source, po_core::PrioritySource::TidakDiketahui);
+    }
+
+    #[tokio::test]
+    async fn teks_dokumen_mengalahkan_label_model_yang_bertentangan() {
+        // Model berkata "normal", dokumen bertanda SEGERA. Sistem harus memilih yang
+        // mendesak **dan** menandainya sebagai konflik, bukan diam-diam percaya model.
+        let output = po_llm::ExtractionOutput {
+            // JSON mentah biasa — bukan `format!`: tidak ada placeholder yang perlu diisi,
+            // dan `format!("{{...")` hanya menambah kurung kurawal ganda yang mudah salah.
+            raw: r#"{"po_number": "PO/2026/00123", "po_date": "2026-11-20",
+                     "subtotal": 2270000, "tax_rate": 0.11, "tax_amount": 249700,
+                     "total_amount": 2519700, "priority": "normal"}"#
+                .to_string(),
+            model: "m".into(),
+            provider: "p".into(),
+            tokens_used: None,
+            latency_ms: 1,
+            finish_reason: None,
+        };
+        let a = analyze_output_with_text(
+            &output,
+            &sample_mendesak(),
+            Some(0.95),
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+        )
+        .unwrap();
+
+        assert!(a.priority.is_conflict());
+        assert_eq!(a.priority(), po_core::Priority::Urgent);
+        assert!(a.priority.note().is_some());
     }
 
     #[tokio::test]
