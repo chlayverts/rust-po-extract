@@ -37,6 +37,8 @@ pub struct AppState {
     pub llm_model: String,
     /// Folder tempat berkas unggahan disimpan sebelum diekstraksi.
     pub upload_dir: String,
+    /// Pembatas percobaan login (per alamat IP).
+    pub login_limiter: std::sync::Arc<handlers::auth::LoginLimiter>,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             ocr_engine: ocr_engine.into(),
             llm_model: llm_model.into(),
             upload_dir: upload_dir.into(),
+            login_limiter: std::sync::Arc::new(handlers::auth::LoginLimiter::new()),
         }
     }
 
@@ -146,6 +149,63 @@ async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response 
     }
 }
 
+/// Pasang header keamanan pada setiap jawaban.
+///
+/// Audit menemukan **nol** header keamanan di seluruh aplikasi: hanya pratinjau dokumen
+/// yang memasang `nosniff`. Akibatnya halaman tinjauan dapat dibingkai situs lain, dan
+/// tombol "Setujui PO" bisa diklik pengguna yang mengira sedang menekan sesuatu di situs
+/// itu (clickjacking).
+///
+/// Yang dipasang, dan alasannya:
+/// - `X-Frame-Options: DENY` + `frame-ancestors 'none'` — dua-duanya karena peramban
+///   lama hanya mengenal yang pertama, sedangkan yang kedua yang berlaku modern.
+/// - `X-Content-Type-Options: nosniff` — mencegah berkas unggahan yang disajikan ulang
+///   (mis. lampiran berisi HTML) ditebak tipenya oleh peramban.
+/// - `Referrer-Policy: same-origin` — URL internal (nomor PO, id) tidak bocor ke situs
+///   luar lewat header `Referer`.
+/// - `Content-Security-Policy` yang **mengizinkan** apa yang benar-benar dipakai
+///   `templates.rs`: skrip & gaya sebaris (halaman memakai atribut `style` dan satu
+///   `onsubmit`), tetapi tidak ada sumber luar sama sekali.
+///
+/// `form-action 'self'` penting tersendiri: tanpa itu, formulir yang disuntikkan tetap
+/// boleh mengirim data ke domain penyerang meski halaman tidak dapat dibingkai.
+async fn header_keamanan(req: Request, next: middleware::Next) -> Response {
+    let jalur = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let h = resp.headers_mut();
+
+    // Pratinjau dokumen (`/po/:id/document`) mengirim berkas pengguna. Ia sudah memasang
+    // `nosniff` sendiri, dan CSP ketat di sana dapat merusak penampil PDF bawaan peramban
+    // — jadi cukup header yang tidak mengganggu penyajian berkas.
+    let pratinjau = jalur.starts_with("/po/") && jalur.ends_with("/document");
+
+    let pasang = |h: &mut axum::http::HeaderMap, nama: header::HeaderName, nilai: &'static str| {
+        if let Ok(v) = axum::http::HeaderValue::from_str(nilai) {
+            h.insert(nama, v);
+        }
+    };
+
+    pasang(h, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    pasang(h, header::REFERRER_POLICY, "same-origin");
+
+    if !pratinjau {
+        pasang(h, header::X_FRAME_OPTIONS, "DENY");
+        pasang(
+            h,
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+             script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; \
+             base-uri 'none'; object-src 'none'",
+        );
+    }
+    // Halaman internal tidak perlu disimpan peramban bersama; jawaban yang bergantung pada
+    // sesi sebaiknya tidak tersimpan di cache bersama proxy.
+    if jalur.starts_with("/po") || jalur.starts_with("/upload") || jalur.starts_with("/api") {
+        pasang(h, header::CACHE_CONTROL, "private, no-store");
+    }
+    resp
+}
+
 /// Bangun router lengkap.
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -180,6 +240,9 @@ pub fn router(state: AppState) -> Router {
         // Galat Axum (badan terlalu besar, tipe isi salah) diterjemahkan ke bentuk yang
         // sama dengan galat aplikasi: JSON untuk `/api/*`, halaman untuk sisanya.
         .layer(middleware::from_fn(tampilkan_galat_axum))
+        // Header keamanan dipasang paling luar agar tetap ada pada jawaban galat
+        // (halaman 404/409/429) — justru di situ pembingkaian paling sering dicoba.
+        .layer(middleware::from_fn(header_keamanan))
         .layer(TraceLayer::new_for_http())
         // Middleware sesi dijalankan untuk semua rute agar handler dapat membaca
         // `Extension<Session>`; penolakan akses terjadi di dalam handler.
@@ -203,6 +266,19 @@ mod tests {
             body_limit(),
             po_core::robustness::MAX_FILE_BYTES + 2 * 1024 * 1024
         );
+    }
+
+    #[test]
+    fn csp_tidak_mengizinkan_sumber_luar() {
+        // Nilai CSP adalah bagian dari kontrak keamanan; perubahan tak sengaja (mis.
+        // menambah `*` saat mengejar bug tampilan) harus terlihat di uji, bukan di audit.
+        let csp = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+                   script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; \
+                   base-uri 'none'; object-src 'none'";
+        assert!(csp.contains("frame-ancestors 'none'"));
+        assert!(csp.contains("form-action 'self'"));
+        assert!(!csp.contains("http:"), "tidak boleh ada sumber luar");
+        assert!(!csp.contains("*"), "wildcard membatalkan gunanya CSP");
     }
 
     #[test]

@@ -98,13 +98,31 @@ pub fn view_of(session: Option<&Session>) -> Option<SessionView> {
 /// catatan ini masuk BAB 6 (keterbatasan).
 pub fn session_cookie(token: &str, max_age_secs: i64) -> String {
     format!(
-        "{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
+        "{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{}",
+        secure_flag()
     )
 }
 
 /// Cookie yang menghapus sesi di browser.
 pub fn clear_cookie() -> String {
-    format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+    format!(
+        "{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
+        secure_flag()
+    )
+}
+
+/// Tambahan `; Secure` bila penyebaran berjalan di HTTPS.
+///
+/// Di lingkungan pengembangan (HTTP biasa), `Secure` membuat peramban **membuang** cookie
+/// sesi sehingga login tampak berhasil lalu langsung logout — karena itu penandanya
+/// eksplisit, bukan otomatis. Di penyebaran nyata, setel `COOKIE_SECURE=1`; tanpa itu
+/// cookie sesi ikut terkirim pada permintaan HTTP polos dan dapat disadap di jaringan
+/// bersama.
+pub fn secure_flag() -> &'static str {
+    match std::env::var("COOKIE_SECURE") {
+        Ok(v) if v == "1" || v.eq_ignore_ascii_case("true") => "; Secure",
+        _ => "",
+    }
 }
 
 #[cfg(test)]
