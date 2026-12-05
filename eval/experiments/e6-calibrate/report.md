@@ -1,6 +1,6 @@
 # Percobaan E6 — kalibrasi provider=mock, model=heuristic-v1, masukan=auto
 
-Dijalankan: 2026-12-05T02:26:35.115977984+00:00 → 2026-12-05T02:26:35.116041558+00:00
+Dijalankan: 2026-12-05T02:33:54.382506238+00:00 → 2026-12-05T02:33:54.382547806+00:00
 
 Dataset: `data/synthetic/documents` (200 dokumen)
 
@@ -30,6 +30,7 @@ Provider `mock`, model `heuristic-v1`, 200 dokumen, teks masukan `auto`.
 
 
 > bab5-ringkas: Sapuan ambang: ambang 0.70 → 200/200 dokumen auto-accept, presisi 100.0%
+> skor-dokumen: terendah 0.866, maksimum 0.870, 200 dari 200 di bawah 1,000
 | Ambang | Auto-accept | Presisi | Salah terima | Ditolak validasi | Review |
 |---:|---:|---:|---:|---:|---:|
 | 0.70 | 200 | 100.0% | 0 | 0 | 0 |

@@ -16,6 +16,8 @@
 | Makro F1 | 1.000 |
 | Dokumen tepat 100% | 100.0% (200/200) |
 | Presisi auto-accept | 100.0% (200/200 dokumen) |
+| Skor dokumen (min – maks) | 0.866 – 0.870 |
+| Dokumen dengan skor < 1,0 | 200 dari 200 |
 
 ## Metrik per Field
 
