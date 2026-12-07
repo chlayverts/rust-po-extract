@@ -178,7 +178,7 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 | Konfigurasi Caddy/Nginx (HTTPS + proxy) | ✅ `deploy/Caddyfile` (divalidasi `caddy validate` di CI) |
 | `Secure` pada cookie + rate limit login | ✅ ada (`COOKIE_SECURE=1`, `LoginLimiter`) |
 | Jadwal `extract-queue` (cron/timer di container) | ✅ layanan `worker` di compose |
-| Lockfile dependensi (`Cargo.lock`) | ✅ ada (318 paket); image dibangun dengan `--locked` |
+| Lockfile dependensi (`Cargo.lock`) | ✅ ada (302 paket); image dibangun dengan `--locked` |
 | Pemeriksa statis berkas despliegue | ✅ `tools/ci/cek_docker.py`, ikut `make verify-all` |
 | Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses; perlu Redis bila lebih dari satu replika `app` |
 | Pemulihan bencana (restore dari cadangan) | ⬜ belum diuji: yang diuji hanya pembuatan cadangan |

@@ -1,7 +1,7 @@
 # Laporan QA & Security Checkpoint
 
 Diperbarui: 2026-12-07 · Branch: `arena/9b14e39d-rust-po-extract` · PR #1
-Keputusan akhir: **SIAP** — semua uji hijau, 13 temuan audit diperbaiki dan diuji.
+Keputusan akhir: **SIAP** — semua uji hijau, 14 temuan audit diperbaiki dan diuji.
 
 Dokumen ini menjawab tiga permintaan: status tiap task, daftar bug/celah beserta
 statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commit
@@ -18,10 +18,11 @@ statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commi
 | Pertanyaan | Jawaban |
 |---|---|
 | Semua task aman? | **Ya** untuk 11 task yang diaudit (lihat §3) |
-| Bug/celah ditemukan | **13** (1 tinggi, 8 sedang, 4 rendah) |
-| Sudah diperbaiki | **13 / 13**, masing-masing dengan uji regresi |
+| Bug/celah ditemukan | **14** (1 tinggi, 9 sedang, 4 rendah) |
+| Sudah diperbaiki | **14 / 14**, masing-masing dengan uji regresi |
 | Ditemukan dari gambar, bukan dari uji | No. 10 — gambar ponsel CI memperlihatkan input tanpa label; hanya terlihat setelah ada tangkapan layar 390 px |
 | Ditemukan dari image yang dijalankan, bukan dari uji | No. 11–13 — baru terlihat saat image Docker benar-benar dibangun dan dijalankan; tiga di antaranya tidak akan pernah tertangkap `cargo test` |
+| Ditemukan dari audit dependensi, bukan dari uji | No. 14 — `libsqlite3-sys` 0.30.1 (SQLite 3.46.0) terdampak RUSTSEC-2026-0459; tidak terlihat dari kode maupun uji, hanya dari advisory |
 | Build | `cargo check --workspace --all-targets` bersih |
 | Test | 7 crate, semuanya lulus |
 | CI | `rust-ci`: `build + test`, `e2e web`, `make verify-all`, `fmt + clippy`, `tangkapan layar` — **SUCCESS**; `docker-image`: build image + 19 uji asap — **SUCCESS** |
@@ -83,8 +84,9 @@ Kolom "Bukti" menyebut uji yang akan gagal bila perbaikan dibatalkan.
 | 9 | Rendah | Badge `danger` dipakai `priority_badge("urgent")` tetapi tidak ada di CSS → penanda PO mendesak tak terlihat; tidak ada batas percobaan login | Kelas `.badge.danger` ditambahkan; `LoginLimiter` 10 kegagalan / 15 menit per IP → **429** sebelum kata sandi diperiksa | uji unit pembatas + `percobaan_login_berulang_dibatasi_429` |
 | 10 | Sedang | Di ponsel, `.ihead` (judul kolom item) disembunyikan, sedangkan input hanya punya `aria-label` → tiga kotak angka per item tampil tanpa keterangan: pengguna tidak tahu mana Qty, mana Harga, mana Jumlah | Setiap input dibungkus `<label class="ifield">` dengan label terlihat yang hanya dimunculkan di bawah 820 px; kolom ditumpuk, input lebar penuh dan lebih tinggi | `formulir_item_punya_label_terlihat_untuk_setiap_input` |
 | 11 | Sedang | Biner membaca tiga aset relatif direktori kerja (`crates/po-app/static`, `prompts`, `templates/blank.pdf`) tanpa pemeriksaan. Di luar akar repo — yaitu di setiap image Docker — `/static/app.css` 404 dan **seluruh halaman tampil tanpa gaya tanpa satu pun galat**; health check tetap hijau | `STATIC_DIR` dapat menimpa folder aset (image memakai `/app/static`); `serve` memperingatkan saat start bila salah satu aset hilang | `aset_statis_dapat_dilayani_dari_folder_tersendiri`, `static_dir_default_dan_override`, uji asap CI (CSS `200 text/css`, 13.550 byte) |
-| 12 | Sedang | `Cargo.lock` tidak pernah di-commit → `docker build` me-resolve dependensi dari awal setiap kali. Dua build dari commit yang sama bisa menghasilkan biner berbeda, dan versi baru yang belum pernah diuji bisa masuk diam-diam | Lockfile di-commit (318 paket, dibuat CI karena sandbox tidak punya `cargo`); Dockerfile memakai `--locked` sehingga build **gagal** bila lock perlu diubah | `cargo check --locked` di job `kunci-dependensi`; aturan D3/D19 `cek_docker.py` |
+| 12 | Sedang | `Cargo.lock` tidak pernah di-commit → `docker build` me-resolve dependensi dari awal setiap kali. Dua build dari commit yang sama bisa menghasilkan biner berbeda, dan versi baru yang belum pernah diuji bisa masuk diam-diam | Lockfile di-commit (302 paket, dibuat CI karena sandbox tidak punya `cargo`); Dockerfile memakai `--locked` sehingga build **gagal** bila lock perlu diubah | `cargo check --locked` di job `kunci-dependensi`; aturan D3/D19 `cek_docker.py` |
 | 13 | Rendah | `po-app doctor` menolak di dalam container (exit 4) karena `rustc` tidak ada — padahal image produksi sengaja tidak membawa toolchain. Alat pemeriksa yang paling tepat untuk image tidak bisa dipakai | Di dalam container (`/.dockerenv`) pemeriksaan `rustc` dicatat sebagai wajar, bukan gagal | uji asap CI: `po-app doctor` exit 0 di dalam image (9 pemeriksaan OK) |
+| 14 | Sedang | `Cargo.lock` mengunci `libsqlite3-sys` 0.30.1 (SQLite 3.46.0): SQLite < 3.54.0 mengembalikan memori *page-cache* yang belum diinisialisasi bila database dibuka bersama berkas `-wal` yang ukuran halamannya berbeda (RUSTSEC-2026-0459 / CVE-2026-119375; CVSS 4.0 `AV:L/AC:L/AT:N/PR:N/UI:P/VC:H`). Vektor lokal, tetapi pustaka yang di-*bundle* aplikasi yang membocorkan memori proses | `sqlx` dinaikkan ke 0.9 (0.9.1); `sqlx-sqlite` 0.9.1 memakai rentang `libsqlite3-sys` `>=0.30.1, <0.41.0` sehingga lockfile naik ke 0.40.0 (SQLite 3.54.1). SQL dinamis dibungkus `AssertSqlSafe` (§10) | job `kunci-dependensi`: `cargo check --locked` (302 paket); `grep` versi di `Cargo.lock`; build image `--locked` + 19 uji asap |
 
 Tambahan penguatan pada No. 9: nilai nominal/qty di luar batas wajar kini ditolak **400**
 dengan pesan per field (`MAX_NOMINAL` 1 triliun, `MAX_QTY` 1 juta, `notes` ≤ 2000 karakter,
@@ -233,3 +235,81 @@ sungguhan membaca teks uji** — bukan sekadar `OCR_ENGINE=tesseract` yang terko
    Gejalanya persis seperti batas anotasi (pemeriksaan berikutnya tidak pernah muncul),
    sehingga dua hal berbeda terlihat seperti satu.
 
+---
+
+## 10. Pembaruan keamanan dependensi: RUSTSEC-2026-0459
+
+| Hal | Sebelum | Sesudah |
+|---|---|---|
+| `sqlx` | 0.8.6 | 0.9.1 |
+| `libsqlite3-sys` (bundled) | 0.30.1 | 0.40.0 |
+| SQLite yang di-*bundle* | 3.46.0 | 3.54.1 |
+| `Cargo.lock` | 318 paket | 302 paket |
+
+**Masalah.** SQLite sebelum 3.54.0 dapat mengembalikan memori *page-cache* yang belum
+diinisialisasi ketika sebuah proses membuka berkas database bersama berkas `-wal` di
+sampingnya yang ukuran halamannya berbeda. Sepasang berkas yang dibuat dengan sengaja
+membuat kueri biasa mengembalikan byte basi dari memori proses (CVE-2026-119375,
+GHSA-72w2-rjgg-q729; CVSS 4.0 `AV:L/AC:L/AT:N/PR:N/UI:P/VC:H`). Vektornya lokal dan
+memerlukan korban membuka berkas itu — bukan celah yang dapat dipicu lewat HTTP — tetapi
+ini tetap kebocoran informasi pada pustaka yang ikut di-*bundle* ke dalam biner aplikasi.
+
+**Perbaikan.** `sqlx` dinaikkan ke 0.9. `sqlx-sqlite` 0.9.1 mensyaratkan `libsqlite3-sys`
+dalam rentang `>=0.30.1, <0.41.0` (0.8.6 mengunci tepat `0.30.1`), sehingga `cargo`
+memilih 0.40.0 — di atas batas aman advisory (`>= 0.39.0`). Lockfile dibuat ulang oleh job
+`kunci-dependensi`, dan `docker build` tetap memakai `--locked`.
+
+**Breaking change yang ditangani.** `query()`, `query_as()`, dan `raw_sql()` kini hanya
+menerima `impl SqlSafeStr`: literal `&'static str`, atau `AssertSqlSafe` untuk SQL yang
+disusun dinamis. Enam pemanggilan dibungkus `AssertSqlSafe` setelah diaudit — fragmen SQL
+berasal dari kode (`PoFilter::conditions()` hanya mengembalikan literal `&'static str`,
+nama kolom di `update_po_from_review` adalah literal, nama tabel di `print_counts` adalah
+daftar tetap), dan setiap nilai dari pengguna tetap di-*bind* sebagai parameter. Impl
+`Executor` untuk `Transaction` dan `PoolConnection` dihapus; kode ini sudah memakai
+`&mut *tx`, jadi tidak ada yang berubah. MSRV sqlx 0.9 adalah Rust 1.94; CI dan builder
+Docker memakai channel `stable`.
+
+Petunjuk `cargo install --locked sqlx-cli` di README tidak lagi berlaku — sqlx 0.9 tidak
+menyertakan `Cargo.lock` — dan diganti `cargo install sqlx-cli`.
+
+**Bukti.** Job `kunci-dependensi` (`cargo generate-lockfile` + `cargo check --locked`,
+302 paket terkunci); `rust-ci` pada `b65e4cd` (run 47752363034): 367 uji lulus di 7 crate,
+`e2e web` lulus; `docker-image` (run 47752368859): build `--locked`, image 289 MB, 19 uji
+asap lulus.
+
+---
+
+## 11. Penghapusan data pribadi dari repo dan riwayat commit
+
+Atas permintaan pemilik repo, identitas mahasiswa (nama, NIM, surel, program studi,
+universitas, nomor dan tanggal SK) dihapus dari repo.
+
+| Lokasi | Sebelum | Sesudah |
+|---|---|---|
+| `Cargo.toml` | baris `authors` berisi nama dan surel mahasiswa | baris `authors` dihapus |
+| `README.md` | dua baris identitas di bawah judul skripsi | dihapus |
+| `docs/01-analisis-judul.md` | tabel "Data SK": Nama, NIM, Program Studi, Nomor SK, Tanggal SK | placeholder `_(diisi sendiri)_` |
+| `tools/dataset/render_po.py` | pembeli sintetis ketiga memakai nama universitas | nama fiktif `PT Mitra Niaga Nusantara` |
+
+Dataset sintetis (`data/synthetic`, tidak di-commit) dibangun ulang dan `db/app.db` lokal
+diperbarui, sehingga nama lama tidak tersisa di ruang kerja.
+
+**Riwayat commit.** Data itu masuk pada commit kedua dan ketiga branch (2026-12-02) dan
+ada di 169 dari 170 commit. Riwayat ditulis ulang dengan `git filter-repo` (penggantian
+teks pada seluruh blob), lalu di-*force-push*. Commit akar `5b6e566` — satu-satunya commit
+bertanda tangan GPG — dipertahankan dengan menulis ulang hanya rentang `5b6e566..<tip>`;
+tanpa itu `filter-repo` membuang tanda tangan dan membuat branch tidak lagi merupakan
+turunan `main`. Pesan commit yang menyebut SHA commit lain (9 commit `tangkapan-layar`)
+ikut diterjemahkan ke SHA baru, dan rujukan SHA di `docs/15` serta `docs/progress.md`
+diperbarui.
+
+**Verifikasi.** Setelah penulisan ulang: 0 kemunculan pola nama/NIM/universitas/SK pada
+seluruh commit di semua ref dan pada seluruh objek di object store lokal; `git fsck --full`
+bersih; jumlah commit sama dengan sebelum penulisan ulang (170) dan metadata
+penulis/pencatat/tanggal tidak berubah.
+
+**Yang tidak bisa dijamin.** Commit lama masih dapat dibuka lewat tautan SHA langsung di
+GitHub sampai GitHub memungut sampah (*garbage collection*), yang biasanya terjadi
+beberapa waktu setelah *force-push*. Clone atau fork yang dibuat sebelum penulisan ulang
+tetap memiliki data itu. Untuk menghapusnya sepenuhnya, hubungi GitHub Support agar objek
+lama dibersihkan, dan perbarui clone/fork yang ada.

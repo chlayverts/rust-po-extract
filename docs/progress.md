@@ -716,3 +716,27 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
 - Selanjutnya: uji *restore* dari cadangan volume; pembatas login lintas replika (Redis)
   bila `app` dijalankan lebih dari satu.
 
+## 2026-12-07 — Data pribadi dihapus (riwayat ditulis ulang), sqlx 0.9, badge README
+- Dilakukan: (1) identitas mahasiswa dihapus dari `Cargo.toml`, `README.md`,
+  `docs/01-analisis-judul.md`, dan `tools/dataset/render_po.py`; dataset sintetis dibangun
+  ulang dan `db/app.db` lokal diperbarui. (2) Riwayat branch ditulis ulang dengan
+  `git filter-repo` lalu di-*force-push*. (3) `sqlx` 0.8.6 → 0.9.1 (`libsqlite3-sys`
+  0.30.1 → 0.40.0, SQLite 3.46.0 → 3.54.1) untuk menutup RUSTSEC-2026-0459 /
+  CVE-2026-119375. (4) Badge Shields.io (Opsi B) dipasang di README.
+- Keputusan: placeholder `_(diisi sendiri)_` di tabel "Data SK" daripada nama contoh,
+  supaya tidak ada identitas yang tampak resmi. Pembeli sintetis ketiga diganti nama
+  fiktif; field itu tidak dinilai eval, jadi angka BAB 5 tidak berubah.
+- Masalah: percobaan pertama menulis ulang seluruh repo dan membuat `main` berubah SHA,
+  karena `filter-repo` membuang tanda tangan GPG commit akar `5b6e566` — branch pun tidak
+  lagi merupakan turunan `main`. Diperbaiki dengan menulis ulang hanya rentang
+  `5b6e566..<tip>` (mode `--refs`, akar menjadi commit luar yang dipertahankan).
+  sqlx 0.9 hanya menerima `impl SqlSafeStr`; enam pemanggilan SQL dinamis dibungkus
+  `AssertSqlSafe` setelah diaudit. `cargo install --locked sqlx-cli` tidak lagi berlaku
+  karena sqlx 0.9 tidak menyertakan `Cargo.lock`.
+- Bukti: `rust-ci` 367 uji lulus di 7 crate; `docker-image` build `--locked` + 19 uji asap
+  lulus (image 289 MB). Run `pull_request` untuk commit yang dibuat bot `ci-lock`
+  berstatus `action_required` (tidak berjalan); commit berikutnya memicu run baru.
+- Lain-lain: commit lama masih dapat dibuka lewat tautan SHA langsung sampai GitHub
+  memungut sampah, dan clone/fork lama tetap menyimpan data itu (lihat `docs/15` §11).
+- Selanjutnya: uji *restore* dari cadangan volume; pembatas login lintas replika.
+
