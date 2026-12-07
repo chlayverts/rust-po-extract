@@ -1,11 +1,11 @@
 # Laporan QA & Security Checkpoint
 
-Diperbarui: 2026-12-05 · Branch: `arena/9b14e39d-rust-po-extract` · PR #1
+Diperbarui: 2026-12-07 · Branch: `arena/9b14e39d-rust-po-extract` · PR #1
 Keputusan akhir: **SIAP** — semua uji hijau, 13 temuan audit diperbaiki dan diuji.
 
 Dokumen ini menjawab tiga permintaan: status tiap task, daftar bug/celah beserta
 statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commit
-`cd7f99a`, bukan dari perkiraan.
+`3d3452b` (workflow `rust-ci` dan `docker-image`), bukan dari perkiraan.
 
 ---
 
