@@ -1,0 +1,34 @@
+# Konfigurasi `cargo audit` (RUSTSEC).
+#
+# Job `audit` di CI menjalankan `cargo audit --deny warnings`, artinya:
+#   - kerentanan (vulnerability) → build GAGAL;
+#   - advisory informasional (unmaintained/unsound) → build GAGAL juga.
+#
+# Berkas ini adalah satu-satunya tempat pengecualian boleh ditulis, dan setiap
+# pengecualian **wajib** menyebut alasan serta rencana keluarnya. Menghapus job
+# `audit` bukan cara mengecualikan advisory.
+
+[advisories]
+ignore = [
+    # chrono dinyatakan *unmaintained* (bukan kerentanan): tidak ada versi yang
+    # diperbaiki karena seluruh crate ditandai demikian.
+    #
+    # Kenapa belum diganti sekarang: `chrono::NaiveDate` dipakai sebagai tipe tanggal
+    # di seluruh lapisan — `po-core` (parsing/validasi V1–V8), `po-db` (`FromRow`
+    # lewat fitur `sqlx/chrono`), pipeline, dan biner `eval`. Mengganti ke `jiff`
+    # atau `time` berarti mengubah pemetaan tipe tanggal di database, format
+    # serialisasi JSON, dan seluruh uji tanggal sekaligus. Perubahan sebesar itu
+    # harus divalidasi compiler + dataset 200 dokumen, bukan dicampur ke putaran
+    # perbaikan bug.
+    #
+    # Risiko yang diterima: crate tanpa pemeliharaan bisa berhenti menerima
+    # perbaikan bug (termasuk keamanan) di masa depan. Karena itu crate ini
+    # **dipantau**: bila muncul advisory *vulnerability* untuk chrono (bukan
+    # `unmaintained`), baris ini tidak menutupinya — advisory tersebut tetap
+    # menggagalkan `cargo audit` dan harus ditangani.
+    #
+    # Rencana keluar: migrasi `NaiveDate` → `jiff::civil::Date` (atau
+    # `time::Date`) sebagai perubahan tersendiri, bersama penyesuaian fitur sqlx
+    # dan uji tanggal.
+    "RUSTSEC-2026-0543",
+]

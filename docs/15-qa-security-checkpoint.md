@@ -379,3 +379,18 @@ memiliki toolchain Rust:
 Tidak ada advisory RUSTSEC yang menimpa versi yang dipakai sekarang (job `audit` akan
 menggagalkan build bila muncul). Kenaikan mayor dikerjakan sebagai perubahan tersendiri
 yang divalidasi CI, bukan dicampur ke perbaikan bug.
+
+### `cargo audit` dan satu pengecualian yang tercatat
+
+Status pemeriksaan dependensi pada putaran ini (dihitung dari `Cargo.lock` 302 paket
+terhadap basis data RustSec):
+
+- **kerentanan: 0**;
+- **advisory informasional: 1** — `RUSTSEC-2026-0543` (`chrono` dinyatakan
+  *unmaintained*, bukan kerentanan).
+
+Karena job `audit` memakai `--deny warnings`, advisory informasional itu akan
+menggagalkan build. Pengecualiannya ditulis eksplisit di `audit.toml` beserta alasan
+dan rencana keluarnya (migrasi `NaiveDate` → `jiff`/`time`), **bukan** dengan
+melonggarkan job. Konsekuensinya jelas: advisory baru apa pun — termasuk kerentanan
+pada `chrono` sendiri — tetap menggagalkan CI sampai ditangani.
