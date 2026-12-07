@@ -163,6 +163,24 @@ Jalur ini **tidak menggantikan** migrasi Rust; ia memverifikasi bahwa `db/schema
 seed SQL benar-benar valid. Berguna di mesin yang belum punya Rust, dan sebagai jaring pengaman
 di CI.
 
+> **Penting sebelum menjalankan aplikasi.** `db/app.db` hasil `make db` berisi tabel tetapi
+> **tidak** punya tabel catatan migrasi (`_sqlx_migrations`). Bila berkas itu dipakai
+> `po-app serve`/`migrate`, sqlx mengira database masih kosong lalu menjalankan
+> `0001_init.sql` di atas tabel yang sudah ada — galatnya berbunyi
+> `table users already exists` dan mudah disalahartikan sebagai skema rusak.
+>
+> Jalan keluarnya satu perintah:
+>
+> ```bash
+> make db-reset     # hapus db/app.db (jalur Python)
+> make migrate      # bangun ulang lewat migrasi Rust
+> ```
+>
+> Aplikasi kini juga mendeteksi keadaan ini dan menolak dengan pesan yang menyebutkan
+> `make db-reset`, bukan meneruskan galat SQL mentah. Untuk demo sidang, `make demo`
+> memakai database **terpisah** (`demo/demo.db`) yang selalu dibangun lewat migrasi Rust,
+> jadi tidak terpengaruh.
+
 ### Struktur database
 
 8 tabel (DDL lengkap: `db/schema.sql`):

@@ -132,6 +132,17 @@ def main() -> int:
     if not args.verify_only:
         build(db_path)
         print(f"✔ database dibangun: {db_path.relative_to(ROOT) if db_path.is_relative_to(ROOT) else db_path}")
+        # Jujur soal batas jalur ini: skema dibuat langsung dari `db/schema.sql`, sehingga
+        # tabel `_sqlx_migrations` tidak ada. Bila berkas ini dipakai untuk MENJALANKAN
+        # aplikasi (`po-app serve`/`migrate`), sqlx akan menganggap database masih kosong
+        # dan gagal di migrasi 0001 ("table users already exists"). Aplikasi memang
+        # memakai jalur migrasi Rust; berkas ini untuk verifikasi & pratinjau.
+        print(
+            "  catatan: hasil jalur ini untuk verifikasi/pratinjau. Untuk menjalankan "
+            "aplikasi,\n"
+            "           bangun database lewat migrasi Rust pada berkas kosong: "
+            "make db-reset && make migrate"
+        )
         print()
     # Tanpa pemeriksaan ini, file DB yang belum ada/kosong berujung pada traceback
     # `sqlite3.OperationalError: no such table: users` — pesannya menyesatkan seolah
