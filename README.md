@@ -5,7 +5,7 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 
 ![Rust](https://img.shields.io/badge/Rust-stable-000000?style=for-the-badge&logo=rust&logoColor=white) ![Tokio](https://img.shields.io/badge/Tokio-1.54.1-000000?style=for-the-badge&logo=tokio&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-3.54-003B57?style=for-the-badge&logo=sqlite&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker_Compose-v2-6172FF?style=for-the-badge&logo=docker&logoColor=white)
 
-> **Judul skripsi:** IMPLEMENTASI LARGE LANGUAGE MODEL DAN OPTICAL CHARACTER RECOGNITION
+> IMPLEMENTASI LARGE LANGUAGE MODEL DAN OPTICAL CHARACTER RECOGNITION
 > UNTUK EKSTRAKSI INFORMASI PURCHASE ORDER PADA SISTEM ADMINISTRASI PENGADAAN BERBASIS WEB
 
 ## Status
