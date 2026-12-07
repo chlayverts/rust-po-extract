@@ -3,6 +3,10 @@
 Catat setiap sesi kerja. Berkas ini adalah bahan mentah **BAB 4 (Implementasi)** — tanggal,
 keputusan, masalah, dan solusinya. Jangan dihapus.
 
+> Catatan (2026-12-07): riwayat branch ditulis ulang untuk menghapus data pribadi,
+> sehingga SHA commit berubah. SHA lama di catatan di bawah sudah diganti dengan
+> SHA commit padanannya.
+
 Format singkat:
 
 ```
@@ -445,7 +449,7 @@ anotasi                 0         (tidak ada galat maupun peringatan action)
   diringkas di job summary dan langkahnya keluar 0 (tetap penasihat, bukan penghalang).
 - `tools/ci/annotate_errors.py --self-test` ikut `make verify-all`.
 
-Check terakhir (`91413c6` + perbaikan job lint): **ketiga job success, 0 anotasi**.
+Check terakhir (`824e126` + perbaikan job lint): **ketiga job success, 0 anotasi**.
 
 Jumlah atribut test sekarang **312** (290 `#[test]` + 22 `#[tokio::test]`, sudah termasuk
 4 di `build.rs` dan 3 uji integrasi web di `crates/po-app/tests/e2e_web.rs`).

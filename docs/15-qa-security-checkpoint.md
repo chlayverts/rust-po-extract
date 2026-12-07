@@ -5,7 +5,11 @@ Keputusan akhir: **SIAP** — semua uji hijau, 13 temuan audit diperbaiki dan di
 
 Dokumen ini menjawab tiga permintaan: status tiap task, daftar bug/celah beserta
 statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commit
-`3d3452b` (workflow `rust-ci` dan `docker-image`), bukan dari perkiraan.
+`388f7ec` (workflow `rust-ci` dan `docker-image`), bukan dari perkiraan.
+
+> Catatan (2026-12-07): riwayat branch ditulis ulang untuk menghapus data pribadi,
+> sehingga SHA setiap commit berubah. Run CI di bawah tetap tercatat dengan SHA lama;
+> SHA yang tertulis di sini adalah commit padanannya setelah penulisan ulang.
 
 ---
 
@@ -118,7 +122,7 @@ Ini penting dicatat supaya audit berikutnya tidak mengulang pekerjaan yang sama.
 ## 6. Bukti eksekusi
 
 ```
-run 47745035499 (commit 3d3452b, workflow rust-ci)
+run 47745035499 (commit 388f7ec, workflow rust-ci)
   build + test                        success   367 uji lulus di 7 crate
   e2e web (server sungguhan + curl)   success
   make verify-all (tanpa Rust)        success   termasuk deploy-verify (78 aturan)
@@ -127,7 +131,7 @@ run 47745035499 (commit 3d3452b, workflow rust-ci)
   eval E0 baseline (provider mock)    skipped (hanya lewat dispatch)
   kunci dependensi (Cargo.lock)       skipped (hanya lewat dispatch)
 
-run 47745035472 (commit 3d3452b, workflow docker-image)
+run 47745035472 (commit 388f7ec, workflow docker-image)
   pemeriksa statis berkas despliegue  success
   build image                         success   po-extract:latest = 289 MB
   validasi compose + Caddyfile        success
@@ -173,7 +177,7 @@ Temuan No. 10 (label input item di ponsel) muncul **hanya** karena gambar 390 px
 Ini bukti bahwa verifikasi visual bukan pelengkap: uji e2e memeriksa status dan isi teks
 halaman, tetapi tidak dapat melihat bahwa tiga kotak angka kehilangan keterangannya.
 
-Gambar terbaru di repo berasal dari CI pada commit `fc9bd7d` dan disimpan otomatis oleh
+Gambar terbaru di repo berasal dari CI pada commit `281cfb5` dan disimpan otomatis oleh
 job `tangkapan-layar` (`simpan_gambar=true`), sehingga setiap klaim di atas dapat ditelusuri
 ke satu run tertentu.
 
