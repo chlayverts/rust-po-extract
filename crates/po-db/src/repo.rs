@@ -532,7 +532,10 @@ pub async fn list_pos(
     // Urutan kedua tetap tanggal terbaru supaya antrean normal tidak berubah perilakunya.
     sql.push_str(" ORDER BY (po.priority = 'urgent') DESC, po.po_date DESC, po.id DESC LIMIT ? OFFSET ?");
 
-    let mut q = sqlx::query_as::<_, PurchaseOrderRow>(&sql);
+    // sqlx 0.9 hanya menerima SQL literal (`&'static str`) kecuali dibungkus `AssertSqlSafe`.
+    // Aman di sini: `where_clause()` hanya menyisipkan fragmen tetap dari kode — setiap
+    // nilai dari pengguna tetap di-bind sebagai parameter (`?n`), tidak pernah disisipkan.
+    let mut q = sqlx::query_as::<_, PurchaseOrderRow>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(status) = &filter.status {
         q = q.bind(status);
     }
@@ -645,7 +648,8 @@ pub async fn count_pos(pool: &SqlitePool, filter: &PoFilter) -> Result<i64, DbEr
     let mut sql = String::from("SELECT COUNT(*) FROM purchase_orders po");
     sql.push_str(&filter.where_clause());
 
-    let mut q = sqlx::query_as::<_, (i64,)>(&sql);
+    // Lihat catatan pada `list_pos`: fragmen SQL berasal dari kode, nilai di-bind.
+    let mut q = sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(status) = &filter.status {
         q = q.bind(status);
     }
@@ -878,7 +882,8 @@ pub async fn update_po_from_review(
             "UPDATE purchase_orders SET {} WHERE id = ?",
             set_clause.join(", ")
         );
-        let mut q = sqlx::query(&sql);
+        // Nama kolom di `set_clause` berasal dari kode ini saja; nilainya di-bind.
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
         for b in &text_binds {
             q = q.bind(b.clone());
         }
@@ -912,7 +917,8 @@ pub async fn update_po_from_review(
         let sql = format!(
             "UPDATE purchase_orders SET {column} = ?1, updated_at = datetime('now') WHERE id = ?2"
         );
-        sqlx::query(&sql)
+        // `column` hanya pernah dipanggil dengan literal tetap ("subtotal", "tax_amount", …).
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(new)
             .bind(po_id)
             .execute(&mut **tx)

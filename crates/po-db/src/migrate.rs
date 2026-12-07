@@ -23,7 +23,8 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), DbError> {
 ///
 /// Disediakan untuk keperluan demonstrasi dan pengujian cepat.
 pub async fn run_schema(pool: &SqlitePool, sql: &str) -> Result<(), DbError> {
-    sqlx::raw_sql(sql).execute(pool).await?;
+    // `sql` adalah isi `db/schema.sql` (berkas milik repo), bukan input pengguna.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
     Ok(())
 }
 

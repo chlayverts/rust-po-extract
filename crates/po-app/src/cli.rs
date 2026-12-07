@@ -137,9 +137,11 @@ pub async fn print_counts(pool: &SqlitePool) -> Result<()> {
     println!("{:<20} {:>8}", "tabel", "baris");
     println!("{}", "-".repeat(29));
     for t in tables {
-        let (n,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM {t}"))
-            .fetch_one(pool)
-            .await?;
+        // `t` berasal dari daftar tabel tetap di atas — bukan input pengguna.
+        let (n,): (i64,) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {t}")))
+                .fetch_one(pool)
+                .await?;
         println!("{t:<20} {n:>8}");
     }
     Ok(())
