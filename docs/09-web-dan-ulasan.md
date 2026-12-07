@@ -183,17 +183,21 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 | SQL injection | nilai filter & update selalu **parameter terikat**; `ORDER BY` tidak dapat dikendalikan pengguna | `po-db::repo` |
 | Path traversal (unggah) | berkas disimpan dengan nama **hash**; komponen jalur dibuang dari nama tampilan | `upload.rs` |
 | Open redirect | `/login?next=` hanya menerima jalur internal (`/...`, bukan `//` atau `\`) | `auth.rs` |
-| Brute force | dibatasi di reverse proxy; percobaan gagal dicatat di log | catatan BAB 6 |
+| Brute force | pembatas dalam aplikasi: 10 kegagalan / 15 menit per (IP + akun), plus 50 per IP; diperiksa **sebelum** sandi diverifikasi → `429` | `handlers::auth::LoginLimiter` |
+| CSRF | POST/PUT/PATCH/DELETE diperiksa terhadap `Sec-Fetch-Site`, `Origin`, lalu `Referer`; asal asing → `403` | `web::csrf_guard` |
 | Kebocoran detail internal | halaman galat tidak menampilkan pesan database; detail hanya di log | `handlers::WebError` |
 | Akses tanpa sesi | setiap handler yang mengubah data memanggil `require_write()` | `po-auth` |
 
 **Batas yang harus dinyatakan jujur di BAB 6:**
 
-- cookie belum memakai atribut `Secure` (demo berjalan di `http://localhost`);
-- belum ada pembatasan laju (rate limit) di dalam aplikasi;
-- belum ada CSRF token eksplisit — mitigasi saat ini mengandalkan `SameSite=Lax`
-  dan metode POST; untuk penyebaran nyata token CSRF wajib ditambahkan;
-- unggahan hanya divalidasi dari ekstensi + tanda tangan `%PDF` (bukan antivirus).
+- cookie memakai `Secure` **hanya** bila `COOKIE_SECURE=1` (demo berjalan di
+  `http://localhost`, dan cookie `Secure` di HTTP polos dibuang peramban);
+- pembatas login disimpan di memori proses: cukup untuk satu container, tetapi
+  banyak replika memerlukan penyimpanan bersama (Redis);
+- CSRF dijaga dengan verifikasi `Origin`/`Referer`/`Sec-Fetch-Site`, **bukan** token
+  per-formulir. Ini menutup pengiriman formulir lintas-situs di peramban modern;
+  token tetap disarankan bila nanti ada klien non-peramban yang mengirim cookie;
+- unggahan hanya divalidasi dari ekstensi + tanda tangan sihir berkas (bukan antivirus).
 
 ---
 

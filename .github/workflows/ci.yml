@@ -45,7 +45,7 @@ jobs:
     name: build + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
       # memasang komponen yang tercantum di sana.
@@ -142,7 +142,7 @@ jobs:
       # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
       # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
       # bukan karena kodenya salah.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Bangun dataset sintetis
@@ -208,7 +208,7 @@ jobs:
       # (blob storage terpisah), sedangkan artefak bisa.
       - name: Unggah log test
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: cargo-test-log
           path: |
@@ -223,7 +223,7 @@ jobs:
       # eval sendiri sudah terlihat dari langkah yang merah.
       - name: Unggah laporan evaluasi
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: eval-report
           path: /tmp/eval-ci
@@ -236,7 +236,7 @@ jobs:
     name: fmt + clippy (penasihat)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -284,14 +284,36 @@ jobs:
           fi
           exit 0
 
+  # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
+  # fmt/clippy tetap penasihat (lihat job `lint`), tetapi advisory RUSTSEC tidak:
+  # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
+  # sendiri rapi. Tanpa job ini, `Cargo.lock` hanya diperiksa secara manual sesekali,
+  # dan "tidak ada advisory" menjadi klaim yang tidak diverifikasi.
+  #
+  # `--deny warnings` membuat advisory level *warning* (unmaintained, dsb.) ikut gagal,
+  # sehingga penurunan versi tidak lolos diam-diam. Bila suatu saat ada advisory yang
+  # memang tidak dapat dihindari (mis. menunggu rilis upstream), pengecualiannya harus
+  # ditulis eksplisit di `deny.toml`/`audit.toml` — bukan dengan menghapus job ini.
+  audit:
+    name: RUSTSEC (cargo audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit --deny warnings
+
   # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
   # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
   python-checks:
     name: make verify-all (tanpa Rust)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
@@ -316,7 +338,7 @@ jobs:
 
       - name: Unggah bahan BAB 4-5
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: bahan-bab5
           path: docs/bab5/
@@ -339,7 +361,7 @@ jobs:
     name: e2e web (server sungguhan + curl)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -384,7 +406,7 @@ jobs:
 
       - name: Unggah log e2e
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-log
           path: /tmp/e2e/*.log
@@ -430,7 +452,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -460,7 +482,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -472,7 +494,7 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -556,7 +578,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -606,7 +628,7 @@ jobs:
 
       - name: Unggah tangkapan layar
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: tangkapan-layar
           path: docs/bab5/gambar/

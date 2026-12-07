@@ -142,9 +142,26 @@ pub async fn upload_submit(
         // berkas lain) dan tidak mungkin "keluar" dari folder.
         let stored = format!("{sha}.{ext}");
         let path = std::path::Path::new(&dir).join(&stored);
-        if !path.exists() {
-            std::fs::write(&path, &bytes)
-                .map_err(|e| WebError::Internal(format!("gagal menyimpan berkas: {e}")))?;
+        // `create_new` (bukan `exists()` lalu `write`): dua unggahan bersamaan dengan
+        // isi yang sama tidak boleh saling menimpa di tengah penulisan. Nama berkas
+        // berasal dari SHA-256 isinya, jadi "sudah ada" berarti isinya identik dan
+        // berkas lama boleh dipakai apa adanya.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                use std::io::Write;
+                f.write_all(&bytes)
+                    .map_err(|e| WebError::Internal(format!("gagal menyimpan berkas: {e}")))?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(WebError::Internal(format!(
+                    "gagal menyimpan berkas: {e}"
+                )))
+            }
         }
 
         field_seen.insert("stored", stored.clone());
@@ -156,20 +173,51 @@ pub async fn upload_submit(
     };
 
     // Catat lampiran; `po_id` kosong karena PO belum ada (dibuat saat ekstraksi).
+    //
+    // Berkas disimpan dengan nama hash, jadi isi yang sama selalu menunjuk berkas fisik
+    // yang sama. Baris `attachments` juga harus tunggal per hash: sebelumnya setiap
+    // unggahan menambah baris baru, sehingga mengunggah ulang berkas yang sama membuat
+    // antrean menampilkan dokumen yang sama berkali-kali dan pratinjau bisa menunjuk
+    // salinan yang salah. Bila hash sudah ada, baris itu dipakai kembali; catatan baru
+    // hanya diisi bila belum ada catatan sebelumnya.
     let stored = field_seen.get("stored").cloned().unwrap_or_else(|| "?".into());
     let mime = mime_for(&file_name);
-    sqlx::query(
-        "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-    )
-    .bind(&stored)
-    .bind(&file_name)
-    .bind(mime)
-    .bind(size)
-    .bind(&sha)
-    .execute(&state.db)
-    .await
-    .map_err(|e| WebError::Internal(format!("gagal mencatat lampiran: {e}")))?;
+    let existing: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1")
+            .bind(&sha)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|e| WebError::Internal(format!("gagal memeriksa lampiran: {e}")))?;
+
+    let reused = if let Some((id,)) = existing {
+        if !note.is_empty() {
+            sqlx::query(
+                "UPDATE attachments SET note = ?1 WHERE id = ?2 AND (note IS NULL OR note = '')",
+            )
+            .bind(&note)
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .map_err(|e| WebError::Internal(format!("gagal menyimpan catatan: {e}")))?;
+        }
+        true
+    } else {
+        let catatan: Option<&str> = if note.is_empty() { None } else { Some(note.as_str()) };
+        sqlx::query(
+            "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256, note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(&stored)
+        .bind(&file_name)
+        .bind(mime)
+        .bind(size)
+        .bind(&sha)
+        .bind(catatan)
+        .execute(&state.db)
+        .await
+        .map_err(|e| WebError::Internal(format!("gagal mencatat lampiran: {e}")))?;
+        false
+    };
 
     tracing::info!(
         user_id = sess.user_id,
@@ -198,6 +246,15 @@ pub async fn upload_submit(
         esc(&stored)
     ));
     body.push_str("<p><a class=\"btn\" href=\"/po\">Lihat daftar PO</a> <a class=\"btn ghost\" href=\"/upload\">Unggah lagi</a></p>");
+    if reused {
+        // Jujur ke operator: berkas ini sudah pernah masuk antrean, jadi tidak muncul
+        // dua kali di daftar. Isi berkas identik (SHA-256 sama), jadi tidak ada data
+        // yang hilang.
+        body.push_str(
+            "<p class=\"sub\">Berkas dengan sidik yang sama sudah ada di antrean; \
+             tidak dicatat dua kali.</p>",
+        );
+    }
     body.push_str("</section>");
 
     let view = view_of(Some(&sess));

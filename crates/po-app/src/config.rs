@@ -17,6 +17,12 @@ pub struct Config {
     pub ocr_engine: String,
     /// Folder `traineddata` Tesseract.
     pub tessdata: Option<String>,
+    /// `TRUST_PROXY=1` bila aplikasi berada di belakang reverse proxy milik sendiri.
+    ///
+    /// Hanya dengan ini `X-Forwarded-For` dibaca untuk pembatas login. Default **mati**:
+    /// bila port 3000 terbuka langsung, header itu dapat dikarang klien dan akan membuat
+    /// pembatas login tidak berguna.
+    pub trust_proxy: bool,
 }
 
 impl Config {
@@ -31,8 +37,23 @@ impl Config {
             llm_model: env_or("LLM_MODEL", "gpt-4o-mini"),
             ocr_engine: env_or("OCR_ENGINE", "mock"),
             tessdata: std::env::var("TESSDATA_PREFIX").ok().filter(|v| !v.is_empty()),
+            // Nama variabel ditulis literal di sini (bukan lewat parameter fungsi) agar
+            // `tools/ci/cek_docker.py` — yang mencari pemanggilan env var literal — tetap dapat
+            // membuktikan bahwa setiap kunci di `.env.example` benar-benar dibaca kode.
+            trust_proxy: env_bool(std::env::var("TRUST_PROXY").ok()),
         })
     }
+}
+
+/// Bacaan boolean dari nilai environment: `1`, `true`, `ya`, `on` (tanpa peduli huruf besar).
+///
+/// Nilai tak dikenal dianggap **mati** — untuk opsi keamanan, salah-baca yang aman adalah
+/// "jangan percaya", bukan "percaya".
+fn env_bool(nilai: Option<String>) -> bool {
+    matches!(
+        nilai.unwrap_or_default().trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "ya" | "yes" | "on"
+    )
 }
 
 fn env_or(key: &str, default: &str) -> String {
@@ -55,4 +76,21 @@ pub fn init_tracing(level: &str) {
 pub fn ensure_upload_dir(path: &str) -> Result<()> {
     std::fs::create_dir_all(path).with_context(|| format!("gagal membuat folder {path}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trust_proxy_hanya_aktif_untuk_nilai_yang_jelas() {
+        // Opsi keamanan: nilai tak dikenal berarti "jangan percaya".
+        for nyala in ["1", "true", "TRUE", " ya ", "on", "yes"] {
+            assert!(env_bool(Some(nyala.to_string())), "{nyala:?} harus dianggap aktif");
+        }
+        for mati in ["", "0", "false", "tidak", "off", "2", "y"] {
+            assert!(!env_bool(Some(mati.to_string())), "{mati:?} harus dianggap mati");
+        }
+        assert!(!env_bool(None), "tidak disetel berarti mati");
+    }
 }

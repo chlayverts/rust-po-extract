@@ -26,7 +26,7 @@ Empat hal yang wajib dipahami sebelum mengubah apa pun:
 make verify-all        # semua pemeriksaan yang tidak butuh toolchain Rust (termasuk berkas deploy)
 make demo              # siapkan + jalankan demo sidang (OCR/LLM mock, tanpa internet)
 make bab5              # bangkitkan docs/bab5/ dari eval/
-make dataset           # 54 dokumen sintetis (butuh Pillow + reportlab)
+make dataset           # 200 dokumen sintetis (butuh Pillow + reportlab)
 cargo test --workspace # uji Rust (butuh toolchain; tidak tersedia di sandbox)
 ```
 
@@ -57,7 +57,11 @@ cargo test --workspace # uji Rust (butuh toolchain; tidak tersedia di sandbox)
 ## Agent skills
 
 Kumpulan skill dari [mattpocock/skills](https://github.com/mattpocock/skills) ada di
-`.claude/skills/` (engineering + productivity, 27 skill). Dipakai lewat `/nama-skill`.
+`.claude/skills/` (engineering + productivity, 27 skill, disinkronkan ke upstream
+v1.3.2 commit `3e16bfa` pada 2026-12-07). Dipakai lewat `/nama-skill`. Kategori
+`in-progress/` (belum stabil) dan `misc/` (beku, tidak dipelihara) dari upstream
+sengaja tidak dipasang; `docs/agents/` sudah identik dengan template upstream
+terbaru sehingga tidak perlu di-refresh.
 
 ### Issue tracker
 

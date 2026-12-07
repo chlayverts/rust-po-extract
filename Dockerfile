@@ -17,8 +17,8 @@
 # menangani TLS; lihat `deploy/Caddyfile` dan `docs/14-deploy.md`.
 # =============================================================================
 
-ARG RUST_IMAGE=rust:slim-bookworm
-ARG RUNTIME_IMAGE=debian:bookworm-slim
+ARG RUST_IMAGE=rust:slim-trixie
+ARG RUNTIME_IMAGE=debian:trixie-slim
 
 # ------------------------------------------------------------------ builder
 FROM ${RUST_IMAGE} AS builder

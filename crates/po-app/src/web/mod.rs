@@ -37,8 +37,12 @@ pub struct AppState {
     pub llm_model: String,
     /// Folder tempat berkas unggahan disimpan sebelum diekstraksi.
     pub upload_dir: String,
-    /// Pembatas percobaan login (per alamat IP).
+    /// Pembatas percobaan login per (IP + akun), plus satu agregat per IP.
     pub login_limiter: std::sync::Arc<handlers::auth::LoginLimiter>,
+    pub login_limiter_ip: std::sync::Arc<handlers::auth::LoginLimiter>,
+    /// Percayai `X-Forwarded-For` (hanya bila aplikasi memang berada di belakang
+    /// reverse proxy milik sendiri, `TRUST_PROXY=1`). Lihat `handlers::auth::alamat_klien`.
+    pub trust_proxy: bool,
 }
 
 impl AppState {
@@ -54,7 +58,21 @@ impl AppState {
             llm_model: llm_model.into(),
             upload_dir: upload_dir.into(),
             login_limiter: std::sync::Arc::new(handlers::auth::LoginLimiter::new()),
+            // Agregat per IP sengaja jauh lebih longgar: satu kantor di belakang satu
+            // alamat publik tidak boleh terkunci karena satu orang salah ketik, tetapi
+            // penyemprotan kata sandi ke banyak akun dari satu alamat tetap dibatasi.
+            login_limiter_ip: std::sync::Arc::new(handlers::auth::LoginLimiter::dengan_batas(
+                std::time::Duration::from_secs(15 * 60),
+                50,
+            )),
+            trust_proxy: false,
         }
+    }
+
+    /// Hidupkan kepercayaan `X-Forwarded-For` (dipakai `serve` bila `TRUST_PROXY=1`).
+    pub fn dengan_trust_proxy(mut self, trust: bool) -> Self {
+        self.trust_proxy = trust;
+        self
     }
 
     pub fn uploads(&self) -> &str {
@@ -161,6 +179,134 @@ async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response 
         );
         (status, axum::response::Html(body)).into_response()
     }
+}
+
+/// Aksi yang mengubah data: satu-satunya metode yang dijaga [`csrf_guard`].
+fn metode_pengubah(m: &axum::http::Method) -> bool {
+    matches!(
+        *m,
+        axum::http::Method::POST
+            | axum::http::Method::PUT
+            | axum::http::Method::PATCH
+            | axum::http::Method::DELETE
+    )
+}
+
+/// Bandingkan host `Origin`/`Referer` dengan `Host` permintaan.
+///
+/// Port ikut dibandingkan bila disebut (peramban menulis `127.0.0.1:3000`), sedangkan
+/// skema (`http`/`https`) tidak — server berjalan di belakang Caddy yang mengakhiri TLS,
+/// sehingga `Origin: https://…` yang sah akan ditolak bila skema dipaksa sama.
+fn asal_cocok(asal: &str, host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    let tanpa_skema = asal
+        .split_once("://")
+        .map(|(_, sisa)| sisa)
+        .unwrap_or(asal);
+    let asal_host = tanpa_skema
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // `Host` dari proxy kadang tanpa port, `Origin` dengan port (atau sebaliknya):
+    // cocokkan nama host, dan port hanya bila keduanya menyebutkannya.
+    let (h1, p1) = match asal_host.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), Some(p.to_string())),
+        _ => (asal_host.clone(), None),
+    };
+    let (h2, p2) = match host.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), Some(p.to_string())),
+        _ => (host.to_string(), None),
+    };
+    h1 == h2 && (p1.is_none() || p2.is_none() || p1 == p2)
+}
+
+/// Tolak permintaan pengubah-data yang datang dari situs lain (CSRF).
+///
+/// Sebelumnya seluruh POST hanya mengandalkan cookie `SameSite=Lax`: itu menahan
+/// formulir lintas-situs di peramban modern, tetapi bukan lapisan yang cukup untuk
+/// tombol "Setujui PO" atau "Tolak" — satu celah (peramban lama, proxy yang menulis
+/// ulang cookie, atau `SameSite` yang dinonaktifkan pengguna) berarti keputusan
+/// tinjauan bisa dibuat atas nama operator. Semua aksi itu mengubah data penelitian.
+///
+/// Yang diperiksa (OWASP: *verifying origin with standard headers*):
+/// - `Sec-Fetch-Site: cross-site` → tolak;
+/// - `Origin` ada tetapi host-nya bukan host aplikasi → tolak;
+/// - tanpa `Origin`, `Referer` dipakai dengan aturan yang sama;
+/// - tanpa keduanya (curl, skrip, uji) → diterima: klien non-peramban tidak membawa
+///   cookie pengguna secara otomatis, jadi tidak ada permintaan lintas-situs yang bisa
+///   memanfaatkannya.
+async fn csrf_guard(req: Request, next: middleware::Next) -> Response {
+    if metode_pengubah(req.method()) {
+        let headers = req.headers();
+        let fetch_site = headers
+            .get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        // Dua kandidat host: `Host` apa adanya, dan `X-Forwarded-Host` bila proxy
+        // menulis ulang `Host` menjadi alamat internal (Caddy bawaan mempertahankan
+        // `Host`, tetapi konfigurasi lain sering menggantinya). Header ini hanya dapat
+        // diisi proxy atau klien non-peramban: permintaan lintas-situs dengan header
+        // khusus memerlukan preflight CORS, dan aplikasi tidak mengaktifkan CORS.
+        let mut kandidat_host: Vec<String> = Vec::new();
+        for nama in [
+            header::HOST,
+            axum::http::HeaderName::from_static("x-forwarded-host"),
+        ] {
+            if let Some(nilai) = headers.get(nama).and_then(|v| v.to_str().ok()) {
+                if let Some(pertama) = nilai.split(',').next() {
+                    let h = pertama.trim();
+                    if !h.is_empty() {
+                        kandidat_host.push(h.to_string());
+                    }
+                }
+            }
+        }
+        let origin = headers
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let referer = headers
+            .get(header::REFERER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+
+        let cocok = |asal: &str| kandidat_host.iter().any(|h| asal_cocok(asal, h));
+        let ditolak = if fetch_site == "cross-site" {
+            Some("Sec-Fetch-Site")
+        } else if let Some(o) = origin {
+            if cocok(&o) {
+                None
+            } else {
+                Some("Origin")
+            }
+        } else if let Some(r) = referer {
+            if cocok(&r) {
+                None
+            } else {
+                Some("Referer")
+            }
+        } else {
+            None
+        };
+
+        if let Some(sumber) = ditolak {
+            tracing::warn!(
+                jalur = %req.uri().path(),
+                sumber,
+                "permintaan pengubah-data dari asal lain ditolak"
+            );
+            return api_error_response(
+                StatusCode::FORBIDDEN,
+                "Permintaan ditolak: asal permintaan bukan dari aplikasi ini.",
+            );
+        }
+    }
+    next.run(req).await
 }
 
 /// Pasang header keamanan pada setiap jawaban.
@@ -283,6 +429,9 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
         // Galat Axum (badan terlalu besar, tipe isi salah) diterjemahkan ke bentuk yang
         // sama dengan galat aplikasi: JSON untuk `/api/*`, halaman untuk sisanya.
         .layer(middleware::from_fn(tampilkan_galat_axum))
+        // CSRF: setiap POST/PUT/PATCH/DELETE harus datang dari asal aplikasi ini.
+        // Diletakkan **di luar** handler sehingga tidak ada rute baru yang lupa dijaga.
+        .layer(middleware::from_fn(csrf_guard))
         // Header keamanan dipasang paling luar agar tetap ada pada jawaban galat
         // (halaman 404/409/429) — justru di situ pembingkaian paling sering dicoba.
         .layer(middleware::from_fn(header_keamanan))
@@ -343,5 +492,26 @@ mod tests {
             r.headers().get(header::CONTENT_TYPE).unwrap(),
             "application/json"
         );
+    }
+
+    #[test]
+    fn asal_lintas_situs_ditolak() {
+        // Formulir dari domain lain: `Origin` menunjuk host lain → harus ditolak.
+        assert!(!asal_cocok("https://jahat.example", "app.local:3000"));
+        // Skema diabaikan (Caddy mengakhiri TLS), host dan port harus cocok.
+        assert!(asal_cocok("https://app.local:3000", "app.local:3000"));
+        assert!(asal_cocok("http://app.local/po/1", "app.local"));
+        assert!(!asal_cocok("http://app.local:8080", "app.local:3000"));
+        assert!(!asal_cocok("null", "app.local"));
+        assert!(!asal_cocok("https://app.local", ""));
+    }
+
+    #[test]
+    fn hanya_metode_pengubah_yang_dijaga_csrf() {
+        use axum::http::Method;
+        assert!(metode_pengubah(&Method::POST));
+        assert!(metode_pengubah(&Method::DELETE));
+        assert!(!metode_pengubah(&Method::GET));
+        assert!(!metode_pengubah(&Method::HEAD));
     }
 }

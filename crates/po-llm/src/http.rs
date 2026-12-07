@@ -162,6 +162,67 @@ impl LlmProvider for OpenAiProvider {
     }
 }
 
+/// Kirim permintaan dengan timeout keras dan percobaan ulang untuk 429/5xx.
+///
+/// **Satu** implementasi untuk OpenAI **dan** Gemini. Sebelumnya hanya jalur OpenAI
+/// yang mencoba ulang; Gemini (`--provider gemini` di E2/E3/E4) langsung gagal pada
+/// 429 pertama — perbandingan prompt/model jadi mengukur ketahanan jaringan, bukan
+/// kualitas prompt. Perbedaan kebijakan retry antar-penyedia juga akan membuat E4
+/// mencampur pengaruh jenis masukan dengan pengaruh retry.
+///
+/// `build` dipanggil ulang setiap percobaan (`RequestBuilder` tidak bisa dikloning
+/// setelah body di-*stream*). Mengembalikan status akhir + body teks; pemanggil yang
+/// memetakan status menjadi galat.
+async fn send_with_retry<F>(
+    client: &reqwest::Client,
+    options: &LlmOptions,
+    build: F,
+) -> Result<(u16, String), LlmError>
+where
+    F: Fn() -> reqwest::RequestBuilder,
+{
+    let mut attempt = 0u32;
+    loop {
+        // Timeout keras di sini, bukan hanya di klien: klien bisa saja jatuh ke
+        // `Client::default()` (tanpa timeout) saat builder gagal dikonfigurasi.
+        let timeout = Duration::from_secs(options.timeout_secs.max(1));
+        let response = tokio::time::timeout(timeout, build().send())
+            .await
+            .map_err(|_| {
+                LlmError::Network(format!(
+                    "permintaan melewati batas waktu {} detik",
+                    options.timeout_secs
+                ))
+            })?
+            .map_err(|e| LlmError::Network(e.to_string()))?;
+
+        let status = response.status().as_u16();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| LlmError::Network(e.to_string()))?;
+
+        match status {
+            200..=299 => return Ok((status, text)),
+            401 | 403 => return Err(LlmError::Auth),
+            429 | 500..=599 => {
+                if attempt >= options.max_retries {
+                    if status == 429 {
+                        return Err(LlmError::RateLimited(429));
+                    }
+                    return Ok((status, text));
+                }
+                attempt += 1;
+                // backoff sederhana: 1s, 2s, 4s (tanpa dependensi tambahan)
+                let wait = Duration::from_secs(1u64 << (attempt - 1).min(3));
+                tracing::warn!(attempt, status, ?wait, "mencoba ulang permintaan LLM");
+                tokio::time::sleep(wait).await;
+            }
+            _ => return Ok((status, text)),
+        }
+    }
+}
+
 impl OpenAiProvider {
     /// Kirim satu body ke penyedia, dengan percobaan ulang untuk 429/5xx.
     ///
@@ -169,72 +230,32 @@ impl OpenAiProvider {
     /// retry/penanganan status yang **sama** — kalau berbeda, perbandingan E4 akan
     /// mencampur pengaruh masukan dengan pengaruh kebijakan retry.
     async fn send(&self, body: Value) -> Result<ExtractionOutput, LlmError> {
-        let mut attempt = 0u32;
-
-        loop {
-            let started = std::time::Instant::now();
-
-            let response = self
-                .client
+        let started = std::time::Instant::now();
+        let (status, text) = send_with_retry(&self.client, &self.options, || {
+            self.client
                 .post(&self.base_url)
                 .bearer_auth(&self.api_key)
                 .json(&body)
-                .send()
-                .await
-                .map_err(|e| LlmError::Network(e.to_string()))?;
+        })
+        .await?;
 
-            let status = response.status();
-            let text = response
-                .text()
-                .await
-                .map_err(|e| LlmError::Network(e.to_string()))?;
-
-            match status.as_u16() {
-                200..=299 => {
-                    let parsed: Value = serde_json::from_str(&text).map_err(|e| {
-                        LlmError::BadRequest {
-                            status: status.as_u16(),
-                            message: format!("jawaban bukan JSON: {e}"),
-                        }
-                    })?;
-                    return parse_openai_response(
-                        parsed,
-                        &self.provider_name,
-                        &self.model,
-                        started.elapsed().as_millis() as i64,
-                    );
-                }
-                401 | 403 => return Err(LlmError::Auth),
-                429 => {
-                    if attempt >= self.options.max_retries {
-                        return Err(LlmError::RateLimited(429));
-                    }
-                    attempt += 1;
-                    // backoff sederhana: 1s, 2s, 4s (tanpa dependensi tambahan)
-                    let wait = Duration::from_secs(1u64 << (attempt - 1).min(3));
-                    tracing::warn!(attempt, ?wait, "rate limit; mencoba ulang");
-                    tokio::time::sleep(wait).await;
-                }
-                500..=599 => {
-                    if attempt >= self.options.max_retries {
-                        return Err(LlmError::BadRequest {
-                            status: status.as_u16(),
-                            message: truncate(&text, 300),
-                        });
-                    }
-                    attempt += 1;
-                    let wait = Duration::from_secs(1u64 << (attempt - 1).min(3));
-                    tracing::warn!(attempt, status = status.as_u16(), "server error; mencoba ulang");
-                    tokio::time::sleep(wait).await;
-                }
-                _ => {
-                    return Err(LlmError::BadRequest {
-                        status: status.as_u16(),
-                        message: truncate(&text, 300),
-                    })
-                }
-            }
+        if !(200..=299).contains(&status) {
+            return Err(LlmError::BadRequest {
+                status,
+                message: truncate(&text, 300),
+            });
         }
+
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadRequest {
+            status,
+            message: format!("jawaban bukan JSON: {e}"),
+        })?;
+        parse_openai_response(
+            parsed,
+            &self.provider_name,
+            &self.model,
+            started.elapsed().as_millis() as i64,
+        )
     }
 }
 
@@ -376,32 +397,22 @@ impl LlmProvider for GeminiProvider {
 
     async fn extract(&self, ocr_text: &str) -> Result<ExtractionOutput, LlmError> {
         let started = std::time::Instant::now();
+        let body = self.build_body(ocr_text);
 
-        let response = self
-            .client
-            .post(self.endpoint())
-            .header("x-goog-api-key", &self.api_key)
-            .json(&self.build_body(ocr_text))
-            .send()
-            .await
-            .map_err(|e| LlmError::Network(e.to_string()))?;
+        // Retry + timeout yang sama dengan OpenAI (lihat `send_with_retry`).
+        let (status, text) = send_with_retry(&self.client, &self.options, || {
+            self.client
+                .post(self.endpoint())
+                .header("x-goog-api-key", &self.api_key)
+                .json(&body)
+        })
+        .await?;
 
-        let status = response.status().as_u16();
-        let text = response
-            .text()
-            .await
-            .map_err(|e| LlmError::Network(e.to_string()))?;
-
-        match status {
-            200..=299 => {}
-            401 | 403 => return Err(LlmError::Auth),
-            429 => return Err(LlmError::RateLimited(429)),
-            _ => {
-                return Err(LlmError::BadRequest {
-                    status,
-                    message: truncate(&text, 300),
-                })
-            }
+        if !(200..=299).contains(&status) {
+            return Err(LlmError::BadRequest {
+                status,
+                message: truncate(&text, 300),
+            });
         }
 
         let parsed: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadRequest {
@@ -435,31 +446,19 @@ impl LlmProvider for GeminiProvider {
         let body = self.build_vision_body(mime, &crate::multimodal::base64_encode(image));
 
         let started = std::time::Instant::now();
-        let response = self
-            .client
-            .post(self.endpoint())
-            .header("x-goog-api-key", &self.api_key)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| LlmError::Network(e.to_string()))?;
+        let (status, text) = send_with_retry(&self.client, &self.options, || {
+            self.client
+                .post(self.endpoint())
+                .header("x-goog-api-key", &self.api_key)
+                .json(&body)
+        })
+        .await?;
 
-        let status = response.status().as_u16();
-        let text = response
-            .text()
-            .await
-            .map_err(|e| LlmError::Network(e.to_string()))?;
-
-        match status {
-            200..=299 => {}
-            401 | 403 => return Err(LlmError::Auth),
-            429 => return Err(LlmError::RateLimited(429)),
-            _ => {
-                return Err(LlmError::BadRequest {
-                    status,
-                    message: truncate(&text, 300),
-                })
-            }
+        if !(200..=299).contains(&status) {
+            return Err(LlmError::BadRequest {
+                status,
+                message: truncate(&text, 300),
+            });
         }
 
         let parsed: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadRequest {
@@ -620,6 +619,58 @@ mod tests {
         let url = p.endpoint();
         assert!(!url.contains("RAHASIA"), "API key tidak boleh ada di URL: {url}");
         assert!(url.contains("generateContent"));
+    }
+
+    /// Timeout harus berlaku untuk **kedua** penyedia, bukan hanya OpenAI: server yang
+    /// menerima koneksi tetapi tidak pernah menjawab tidak boleh menggantung pipeline.
+    #[tokio::test]
+    async fn permintaan_tanpa_jawaban_berhenti_karena_timeout() {
+        use std::io::Read;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port uji");
+        let addr = listener.local_addr().expect("alamat uji");
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                // Baca permintaan lalu diam: tidak ada jawaban sampai klien menyerah.
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf);
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+
+        let client = reqwest::Client::new(); // sengaja tanpa timeout bawaan
+        let options = LlmOptions {
+            timeout_secs: 1,
+            max_retries: 0,
+            ..LlmOptions::default()
+        };
+        let url = format!("http://{addr}/uji");
+        let started = std::time::Instant::now();
+        let hasil = send_with_retry(&client, &options, || client.post(&url)).await;
+
+        let err = hasil.expect_err("permintaan tanpa jawaban harus gagal");
+        assert!(
+            matches!(err, LlmError::Network(_)),
+            "galat harus Network, dapat {err:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "timeout harus memotong jauh sebelum server menutup koneksi"
+        );
+        let _ = handle.join();
+    }
+
+    #[tokio::test]
+    async fn koneksi_ditolak_menjadi_galat_jaringan() {
+        // Port 1 hampir pasti tertutup di mesin uji: yang diuji adalah pemetaan galat,
+        // bukan waktu tunggu.
+        let client = reqwest::Client::new();
+        let options = LlmOptions {
+            max_retries: 0,
+            ..LlmOptions::default()
+        };
+        let hasil = send_with_retry(&client, &options, || client.post("http://127.0.0.1:1/uji")).await;
+        assert!(matches!(hasil, Err(LlmError::Network(_))));
     }
 
     #[test]

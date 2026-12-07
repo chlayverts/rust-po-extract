@@ -253,6 +253,52 @@ pub async fn set_status(pool: &SqlitePool, po_id: i64, status: &str) -> Result<(
     Ok(())
 }
 
+/// Ubah status PO **dan** tulis jejak auditnya dalam satu transaksi.
+///
+/// Keputusan tinjauan (setujui/tolak) adalah klaim penelitian human-in-the-loop:
+/// status tanpa jejak audit tidak dapat dihitung ulang untuk BAB 5. Versi sebelumnya
+/// mengubah status dulu lalu menulis audit terpisah — bila penulisan audit gagal
+/// (atau proses mati di antaranya), status sudah berubah tanpa jejak. Di sini
+/// keduanya commit bersama atau tidak sama sekali.
+pub async fn set_status_with_audit(
+    pool: &SqlitePool,
+    po_id: i64,
+    status: &str,
+    job_id: Option<i64>,
+    user_id: Option<i64>,
+    old_status: &str,
+    action: &str,
+) -> Result<(), DbError> {
+    if !PO_STATUSES.contains(&status) {
+        return Err(DbError::Constraint(format!("status '{status}' tidak dikenal")));
+    }
+    let mut tx = pool.begin().await?;
+    let affected = sqlx::query(
+        "UPDATE purchase_orders SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
+    )
+    .bind(status)
+    .bind(po_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if affected == 0 {
+        return Err(DbError::NotFound(format!("PO id {po_id}")));
+    }
+    insert_audit_tx(
+        &mut tx,
+        job_id,
+        Some(po_id),
+        user_id,
+        "status",
+        Some(old_status),
+        Some(status),
+        action,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Job ekstraksi & jejak audit
 // ---------------------------------------------------------------------------
@@ -468,6 +514,37 @@ pub async fn insert_audit(
     .bind(final_value)
     .bind(action)
     .execute(pool)
+    .await
+    .map_err(map_constraint)?;
+    Ok(())
+}
+
+/// Varian [`insert_audit`] yang menulis ke transaksi yang sudah dibuka, supaya
+/// perubahan data dan jejak auditnya commit bersama (lihat
+/// [`set_status_with_audit`] dan [`update_po_from_review_with_audit`]).
+async fn insert_audit_tx(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    job_id: Option<i64>,
+    po_id: Option<i64>,
+    user_id: Option<i64>,
+    field_path: &str,
+    machine_value: Option<&str>,
+    final_value: Option<&str>,
+    action: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "INSERT INTO audit_entries
+           (job_id, po_id, user_id, field_path, machine_value, final_value, action)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+    )
+    .bind(job_id)
+    .bind(po_id)
+    .bind(user_id)
+    .bind(field_path)
+    .bind(machine_value)
+    .bind(final_value)
+    .bind(action)
+    .execute(&mut **tx)
     .await
     .map_err(map_constraint)?;
     Ok(())
@@ -819,6 +896,19 @@ pub async fn update_po_from_review(
     po_id: i64,
     patch: &PoPatch,
 ) -> Result<Vec<(String, String, String)>, DbError> {
+    update_po_from_review_inner(pool, po_id, patch, None).await
+}
+
+/// Implementasi bersama [`update_po_from_review`] dan
+/// [`update_po_from_review_with_audit`]. Bila `audit` terisi, satu baris audit per
+/// perubahan nyata ditulis ke transaksi yang sama dengan patch, sebelum commit —
+/// sehingga data dan jejaknya tidak pernah terpisah.
+async fn update_po_from_review_inner(
+    pool: &SqlitePool,
+    po_id: i64,
+    patch: &PoPatch,
+    audit: Option<(Option<i64>, Option<i64>, &str)>,
+) -> Result<Vec<(String, String, String)>, DbError> {
     let current = get_po(pool, po_id)
         .await?
         .ok_or_else(|| DbError::NotFound(format!("PO id {po_id}")))?;
@@ -1008,8 +1098,46 @@ pub async fn update_po_from_review(
         }
     }
 
+    // Jejak audit ditulis di dalam transaksi yang sama: gagal di sini membatalkan
+    // patch juga, sehingga tidak ada koreksi tanpa jejak.
+    if let Some((job_id, user_id, action)) = audit {
+        for (field, old, new) in &changes {
+            insert_audit_tx(
+                &mut tx,
+                job_id,
+                Some(po_id),
+                user_id,
+                field,
+                Some(old.as_str()),
+                Some(new.as_str()),
+                action,
+            )
+            .await?;
+        }
+    }
+
     tx.commit().await?;
     Ok(changes)
+}
+
+/// Terapkan patch review **dan** tulis jejak auditnya dalam satu transaksi.
+///
+/// Alasan yang sama seperti [`set_status_with_audit`]: koreksi operator tanpa jejak
+/// audit tidak dapat dipakai menghitung akurasi final untuk BAB 5. Versi sebelumnya
+/// meng-commit patch dulu lalu menulis audit per-field lewat koneksi terpisah —
+/// kegagalan di tengah jalan meninggalkan data yang sudah berubah tanpa jejak.
+/// Di sini satu baris audit per perubahan nyata ditulis ke transaksi yang sama
+/// sebelum commit; `changes` yang dikembalikan tetap sama seperti
+/// [`update_po_from_review`].
+pub async fn update_po_from_review_with_audit(
+    pool: &SqlitePool,
+    po_id: i64,
+    patch: &PoPatch,
+    job_id: Option<i64>,
+    user_id: Option<i64>,
+    action: &str,
+) -> Result<Vec<(String, String, String)>, DbError> {
+    update_po_from_review_inner(pool, po_id, patch, Some((job_id, user_id, action))).await
 }
 
 /// Perubahan yang diajukan operator pada halaman review.

@@ -229,11 +229,15 @@ async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<
     }
 
     // Satu konstruktor untuk `serve` dan uji integrasi: mustahil keduanya berbeda setelan.
-    let state = po_app::app_state(
+    if cfg.trust_proxy {
+        println!("• X-Forwarded-For dipercaya (TRUST_PROXY=1): pembatas login per klien asli");
+    }
+    let state = po_app::app_state_dengan_proxy(
         pool,
         cfg.ocr_engine.clone(),
         cfg.llm_model.clone(),
         cfg.upload_dir.clone(),
+        cfg.trust_proxy,
     );
     let bind = bind_override.unwrap_or(&cfg.bind_addr);
     web::server::serve(state, bind).await
@@ -288,14 +292,21 @@ async fn run_extract(
     }
 
     // 2. Provider LLM + template prompt
+    //
+    // Template WAJIB disuntikkan ke provider lewat `provider_from_config_with_prompt`.
+    // Versi sebelumnya memuat template hanya untuk dicetak versinya, lalu membangun
+    // provider lewat `provider_from_config` yang membuang template — sehingga
+    // `--prompt v1` diam-diam memakai prompt bawaan dan perbandingan E2 lewat CLI
+    // mengukur prompt yang sama dua kali.
     let prompt = po_llm::prompt::load(std::path::Path::new("prompts"), prompt_version)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     tracing::debug!(version = %prompt.version, "template prompt dimuat");
 
-    let llm = po_llm::provider_from_config(
+    let llm = po_llm::provider_from_config_with_prompt(
         &cfg.llm_provider,
         Some(&cfg.llm_model),
         po_llm::LlmOptions::default(),
+        Some(prompt.clone()),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;
     println!("• LLM: {} ({})", llm.name(), llm.model());
@@ -358,7 +369,7 @@ async fn run_extract(
             .map_err(|e| anyhow::anyhow!("{e}"))?;
             print_analysis(&analysis, print_json);
         } else if let Some(pool) = &pool {
-            match pipeline::run_job(pool, file, ocr.as_ref(), llm.as_ref(), thresholds, today).await {
+            match pipeline::run_job(pool, file, ocr.as_ref(), llm.as_ref(), thresholds, today, &prompt.version).await {
                 Ok(outcome) => {
                     println!(
                         "  job #{} → {} · skor {:.2} · {} kritis, {} peringatan · {} field · {} ms",

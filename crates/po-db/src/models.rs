@@ -93,6 +93,9 @@ pub struct AttachmentRow {
     pub size_bytes: i64,
     pub sha256: String,
     pub page_count: Option<i64>,
+    /// Catatan operator saat mengunggah (migrasi 0004). `None` untuk lampiran yang
+    /// dibuat pipeline dari CLI, yang memang tidak punya formulir catatan.
+    pub note: Option<String>,
     pub created_at: String,
 }
 

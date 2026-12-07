@@ -25,21 +25,174 @@ fn non_empty(s: &Option<String>) -> Option<String> {
         .filter(|v| !v.is_empty() && v.to_lowercase() != "null" && v != "-")
 }
 
+// ---------------------------------------------------------------------------
+// Deserializer lenient untuk output LLM
+//
+// LLM tidak konsisten soal tipe: nominal kadang angka, kadang string berformat
+// Indonesia ("1.500.000"), kadang float; qty kadang "10" kadang 10.5. Dengan
+// deserializer turunan biasa, **satu** field yang salah ketik menggagalkan
+// deserialisasi seluruh dokumen — PO yang sebenarnya bisa diekstrak 90% malah
+// terbuang semua. Fungsi-fungsi di bawah menerima semua bentuk yang wajar dan
+// mengubah yang tidak bisa dipahami menjadi `None` (ditangani validasi V1–V8
+// sebagai field hilang), bukan error tingkat dokumen.
+// ---------------------------------------------------------------------------
+
+/// Ubah nilai JSON apa pun menjadi `i64` bila masuk akal, selain itu `None`.
+fn coerce_i64(v: &serde_json::Value) -> Option<i64> {
+    match v {
+        serde_json::Value::Null => None,
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok()))
+            .or_else(|| n.as_f64().map(|f| f.round() as i64)),
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() || t.eq_ignore_ascii_case("null") || t == "-" {
+                return None;
+            }
+            parse_rupiah(t)
+                .map(|r| r.as_i64())
+                .or_else(|| t.parse::<i64>().ok())
+        }
+        _ => None,
+    }
+}
+
+/// Ubah nilai JSON apa pun menjadi `f64` bila masuk akal, selain itu `None`.
+fn coerce_f64(v: &serde_json::Value) -> Option<f64> {
+    match v {
+        serde_json::Value::Null => None,
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() || t.eq_ignore_ascii_case("null") || t == "-" {
+                return None;
+            }
+            parse_qty(t).or_else(|| t.replace(',', ".").parse::<f64>().ok())
+        }
+        _ => None,
+    }
+}
+
+/// Ubah nilai JSON apa pun menjadi `u32` bila masuk akal, selain itu `None`.
+fn coerce_u32(v: &serde_json::Value) -> Option<u32> {
+    match v {
+        serde_json::Value::Null => None,
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .and_then(|u| u32::try_from(u).ok())
+            .or_else(|| n.as_f64().map(|f| f as u32)),
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            t.parse::<u32>()
+                .ok()
+                .or_else(|| t.parse::<f64>().ok().map(|f| f as u32))
+        }
+        _ => None,
+    }
+}
+
+fn de_opt_i64<'de, D>(d: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|x| coerce_i64(&x)))
+}
+
+fn de_opt_f64<'de, D>(d: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|x| coerce_f64(&x)))
+}
+
+fn de_opt_u32<'de, D>(d: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|x| coerce_u32(&x)))
+}
+
+/// Daftar item: elemen yang tidak bisa diparse dilewati, bukan menggagalkan
+/// seluruh dokumen. Elemen string diperlakukan sebagai deskripsi baris.
+fn de_items<'de, D>(d: D) -> Result<Vec<ItemRaw>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(v.into_iter()
+        .filter_map(|x| match x {
+            serde_json::Value::String(s) if !s.trim().is_empty() => Some(ItemRaw {
+                description: Some(s),
+                ..Default::default()
+            }),
+            serde_json::Value::Object(_) => serde_json::from_value(x).ok(),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Supplier/buyer kadang dikirim LLM sebagai string nama saja, bukan objek.
+fn de_opt_supplier<'de, D>(d: D) -> Result<Option<RawSupplier>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|x| match x {
+        serde_json::Value::String(s) if !s.trim().is_empty() => Some(RawSupplier {
+            name: Some(s),
+            ..Default::default()
+        }),
+        serde_json::Value::Object(_) => serde_json::from_value(x).ok(),
+        _ => None,
+    }))
+}
+
+fn de_opt_buyer<'de, D>(d: D) -> Result<Option<BuyerRaw>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|x| match x {
+        serde_json::Value::String(s) if !s.trim().is_empty() => Some(BuyerRaw {
+            name: Some(s),
+            ..Default::default()
+        }),
+        serde_json::Value::Object(_) => serde_json::from_value(x).ok(),
+        _ => None,
+    }))
+}
+
 /// Hasil mentah LLM. Field `Option` + `#[serde(default)]` agar JSON yang tidak lengkap
 /// tetap bisa di-deserialize (LLM sering menghilangkan field yang nilainya null).
+///
+/// Field numerik memakai deserializer lenient (lihat [`coerce_i64`]): satu field
+/// yang tipenya tidak sesuai tidak boleh menggagalkan seluruh dokumen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RawExtraction {
     pub po_number: Option<String>,
     pub po_date: Option<String>,
+    #[serde(deserialize_with = "de_opt_supplier")]
     pub supplier: Option<RawSupplier>,
+    #[serde(deserialize_with = "de_opt_buyer")]
     pub buyer: Option<BuyerRaw>,
+    #[serde(deserialize_with = "de_items")]
     pub items: Vec<ItemRaw>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub subtotal: Option<i64>,
+    #[serde(deserialize_with = "de_opt_f64")]
     pub tax_rate: Option<f64>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub tax_amount: Option<i64>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub shipping: Option<i64>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub discount: Option<i64>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub total_amount: Option<i64>,
     pub currency: Option<String>,
     pub payment_terms: Option<String>,
@@ -73,11 +226,15 @@ pub struct BuyerRaw {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ItemRaw {
+    #[serde(deserialize_with = "de_opt_u32")]
     pub line_no: Option<u32>,
     pub description: Option<String>,
+    #[serde(deserialize_with = "de_opt_f64")]
     pub qty: Option<f64>,
     pub unit: Option<String>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub unit_price: Option<i64>,
+    #[serde(deserialize_with = "de_opt_i64")]
     pub line_total: Option<i64>,
 }
 
@@ -597,6 +754,57 @@ mod tests {
     #[test]
     fn parse_llm_json_rusak_menghasilkan_error() {
         assert!(parse_llm_json("ini bukan json").is_err());
+    }
+
+    #[test]
+    fn satu_field_salah_tipe_tidak_menggugurkan_seluruh_dokumen() {
+        // LLM mengembalikan nominal sebagai string berformat Indonesia dan qty
+        // sebagai string — dengan deserializer ketat, dokumen ini gagal total.
+        let raw = r#"{
+            "po_number": "PO/2026/99",
+            "total_amount": "1.500.000",
+            "subtotal": "Rp 1.250.000",
+            "items": [
+                {"description": "Baut M8", "qty": "10", "unit_price": "12.500", "line_total": 125000}
+            ]
+        }"#;
+        let parsed = parse_llm_json(raw).expect("dokumen harus tetap terparse");
+        assert_eq!(parsed.total_amount, Some(1_500_000));
+        assert_eq!(parsed.subtotal, Some(1_250_000));
+        assert_eq!(parsed.items[0].qty, Some(10.0));
+        assert_eq!(parsed.items[0].unit_price, Some(12_500));
+    }
+
+    #[test]
+    fn field_tak_terpahami_menjadi_none_bukan_error() {
+        // Nilai yang benar-benar tidak masuk akal menjadi None (ditangani validasi
+        // sebagai field hilang), bukan error yang membuang seluruh dokumen.
+        let raw = r#"{"po_number": "PO/2026/1", "total_amount": "tidak ada", "tax_rate": [1,2]}"#;
+        let parsed = parse_llm_json(raw).expect("dokumen harus tetap terparse");
+        assert_eq!(parsed.po_number.as_deref(), Some("PO/2026/1"));
+        assert_eq!(parsed.total_amount, None);
+        assert_eq!(parsed.tax_rate, None);
+    }
+
+    #[test]
+    fn supplier_string_diterima_sebagai_nama() {
+        let raw = r#"{"po_number": "PO/2026/1", "supplier": "PT Maju Bersama"}"#;
+        let parsed = parse_llm_json(raw).expect("supplier string harus terparse");
+        assert_eq!(
+            parsed.supplier.and_then(|s| s.name).as_deref(),
+            Some("PT Maju Bersama")
+        );
+    }
+
+    #[test]
+    fn item_rusak_dilewati_item_baik_tetap_dipakai() {
+        let raw = r#"{
+            "po_number": "PO/2026/1",
+            "items": [42, {"description": "Oli Mesin", "qty": 2, "unit_price": 85000}]
+        }"#;
+        let parsed = parse_llm_json(raw).expect("item rusak harus dilewati");
+        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items[0].description.as_deref(), Some("Oli Mesin"));
     }
 
     #[test]

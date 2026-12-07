@@ -56,7 +56,7 @@ jobs:
     name: build image + uji asap
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Murah dan cepat: gagal sebelum menghabiskan waktu build bila berkas-berkas itu
       # saling tidak cocok (sumber COPY hilang, port terbuka, rahasia literal, ...).

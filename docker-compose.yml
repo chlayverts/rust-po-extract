@@ -31,6 +31,9 @@ x-lingkungan: &lingkungan
   # Untuk menguji lewat HTTP polos (http://localhost:3000), setel COOKIE_SECURE=0 —
   # tanpa itu peramban membuang cookie dan login tampak berhasil lalu langsung logout.
   COOKIE_SECURE: ${COOKIE_SECURE:-1}
+  # 1 = aplikasi di belakang reverse proxy (port hanya 127.0.0.1), sehingga
+  # `X-Forwarded-For` dipakai untuk pembatas login per klien asli.
+  TRUST_PROXY: ${TRUST_PROXY:-1}
   RUST_LOG: ${RUST_LOG:-info,po_app=info,po_db=info}
 
 services:
