@@ -53,7 +53,7 @@ ditampilkan berdampingan di halaman review.
 | Biaya awal | satu crate | toolchain wasm + trunk |
 
 Alasan utamanya jujur dan praktis: halaman review pada dasarnya **tabel + input**.
-SSR menyelesaikan itu dengan ~600 baris Rust yang mudah diaudit. Leptos tetap
+SSR menyelesaikan itu dengan ±250 baris `templates.rs` + handler Rust yang mudah diaudit. Leptos tetap
 dikonsumsi lewat **JSON API** yang sudah tersedia (`/api/po`, `/api/pos/:id`,
 `/api/pos/:id/review`) sehingga antarmuka reaktif dapat dibangun belakangan **tanpa
 mengubah backend**.
@@ -281,7 +281,7 @@ python3 tools/web/preview_web.py
 
 ## 9. Yang belum dikerjakan (jujur)
 
-1. **Leptos/WASM**: belum ada; JSON API sudah siap sebagai kontrak.
+1. **Leptos/WASM**: belum ada; JSON API sudah siap sebagai kontrak. Alasan, pagar, dan pemicu peninjauannya: `docs/16`.
 2. **CSRF token** eksplisit: belum; lihat §5.
 3. **Halaman admin pengguna**: belum ada; pengguna dibuat lewat CLI.
 4. **Pratinjau dokumen asli di samping form**: belum ada. Ini yang paling terasa

@@ -740,3 +740,20 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
   memungut sampah, dan clone/fork lama tetap menyimpan data itu (lihat `docs/15` §11).
 - Selanjutnya: uji *restore* dari cadangan volume; pembatas login lintas replika.
 
+## 2026-12-07 — Keputusan lapisan web dicatat, dokumen diselaraskan
+
+- Keputusan pembimbing/mahasiswa: **Web = Axum 0.7 (SSR HTML + JSON API `/api/*`)**;
+  **Leptos/WASM ditunda ke tahap berikutnya**. Ditulis sebagai `docs/16-keputusan-web-axum-ssr.md`
+  (status, alasan, alternatif yang ditolak, pagar, pemicu peninjauan, rencana spike).
+- Yang diselaraskan agar tidak ada klaim ganda:
+  - `docs/02` — diagram (browser menerima HTML, bukan WASM), tabel keputusan teknis,
+    pohon crate (menghapus `web/` dan `po-ingest` yang tidak ada), tabel halaman §5 kini
+    berkolom **status** (`✅ ada` / `⬜ rencana`).
+  - `docs/04` §5 — kode `leptos_routes`/komponen sigmoid diganti bentuk yang benar-benar
+    dipakai (`router_dengan_static`, `upload_submit`, `field_row`), plus §5.1 batas yang disengaja.
+  - `README.md` — prasyarat tidak lagi menyuruh `rustup target add wasm32-...` atau
+    `cargo install cargo-leptos trunk`; tabel teknologi menautkan `docs/16`.
+  - `docs/01`, `docs/05`, `docs/07`, `docs/08`, `docs/09`, `docs/README.md` — satu baris
+    rujukan, bukan lagi menyebut Leptos sebagai bagian yang sudah dibangun.
+  - Komentar modul `crates/po-app/src/web/mod.rs` menyebut Leptos sebagai **ditunda**.
+- Bukti: `make verify-all` lulus; tidak ada perubahan perilaku (hanya dokumentasi + komentar).

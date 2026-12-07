@@ -310,7 +310,7 @@ Setup, database, dan dataset sudah siap. Yang belum ada:
 1. **`po-ocr`** — Tesseract + `MockEngine` (Fase B1–B2).
 2. **`po-llm`** — trait provider + OpenAI/Gemini/Groq + `MockProvider` (Fase B3–B4).
 3. **Pipeline** — perangkai OCR → LLM → validasi → skor → simpan (Fase C3).
-4. **Web** — Axum + Leptos, halaman `/po/:id/review` (Fase C6).
+4. **Web** — Axum 0.7 SSR (HTML + `static/app.css`, tanpa JS/WASM), halaman `/po/:id/review` (Fase C6). Keputusan: `docs/16`.
 5. **`eval`** — biner pengukuran akurasi per field (Fase D1).
 
 Urutan dan estimasi waktu: `docs/05` §3.

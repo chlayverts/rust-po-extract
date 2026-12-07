@@ -7,8 +7,9 @@
 //! halaman yang tetap berfungsi tanpa JavaScript, lebih mudah diaudit, dan tidak
 //! menduplikasi logika validasi di dua tempat.
 //!
-//! JSON API (`/api/*`) disediakan berdampingan agar antarmuka Leptos (WebAssembly) dapat
-//! dikembangkan di atas kontrak yang sama tanpa menulis ulang backend.
+//! JSON API (`/api/*`) disediakan berdampingan agar klien lain — termasuk antarmuka
+//! Leptos/WebAssembly yang **ditunda** — dapat dibangun di atas kontrak yang sama tanpa
+//! menulis ulang backend. Keputusan dan pemicu peninjauannya: `docs/16`.
 
 pub mod auth_mw;
 pub mod handlers;
@@ -414,7 +415,7 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
         .route("/po/:id/approve", post(handlers::review::approve))
         .route("/upload", get(handlers::upload::upload_form).post(handlers::upload::upload_submit))
         .route("/healthz", get(handlers::health::healthz))
-        // --- JSON API (untuk Leptos / integrasi) ---
+        // --- JSON API (integrasi & klien masa depan; Leptos ditunda, docs/16) ---
         .route("/api/stats", get(handlers::api::stats))
         .route("/api/pos", get(handlers::api::list_pos))
         .route("/api/pos/:id", get(handlers::api::get_po))

@@ -189,7 +189,7 @@ antara dua implementasi berguna — bahan BAB 4.
 | `po-llm` multimodal (E4) | ✅ kode (`extract_image`, base64, batas 4 MB), **belum diuji** | `eval compare --inputs teks,gambar` dengan model vision |
 | Pipeline + DB | ✅ | — |
 | Biner `eval` | ✅ | E0–E6b: lihat `docs/10` §1.2 |
-| Web (Axum + Leptos) | ✅ | Fase C selesai: upload, daftar PO, halaman review |
+| Web (Axum SSR + JSON API) | ✅ | Fase C selesai: upload, daftar PO, halaman review — tanpa JS/WASM (`docs/16`) |
 | Auth & RBAC | ✅ | Fase C (`po-auth`, sesi cookie) |
 | Uji SUS | ⬜ | Fase D — butuh responden |
 

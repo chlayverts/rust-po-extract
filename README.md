@@ -25,7 +25,7 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode + test lulus di CI |
 | Uji ketahanan berkas (E6b) + pratinjau dokumen + antrean unggahan | ✅ kode |
 | Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode; build + test lulus di CI |
-| Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap |
+| Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap; pemicu & rencana di [`docs/16`](docs/16-keputusan-web-axum-ssr.md) |
 
 ## Mulai Cepat
 
@@ -63,7 +63,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`docs/01-analisis-judul.md`](docs/01-analisis-judul.md) | Bedah judul, rumusan masalah, batasan, kontribusi, pemetaan bab |
 | [`docs/02-arsitektur-sistem.md`](docs/02-arsitektur-sistem.md) | Arsitektur, alur pipeline, keputusan teknis |
 | [`docs/03-model-data-dan-validasi.md`](docs/03-model-data-dan-validasi.md) | Skema JSON PO, normalisasi, validasi V1–V8, confidence |
-| [`docs/04-panduan-implementasi-rust.md`](docs/04-panduan-implementasi-rust.md) | Kerangka kode: crate, Axum, Leptos, Tesseract, LLM provider |
+| [`docs/04-panduan-implementasi-rust.md`](docs/04-panduan-implementasi-rust.md) | Kerangka kode: crate, Axum (SSR + JSON API), Tesseract, LLM provider |
 | [`docs/05-rencana-kerja.md`](docs/05-rencana-kerja.md) | Timeline 16 minggu, milestone, risiko |
 | [`docs/06-pengujian-dan-evaluasi.md`](docs/06-pengujian-dan-evaluasi.md) | Dataset, eksperimen, metrik, uji SUS |
 | [`db/schema.sql`](db/schema.sql) | DDL database |
@@ -80,7 +80,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | Lapisan | Pilihan |
 |---|---|
 | Bahasa | Rust (edition 2021) |
-| Web | Axum 0.7 (SSR + JSON API); Leptos ditunda ke tahap berikutnya |
+| Web | Axum 0.7 (SSR HTML + JSON API `/api/*`); **tanpa JS/WASM**. Leptos ditunda — keputusan & pemicu: [`docs/16`](docs/16-keputusan-web-axum-ssr.md) |
 | OCR | Tesseract via `leptess` (`ind+eng`) |
 | LLM | Cloud API melalui trait `LlmProvider` (OpenAI/Gemini/Groq + Mock) |
 | Database | SQLite (dev) / PostgreSQL (opsional) via `sqlx` |
@@ -114,9 +114,9 @@ docs/            dokumen penjelasan & rencana
 ```bash
 # Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup target add wasm32-unknown-unknown
-cargo install cargo-leptos trunk
 cargo install sqlx-cli   # tanpa `--locked`: sqlx 0.9 tidak lagi menyertakan Cargo.lock
+# Tidak perlu target wasm32 / cargo-leptos / trunk: UI adalah HTML dari server (Axum),
+# Leptos ditunda — lihat docs/16-keputusan-web-axum-ssr.md
 
 # Tesseract + data bahasa Indonesia
 # Ubuntu/Debian:

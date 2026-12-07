@@ -31,7 +31,7 @@
 | **Ekstraksi Informasi** | Mengenali entitas: nomor PO, tanggal, vendor, item, qty, harga, pajak, total | Skema JSON PO + cara validasi |
 | **Purchase Order** | Domain dokumen yang spesifik: tabel item, perhitungan uang, PPN | Aturan bisnis PO Indonesia (PPN, NPWP, termin) |
 | **Sistem Administrasi Pengadaan** | Bukan cuma "alat ekstrak", tapi **sistem** dengan database, CRUD, user, arsip | CRUD PO, master supplier, dashboard, riwayat ekstraksi |
-| **Berbasis Web** | Diakses lewat browser | Axum + Leptos, halaman upload, review, daftar PO |
+| **Berbasis Web** | Diakses lewat browser | Axum 0.7 (HTML dari server) + JSON API: halaman unggah, review, daftar detail PO; tanpa JavaScript di klien (Leptos/WASM ditunda — `docs/16`) |
 
 **Konsekuensi penting:** nilai skripsi ini **bukan** pada "bisa memanggil API LLM", tapi pada
 **rantai pipeline end-to-end + validasi + human-in-the-loop + pengukuran akurasi**.

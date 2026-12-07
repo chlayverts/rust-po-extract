@@ -4,14 +4,14 @@
 
 ```mermaid
 flowchart LR
-    subgraph Client["Browser (Leptos WASM)"]
+    subgraph Client["Browser (HTML dari server, tanpa JS)"]
         U1[Upload PO]
         U2[Review & Koreksi]
         U3[Daftar / Detail PO]
     end
 
-    subgraph Server["po-app (Axum)"]
-        A1[REST/Server Function]
+    subgraph Server["po-app (Axum 0.7)"]
+        A1[Router: halaman HTML + JSON API]
         A2[Job Queue]
         A3[Auth & RBAC]
     end
@@ -92,8 +92,8 @@ berbeda), hasil tiap tahap disimpan agar bisa dianalisis di BAB 5.
 | Keputusan | Pilihan | Alasan | Alternatif yang ditolak |
 |---|---|---|---|
 | Bahasa | **Rust** (edition 2021) | Satu binary, memori kecil, aman; nilai tambah rekayasa | Python (umum, tapi deployment & performa lebih berat) |
-| Web framework | **Axum 0.7** | Async, ringan, kompatibel Leptos SSR, ekosistem `tower` | Actix-web (juga baik, tapi integrasi Leptos lebih mulus di Axum) |
-| Frontend | **Leptos 0.6 (SSR + hydrate)** | Fullstack Rust, komponen reaktif, SEO-friendly karena SSR | HTMX (lebih sederhana tapi kurang "modern" di mata penguji), React (dua bahasa) |
+| Web framework | **Axum 0.7** (`0.7.9` terpasang) | Async, ringan, ekosistem `tower`; satu binary tanpa runtime tambahan | Actix-web (setara; Axum lebih dekat ke `hyper`/`tower` yang sudah dipakai) |
+| Antarmuka | **SSR HTML dari server** (`templates.rs`) + **JSON API** `/api/*`; **tanpa JS/WASM** | Formulir HTML tetap berfungsi tanpa JavaScript, CSP ketat (`script-src 'self'`), uji e2e cukup dengan `curl` | Leptos SSR (menulis ulang ±4 k baris), Leptos WASM (melonggarkan CSP, butuh `trunk`/`wasm-bindgen`, e2e harus Playwright) — **ditunda**, lihat [`docs/16`](16-keputusan-web-axum-ssr.md) |
 | OCR | **Tesseract via `leptess`** | Gratis, offline, native Rust binding, tersedia `ind.traineddata` | PaddleOCR (akurasi tabel lebih baik, tapi butuh sidecar Python), Cloud OCR (biaya + internet) |
 | LLM | **Cloud API dengan trait `LlmProvider`** | Kualitas JSON terbaik, tanpa GPU; abstraksi agar bisa ganti provider saat sidang | Lokal (butuh 8–16 GB RAM, lambat), tanpa abstraksi (terkunci 1 vendor) |
 | DB | **SQLite (dev) → PostgreSQL (produksi opsional)** via `sqlx` | Mudah dibawa saat demo; `sqlx` compile-time query check | ORM berat (Diesel) — `sqlx` lebih transparan untuk skripsi |
@@ -108,23 +108,25 @@ rust-po-extract/
 ├── Cargo.toml                # [workspace]
 ├── crates/
 │   ├── po-core/              # domain + skema + validasi (TANPA I/O, mudah di-unit-test)
-│   ├── po-ingest/            # PDF → image, hashing, deteksi tipe berkas
 │   ├── po-ocr/               # trait OcrEngine + TesseractEngine + MockEngine
 │   ├── po-llm/               # trait LlmProvider + OpenAi/Gemini/Groq + MockProvider
 │   ├── po-db/                # sqlx models, repository, migrasi
-│   └── po-app/               # Axum router, auth, job orchestration (binary utama)
-├── web/                      # Leptos: komponen & halaman (SSR + hydrate)
-├── migrations/               # SQL migrasi
-├── data/                     # uploads, ground-truth (di-.gitignore)
+│   ├── po-auth/              # argon2id, sesi server-side, peran & hak akses
+│   └── po-app/               # Axum 0.7: router, handler HTML + JSON API, auth, orkestrasi job
+│       └── src/web/          # templates.rs (HTML + esc), handlers/, auth_mw.rs, server.rs
 ├── eval/                     # biner evaluasi akurasi (BAB 5)
+├── migrations/               # SQL migrasi
+├── static/                   # (di po-app) app.css — satu-satunya aset klien
+├── data/                     # uploads, ground-truth (di-.gitignore)
 └── docs/
 ```
 
 Aturan dependensi (penting agar kode rapi & mudah dijelaskan):
 
 ```
-po-core  ←  po-ingest, po-ocr, po-llm, po-db, po-app
+po-core  ←  po-ocr, po-llm, po-db, po-app, po-auth, eval
 po-ocr   ←  po-app
+po-auth  ←  po-app
 po-llm   ←  po-app
 po-db    ←  po-app
 ```
@@ -134,16 +136,20 @@ Semua aturan bisnis PO (aritmatika, PPN, parsing tanggal Indonesia) hidup di sin
 
 ## 5. Rancangan Antarmuka (halaman web)
 
-| Halaman | Peran | Isi |
-|---|---|---|
-| `/login` | semua | Login (argon2 hash, session cookie) |
-| `/dashboard` | semua | Statistik: PO bulan ini, menunggu review, akurasi rata-rata |
-| `/po` | staf, admin | Tabel PO + filter status/tanggal/vendor |
-| `/po/new` | staf | Upload berkas → progress OCR/LLM (polling/SSE) |
-| `/po/:id/review` | staf | **Halaman kunci**: form 2 kolom (nilai mesin + confidence vs input koreksi), preview gambar dengan highlight bbox, tombol Approve/Reject |
-| `/po/:id` | semua | Detail PO (read-only) + audit trail |
-| `/suppliers` | admin | Master vendor (auto-suggest dari hasil ekstraksi) |
-| `/settings` | admin | Pilih provider LLM, API key (terenkripsi), prompt template |
+| Halaman | Rute | Peran | Status | Isi |
+|---|---|---|---|---|
+| Dasbor | `/` | semua | ✅ ada | Statistik: PO masuk, menunggu review, prioritas mendesak |
+| Login | `/login` | semua | ✅ ada | argon2id, cookie sesi `HttpOnly`, pembatas percobaan login |
+| Daftar PO | `/po` | staf, admin | ✅ ada | Tabel PO + filter status/prioritas |
+| Detail PO | `/po/:id` | semua | ✅ ada | Nilai final, audit trail, tautan berkas asli |
+| Review | `/po/:id/review` | staf | ✅ ada | **Halaman kunci**: form 2 kolom (nilai mesin + confidence vs koreksi), badge keyakinan, Approve/Reject |
+| Berkas asli | `/po/:id/document` | staf | ✅ ada | Gambar/PDF + kotak bbox hasil OCR |
+| Unggah | `/upload` | staf | ✅ ada | Berkas → SHA-256 → job `queued` (ekstraksi lewat antrean) |
+| Master vendor | `/suppliers` | admin | ⬜ rencana | Auto-suggest vendor dari hasil ekstraksi |
+| Pengaturan | `/settings` | admin | ⬜ rencana | Pilih provider LLM, prompt template |
+
+Catatan: halaman reaktif (drag bbox, sortir tanpa reload) **tidak** ada pada tahap ini —
+keputusan dan pemicunya ada di [`docs/16`](16-keputusan-web-axum-ssr.md).
 
 `/po/:id/review` adalah **bukti human-in-the-loop** untuk BAB 4 — rancang tampilannya dengan
 screenshot yang layak masuk skripsi (confidence badge hijau/kuning/merah, selisih aritmatika
@@ -157,5 +163,6 @@ ditampilkan eksplisit).
 - **Catatan:** Vercel **kurang cocok** untuk aplikasi ini karena butuh proses server jangka panjang
   (Axum + Tesseract native) — bukan platform serverless. Jika tetap ingin ada halaman "profil
   proyek" publik, bisa dideploy terpisah, tapi sistem utamanya di VPS/container.
-- **Keamanan:** API key LLM hanya di server (env var), tidak pernah dikirim ke browser
-  (penting karena Leptos hydrate — jangan expose secret di komponen klien).
+- **Keamanan:** API key LLM hanya di server (env var), tidak pernah dikirim ke browser.
+  Karena tidak ada JavaScript di halaman, tidak ada bundel klien yang bisa membocorkan
+  variabel lingkungan; CSP `script-src 'self'` tetap berlaku ketat.
