@@ -60,6 +60,7 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 
 | Dokumen | Isi |
 |---|---|
+| [`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md) | **Mulai cepat** per OS: Linux/macOS/Windows (WSL2, Docker, PowerShell), peta perintah, pemecahan masalah | Hari pertama, mesin baru |
 | [`docs/01-analisis-judul.md`](docs/01-analisis-judul.md) | Bedah judul, rumusan masalah, batasan, kontribusi, pemetaan bab |
 | [`docs/02-arsitektur-sistem.md`](docs/02-arsitektur-sistem.md) | Arsitektur, alur pipeline, keputusan teknis |
 | [`docs/03-model-data-dan-validasi.md`](docs/03-model-data-dan-validasi.md) | Skema JSON PO, normalisasi, validasi V1–V8, confidence |
@@ -74,6 +75,21 @@ Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan 
 | [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
 | [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
 | [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |
+
+## Mulai Cepat
+
+Panduan per sistem operasi (Linux, macOS, Windows) beserta tabel perintah `make` ↔ perintah
+mentah: **[`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md)**.
+
+```bash
+make setup && make setup-py && make dataset
+cargo build --workspace
+make db-reset && make migrate          # DB lewat migrasi Rust
+PO_PASSWORD='GantiIni123!' make user
+make serve                             # http://localhost:3000
+```
+
+Demo sidang tanpa internet: `make demo` (OCR/LLM mock, database terpisah `demo/demo.db`).
 
 ## Rencana Teknologi
 

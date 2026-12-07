@@ -65,6 +65,16 @@ LLM_MODEL=gpt-4o-mini
 OPENAI_API_KEY=            # JANGAN commit file .env
 ```
 
+> **`po-app` membaca environment, bukan berkas `.env`.** Berkas itu dimuat otomatis hanya oleh
+> `docker compose`; untuk jalur native, muat sendiri sebelum menjalankan perintah:
+>
+> ```bash
+> set -a; source .env; set +a
+> ```
+>
+> Tanpa ini, `.env` hanya berfungsi sebagai dokumentasi: `OCR_ENGINE=tesseract` di dalamnya
+> tidak akan berpengaruh dan server tetap memakai `mock`.
+
 ---
 
 ## 3. Bangun Dataset Sintetis

@@ -11,6 +11,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 
 | File | Isi | Kapan dipakai |
 |---|---|---|
+| [`docs/00-mulai-cepat.md`](00-mulai-cepat.md) | **Mulai cepat per OS** (Linux, macOS, Windows/WSL2/Docker): prasyarat, urutan perintah, peta `make` ↔ perintah mentah, tabel masalah-umum | Hari pertama di mesin baru |
 | [`docs/01-analisis-judul.md`](01-analisis-judul.md) | Bedah judul, latar belakang, rumusan masalah, tujuan, batasan, kontribusi, pemetaan BAB 1–6 | Sekarang — dasar diskusi dengan dosen |
 | [`docs/02-arsitektur-sistem.md`](02-arsitektur-sistem.md) | Arsitektur, diagram alur pipeline, keputusan teknis + alasannya, rancangan crate & halaman | Sebelum menulis kode & BAB 3 |
 | [`docs/03-model-data-dan-validasi.md`](03-model-data-dan-validasi.md) | Skema JSON PO, aturan normalisasi, validasi V1–V8, rumus confidence, pencocokan supplier | Saat menulis BAB 3 & modul `po-core` |
