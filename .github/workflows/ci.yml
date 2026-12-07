@@ -303,8 +303,30 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
+      # Keluaran audit dijadikan **anotasi**, bukan hanya log: log job GitHub
+      # disimpan di blob storage yang tidak selalu dapat diunduh (kasus yang sama
+      # dengan job build), sehingga tanpa anotasi kegagalan hanya terbaca sebagai
+      # "exit 1" tanpa menyebut advisory mana yang memicunya.
       - name: cargo audit
-        run: cargo audit --deny warnings
+        run: |
+          set +e
+          cargo audit --deny warnings > /tmp/audit.log 2>&1
+          status=$?
+          set -e
+          # Rangkuman ke job summary selalu ditulis agar tetap terbaca walau job hijau.
+          {
+            echo "### cargo audit (RUSTSEC)"
+            echo '```'
+            head -n 60 /tmp/audit.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            grep -E "(error|warning|ID:|Crate:|Title:|Solution:|RUSTSEC-|yanked)" /tmp/audit.log \
+              | head -n 40 \
+              | while IFS= read -r l; do echo "::error::audit: $l"; done
+            tail -n 40 /tmp/audit.log
+          fi
+          exit "$status"
 
   # Bagian non-Rust (dataset, skema DB, logika pratinjau web) tetap dijalankan supaya
   # CI juga menjaga bagian yang selama ini diverifikasi lewat `make verify-all`.
