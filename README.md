@@ -3,6 +3,8 @@
 Sistem administrasi pengadaan berbasis web dengan ekstraksi informasi Purchase Order
 menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 
+![Rust](https://img.shields.io/badge/Rust-stable-000000?style=for-the-badge&logo=rust&logoColor=white) ![Tokio](https://img.shields.io/badge/Tokio-1.54.1-000000?style=for-the-badge&logo=tokio&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-3.54-003B57?style=for-the-badge&logo=sqlite&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker_Compose-v2-6172FF?style=for-the-badge&logo=docker&logoColor=white)
+
 > **Judul skripsi:** IMPLEMENTASI LARGE LANGUAGE MODEL DAN OPTICAL CHARACTER RECOGNITION
 > UNTUK EKSTRAKSI INFORMASI PURCHASE ORDER PADA SISTEM ADMINISTRASI PENGADAAN BERBASIS WEB
 
@@ -114,7 +116,7 @@ docs/            dokumen penjelasan & rencana
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 rustup target add wasm32-unknown-unknown
 cargo install cargo-leptos trunk
-cargo install --locked sqlx-cli
+cargo install sqlx-cli   # tanpa `--locked`: sqlx 0.9 tidak lagi menyertakan Cargo.lock
 
 # Tesseract + data bahasa Indonesia
 # Ubuntu/Debian:
