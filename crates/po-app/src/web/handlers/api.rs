@@ -336,40 +336,32 @@ pub async fn submit_review(
         Err(e) => return json_error(e),
     };
 
-    match po_db::repo::update_po_from_review(&state.db, po_id, &patch).await {
-        Ok(changes) => {
-            let job_id = job_id_of(&state, po_id).await;
-            let mut audit_ok = true;
-            for (field, old, new) in &changes {
-                if po_db::repo::insert_audit(
-                    &state.db,
-                    job_id,
-                    Some(po_id),
-                    Some(sess.user_id),
-                    field,
-                    Some(old),
-                    Some(new),
-                    "corrected",
-                )
-                .await
-                .is_err()
-                {
-                    audit_ok = false;
-                }
-            }
-            (
-                StatusCode::OK,
-                Json(json!({
-                    "ok": true,
-                    "po_id": po_id,
-                    "changes": changes.iter().map(|(f, o, n)| json!({
-                        "field": f, "old": o, "new": n
-                    })).collect::<Vec<_>>(),
-                    "audit_written": audit_ok,
-                })),
-            )
-                .into_response()
-        }
+    // Patch dan jejak auditnya satu transaksi: sebelumnya audit ditulis terpisah
+    // setelah commit dan kegagalannya hanya dilaporkan sebagai
+    // `"audit_written": false` pada respons 200 — koreksi tanpa jejak yang terlihat
+    // seperti sukses. Kini kegagalan audit membatalkan patch juga.
+    let job_id = job_id_of(&state, po_id).await;
+    match po_db::repo::update_po_from_review_with_audit(
+        &state.db,
+        po_id,
+        &patch,
+        job_id,
+        Some(sess.user_id),
+        "corrected",
+    )
+    .await
+    {
+        Ok(changes) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "po_id": po_id,
+                "changes": changes.iter().map(|(f, o, n)| json!({
+                    "field": f, "old": o, "new": n
+                })).collect::<Vec<_>>(),
+            })),
+        )
+            .into_response(),
         Err(e) => json_error(WebError::from(e)),
     }
 }

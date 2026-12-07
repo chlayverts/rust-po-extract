@@ -113,13 +113,72 @@ impl LoginLimiter {
 /// `ConnectInfo` hanya tersedia bila server dijalankan lewat `into_make_service_with_connect_info`.
 /// Bila tidak ada, dipakai penanda tetap `"lokal"` — pembatas tetap berlaku, hanya saja
 /// berlaku untuk semua klien sekaligus. Itu pilihan yang sadar: lebih baik terlalu ketat
-/// daripada tanpa batas sama sekali. Nilai `X-Forwarded-For` **tidak** dipakai karena
-/// dapat dipalsukan klien dan justru melumpuhkan pembatasnya.
-fn alamat_klien(cx: &Option<axum::extract::ConnectInfo<std::net::SocketAddr>>) -> String {
+/// daripada tanpa batas sama sekali.
+///
+/// **`X-Forwarded-For`** hanya dibaca bila `TRUST_PROXY=1` (pemasangan di belakang
+/// Caddy/Nginx sendiri, docs/14). Tanpa itu, semua permintaan dari proxy tampak berasal
+/// dari `127.0.0.1`, sehingga **satu** penyerang yang menghabiskan jatah percobaan
+/// mengunci seluruh pengguna di kantor itu — dan sebaliknya, catatan per IP menjadi
+/// tidak berarti. Nilai yang diambil adalah entri **paling kanan**: entri itu ditulis
+/// oleh proxy kita sendiri (entri di kirinya bisa dikarang klien), jadi memakai entri
+/// kiri berarti membiarkan penyerang memilih kunci pembatasnya sendiri.
+///
+/// Saat proxy tidak dipercaya, header diabaikan sepenuhnya — persis seperti sebelumnya.
+pub fn alamat_klien(
+    cx: &Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    trust_proxy: bool,
+    xff: Option<&str>,
+) -> String {
+    if trust_proxy {
+        if let Some(ip) = xff.and_then(entri_xff_terakhir) {
+            return ip;
+        }
+    }
     match cx {
         Some(axum::extract::ConnectInfo(addr)) => addr.ip().to_string(),
         None => "lokal".to_string(),
     }
+}
+
+/// Entri `X-Forwarded-For` paling kanan yang berbentuk alamat IP wajar.
+fn entri_xff_terakhir(xff: &str) -> Option<String> {
+    let kandidat = xff
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .next_back()?;
+    // Bentuk `ip[:port]` (IPv4) atau `[v6]:port`; ambil bagian IP-nya saja.
+    let ip = if let Some(rest) = kandidat.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        kandidat.rsplit_once(':').map(|(h, p)| {
+            if p.chars().all(|c| c.is_ascii_digit()) {
+                h
+            } else {
+                kandidat
+            }
+        }).unwrap_or(kandidat)
+    };
+    let ip = ip.trim();
+    if ip.is_empty()
+        || ip.len() > 64
+        || !ip
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == '.' || c == ':')
+    {
+        return None;
+    }
+    Some(ip.to_string())
+}
+
+/// Kunci pembatas login: satu pasangan (IP, akun).
+///
+/// Bukan IP saja: di belakang satu proxy/NAT, IP saja berarti satu penyerang dapat
+/// mengunci semua orang. Bukan akun saja: itu membocorkan akun mana yang ada (jawaban
+/// berbeda antar-akun) dan membuka *lockout* yang ditargetkan. Pasangan keduanya tetap
+/// membatasi tebakan per akun tanpa memblokir rekan satu kantor.
+pub fn kunci_pembatas(ip: &str, email: &str) -> String {
+    format!("{ip}|{}", email.trim().to_ascii_lowercase())
 }
 
 pub async fn login_form(
@@ -166,10 +225,15 @@ pub async fn login_form(
 pub async fn login_submit(
     State(state): State<AppState>,
     cx: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, WebError> {
-    let ip = alamat_klien(&cx);
+    let xff = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok());
+    let ip = alamat_klien(&cx, state.trust_proxy, xff);
     let email = form.get("email").map(|s| s.trim().to_string()).unwrap_or_default();
+    let kunci = kunci_pembatas(&ip, &email);
     let password = form.get("password").cloned().unwrap_or_default();
     // Log tanpa nilai rahasia: hanya panjang & panjang email. Tanpa jejak ini, kegagalan
     // login di CI tidak dapat dibedakan antara "formulir tidak terurai" dan "sandi salah".
@@ -192,8 +256,8 @@ pub async fn login_submit(
     // Blokir **sebelum** memeriksa kata sandi. Kalau pemeriksaan dilakukan lebih dulu,
     // kata sandi yang kebetulan benar tetap diterima meski IP-nya sudah diblokir — artinya
     // pembatas hanya memperlambat tebakan yang salah, bukan menghentikan percobaan.
-    if state.login_limiter.diblokir(&ip) {
-        tracing::warn!(ip = %ip, "login dari IP yang diblokir ditolak");
+    if state.login_limiter.diblokir(&kunci) || state.login_limiter_ip.diblokir(&ip) {
+        tracing::warn!(ip = %ip, "login dari IP/akun yang diblokir ditolak");
         return Err(WebError::TooManyRequests(
             "Terlalu banyak percobaan masuk. Coba lagi dalam 15 menit.".into(),
         ));
@@ -205,7 +269,8 @@ pub async fn login_submit(
 
     match outcome {
         Ok(ok) => {
-            state.login_limiter.lupakan(&ip);
+            state.login_limiter.lupakan(&kunci);
+            state.login_limiter_ip.lupakan(&ip);
             tracing::info!(user_id = ok.user_id, "sesi dibuat");
             let mut resp = Redirect::to(&next).into_response();
             if let Ok(hv) = session_cookie(&ok.token, SESSION_TTL).parse() {
@@ -214,7 +279,10 @@ pub async fn login_submit(
             Ok(resp)
         }
         Err(err) => {
-            let terbatas = state.login_limiter.catat_gagal(&ip);
+            let terbatas = state.login_limiter.catat_gagal(&kunci);
+            // Agregat per IP: penyemprotan ke banyak akun dari satu alamat tetap berhenti.
+            let terbatas_ip = state.login_limiter_ip.catat_gagal(&ip);
+            let terbatas = terbatas || terbatas_ip;
             tracing::warn!(%err, terbatas, "login ditolak");
             // Pesan seragam: tidak membocorkan apakah akun terdaftar. Setelah batas
             // tercapai, jawabannya **429** — bukan sekadar pesan yang sama — supaya
@@ -410,6 +478,43 @@ mod tests {
         let _ = l.catat_gagal_pada("10.0.0.3", t0);
         l.lupakan("10.0.0.3");
         assert!(!l.catat_gagal_pada("10.0.0.3", t0 + Duration::from_secs(1)));
+    }
+
+    /// Di belakang Caddy semua permintaan datang dari `127.0.0.1`. Tanpa membaca
+    /// `X-Forwarded-For`, satu penyerang mengunci seluruh kantor; dengan membacanya
+    /// tanpa syarat, penyerang memilih sendiri kunci pembatasnya.
+    #[test]
+    fn alamat_klien_hanya_memakai_xff_bila_proxy_dipercaya() {
+        // `ConnectInfo` tidak tersedia di uji unit (router tanpa connect-info):
+        // yang diuji adalah pemilihan sumber alamat, bukan pembacaan socket.
+        let tanpa_peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>> = None;
+        assert_eq!(alamat_klien(&tanpa_peer, false, Some("203.0.113.9")), "lokal");
+        assert_eq!(
+            alamat_klien(&tanpa_peer, true, Some("203.0.113.9")),
+            "203.0.113.9"
+        );
+        // Entri paling kanan yang dipakai: entri kiri bisa dikarang klien.
+        assert_eq!(
+            alamat_klien(&tanpa_peer, true, Some("1.2.3.4, 203.0.113.9")),
+            "203.0.113.9"
+        );
+        // Nilai aneh diabaikan, jatuh ke alamat peer.
+        assert_eq!(alamat_klien(&tanpa_peer, true, Some("<script>")), "lokal");
+        assert_eq!(alamat_klien(&tanpa_peer, true, Some("  ")), "lokal");
+        assert_eq!(alamat_klien(&tanpa_peer, true, None), "lokal");
+    }
+
+    #[test]
+    fn kunci_pembatas_memisahkan_akun_dan_menormalkan_email() {
+        assert_ne!(
+            kunci_pembatas("127.0.0.1", "a@pengadaan.local"),
+            kunci_pembatas("127.0.0.1", "b@pengadaan.local"),
+            "akun berbeda tidak boleh berbagi jatah"
+        );
+        assert_eq!(
+            kunci_pembatas("127.0.0.1", " A@Pengadaan.Local "),
+            kunci_pembatas("127.0.0.1", "a@pengadaan.local")
+        );
     }
 
     #[test]

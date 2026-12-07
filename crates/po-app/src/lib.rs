@@ -39,17 +39,34 @@ pub fn app_state(
     web::AppState::new(db, ocr_engine, llm_model, upload_dir)
 }
 
+/// [`app_state`] dengan kepercayaan `X-Forwarded-For` eksplisit (`TRUST_PROXY=1`).
+///
+/// Dipisah agar uji integrasi tetap memakai jalur default (proxy tidak dipercaya) dan
+/// hanya penyebaran di belakang Caddy/Nginx yang mengubahnya.
+pub fn app_state_dengan_proxy(
+    db: sqlx::SqlitePool,
+    ocr_engine: impl Into<String>,
+    llm_model: impl Into<String>,
+    upload_dir: impl Into<String>,
+    trust_proxy: bool,
+) -> web::AppState {
+    web::AppState::new(db, ocr_engine, llm_model, upload_dir).dengan_trust_proxy(trust_proxy)
+}
+
 /// Jalankan pipeline satu berkas dengan setelan default aplikasi.
 ///
 /// "Default" di sini berarti: ambang keyakinan bawaan `po-core` dan tanggal acuan hari
 /// ini — persis seperti `po-app extract` tanpa argumen tambahan. Tanggal diambil dari
 /// jam lokal karena aturan V2 ("PO tidak boleh bertanggal masa depan berlebihan")
-/// memang bergantung pada hari berjalan.
+/// memang bergantung pada hari berjalan. `prompt_version` wajib diisi pemanggil
+/// (mis. `"v2"` untuk uji dengan provider mock yang mengabaikan template) agar baris
+/// `extraction_jobs.prompt_version` jujur; CLI meneruskan nilai `--prompt` aslinya.
 pub async fn run_job(
     pool: &sqlx::SqlitePool,
     file: &Path,
     ocr: &dyn OcrEngine,
     llm: &dyn LlmProvider,
+    prompt_version: &str,
 ) -> Result<JobOutcome, PipelineError> {
     pipeline::run_job(
         pool,
@@ -58,6 +75,7 @@ pub async fn run_job(
         llm,
         Thresholds::default(),
         chrono::Local::now().date_naive(),
+        prompt_version,
     )
     .await
 }

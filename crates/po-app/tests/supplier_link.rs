@@ -116,7 +116,7 @@ async fn po_hasil_ekstraksi_tertaut_ke_supplier_yang_cocok() {
     // Galat pipeline **dicetak**, bukan hanya di-`expect`: anotasi CI memotong pesan
     // panjang, dan tanpa sebab yang spesifik satu-satunya cara mengetahuinya adalah
     // mengunduh log job — yang tidak selalu bisa dari sandbox.
-    let hasil = match po_app::run_job(&pool, &berkas, &*ocr, &*llm).await {
+    let hasil = match po_app::run_job(&pool, &berkas, &*ocr, &*llm, "v2").await {
         Ok(v) => v,
         Err(e) => panic!("pipeline gagal: {e:?}"),
     };

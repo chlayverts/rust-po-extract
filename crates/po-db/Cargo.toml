@@ -22,3 +22,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "macros",
     "migrate",
 ] }
+
+[dev-dependencies]
+# Uji `connect()` perlu runtime async; `rt-multi-thread` cukup untuk satu koneksi.
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

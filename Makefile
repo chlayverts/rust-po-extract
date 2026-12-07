@@ -19,7 +19,8 @@ help:
 	@echo "  Dataset & database"
 	@echo "    make dataset          bangun 200 dokumen PO sintetis (+ manifest, seed SQL)"
 	@echo "    make dataset-verify   periksa aritmatika, kelengkapan, & aturan V1-V8"
-	@echo "    make db               bangun db/app.db dari skema + seed"
+	@echo "    make db               bangun db/app.db dari skema + seed (untuk verifikasi)"
+	@echo "    make db-reset         hapus db/app.db (wajib sebelum 'make migrate' bila DB dibuat 'make db')"
 	@echo "    make db-verify        periksa paritas skema + konsistensi isi database"
 	@echo ""
 	@echo "  Uji"
@@ -121,6 +122,15 @@ dataset-verify:
 .PHONY: db
 db:
 	python3 tools/db/init_sqlite.py
+
+# Hapus database yang dibangun dari skema (jalur Python). Aplikasi memakai migrasi Rust;
+# berkas hasil `make db` tidak punya `_sqlx_migrations`, sehingga `po-app migrate` akan
+# mencoba menjalankan 0001 di atas tabel yang sudah ada dan gagal dengan pesan yang
+# membingungkan. Target ini membuat jalan keluarnya satu perintah.
+.PHONY: db-reset
+db-reset:
+	rm -f db/app.db db/app.db-wal db/app.db-shm
+	@echo "✔ db/app.db dihapus. Jalankan 'make migrate' untuk membangunnya lewat migrasi Rust."
 
 .PHONY: db-verify
 db-verify:

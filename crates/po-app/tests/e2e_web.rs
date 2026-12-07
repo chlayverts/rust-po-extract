@@ -274,7 +274,7 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
         .expect("provider LLM mock");
     // `as_ref()` pada `Box<dyn Trait>` ambigu: ia memilih `AsRef`/`Borrow`, bukan
     // `Deref`. Deref eksplisit (`&*`) memberi `&dyn Trait` yang diminta `run_job`.
-    let outcome = po_app::run_job(&pool, &stored, &*ocr, &*llm)
+    let outcome = po_app::run_job(&pool, &stored, &*ocr, &*llm, "v2")
         .await
         .expect("pipeline berjalan sampai selesai");
 
@@ -710,6 +710,96 @@ async fn siapkan_staf(nama: &str) -> (Router, sqlx::SqlitePool, std::path::PathB
     .expect("akun staf QA");
     let cookie = login(&app, &pool, "qa@pengadaan.local", "qa-rahasia-123").await;
     (app, pool, dir, cookie)
+}
+
+/// POST dari situs lain harus ditolak (CSRF), sedangkan dari aplikasi sendiri lolos.
+///
+/// Sebelumnya hanya cookie `SameSite=Lax` yang menahan; tidak ada pemeriksaan `Origin`
+/// sama sekali, sehingga permintaan yang membawa cookie sesi tetap diproses.
+#[tokio::test]
+async fn permintaan_pengubah_data_dari_situs_lain_ditolak() {
+    let (app, _pool, dir, cookie) = siapkan_staf("csrf").await;
+
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/logout")
+        .header(header::COOKIE, &cookie)
+        .header(header::HOST, "app.local")
+        .header(header::ORIGIN, "https://jahat.example");
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::empty()).expect("request"))
+        .await
+        .expect("router menjawab");
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "POST lintas-situs harus ditolak"
+    );
+
+    // Dari aplikasi sendiri: tetap diproses (302 ke /login).
+    req = Request::builder()
+        .method(Method::POST)
+        .uri("/logout")
+        .header(header::COOKIE, &cookie)
+        .header(header::HOST, "app.local")
+        .header(header::ORIGIN, "https://app.local");
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::empty()).expect("request"))
+        .await
+        .expect("router menjawab");
+    assert!(
+        resp.status().is_redirection(),
+        "POST dari asal sendiri harus diproses (dapat {})",
+        resp.status()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Unggahan ulang berkas yang sama tidak boleh menambah baris `attachments`, dan
+/// catatan operator harus benar-benar tersimpan.
+///
+/// Sebelum perbaikan: setiap unggahan menambah baris baru (berkas isi sama tampil
+/// berkali-kali di antrean, pratinjau bisa menunjuk salinan salah), dan `note` hanya
+/// dicetak sekali di halaman konfirmasi lalu dibuang — hilang tanpa jejak.
+#[tokio::test]
+async fn unggahan_ulang_tidak_menggandakan_lampiran_dan_catatan_tersimpan() {
+    let (app, pool, dir, cookie) = siapkan_staf("unggah-ulang").await;
+    let pdf = synthetic_pdf();
+
+    for _ in 0..2 {
+        let (ctype, body) = multipart_file("PO Kembar.pdf", "application/pdf", &pdf);
+        let (status, _, html) = send(
+            &app,
+            Method::POST,
+            "/upload",
+            Some(&cookie),
+            Some((ctype, body)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "unggah diterima: {html}");
+    }
+
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(n, 1, "isi yang sama hanya boleh tercatat sekali");
+
+    let (note,): (Option<String>,) =
+        sqlx::query_as("SELECT note FROM attachments ORDER BY id ASC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("catatan lampiran");
+    assert_eq!(
+        note.as_deref(),
+        Some("uji e2e"),
+        "catatan dari formulir harus tersimpan di database, bukan hanya dicetak"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `?page=` berasal dari pengguna. Nilai raksasa pernah membuat `(page-1)*per_page`

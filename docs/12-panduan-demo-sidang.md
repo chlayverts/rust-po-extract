@@ -156,3 +156,67 @@ sungguhan padahal mock. Satu ketahuan, seluruh kredibilitas hilang.
 - [ ] Tab GitHub Actions & `docs/bab5/bab5-bahan.md` sudah terbuka
 - [ ] `demo-sidang.mp4` ada di desktop
 - [ ] Laptop tidak sleep, charger tersambung, notifikasi dimatikan
+
+---
+
+## 9. Uji coba terbatas (pilot) — berbeda dari demo sidang
+
+Demo memakai OCR/LLM `mock` dan satu akun. **Uji coba** berarti pengguna nyata memasukkan
+PO nyata, jadi tiga hal berikut wajib diperiksa lebih dulu.
+
+### 9.1 Prasyarat teknis
+
+```bash
+# 1. Database aplikasi dibangun lewat migrasi (bukan `make db` dari skema)
+make db-reset && make migrate          # hapus lalu bangun ulang; aman untuk DB baru
+po-app check                           # pastikan semua tabel ada
+
+# 2. Alat OCR nyata
+tesseract --version && pdftotext -v    # keduanya harus ada (Poppler untuk PDF)
+# .env: OCR_ENGINE=tesseract  TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
+po-app doctor                          # semua baris harus ✔ (exit 0)
+
+# 3. Provider LLM nyata
+# .env: LLM_PROVIDER=openai  LLM_MODEL=gpt-4o-mini  OPENAI_API_KEY=sk-...
+po-app extract <satu-berkas-uji>.pdf --json   # sekali, sebelum pengguna masuk
+```
+
+### 9.2 Konfigurasi yang mudah terlupa
+
+| Setelan | Nilai untuk uji coba | Bila salah |
+|---|---|---|
+| `COOKIE_SECURE` | `1` bila dilayani lewat HTTPS | cookie `Secure` di HTTP polos ditolak peramban → login tampak berhasil lalu logout |
+| `TRUST_PROXY` | `1` **hanya** bila di belakang Caddy/Nginx milik sendiri | bila port 3000 terbuka langsung: header `X-Forwarded-For` dapat dikarang, pembatas login tidak berarti |
+| `BIND_ADDR` | `127.0.0.1:3000` bila ada proxy | tanpa proxy, port terbuka menganggur di jaringan |
+| Akun | `po-app create-user` (jangan pakai akun contoh `db/seed.sql`) | kata sandi contoh tidak dapat dipakai masuk, tetapi akunnya tetap ada |
+| `UPLOAD_DIR` | folder yang di-*backup* | unggahan hilang saat pembersihan |
+
+### 9.3 Batas yang harus disampaikan ke pengguna uji coba
+
+Ini bukan daftar "belum selesai", melainkan batas yang sudah diketahui dan diuji:
+
+- **Keputusan akhir hanya oleh manusia.** Tidak ada jalur otomatis ke status `approved`;
+  PO yang skornya tinggi tetap masuk antrean tinjauan (`auto_accepted` hanya menandai
+  keyakinan mesin).
+- **Ekstraksi berjalan dari antrean**, bukan di dalam request unggah. Setelah mengunggah,
+  jalankan `make queue` (atau worker `extract-queue`); tanpa itu dokumen tetap `queued`.
+- **Pembatas login disimpan di memori proses** — satu container aman; banyak replika
+  memerlukan penyimpanan bersama.
+- **CSRF dijaga lewat `Origin`/`Referer`/`Sec-Fetch-Site`**, bukan token per-formulir.
+  Klien non-peramban (curl/API) yang mengirim cookie sesi tidak terkena pemeriksaan ini.
+- **Belum ada antivirus** pada unggahan: validasi hanya ekstensi + tanda tangan isi berkas.
+- **`chrono` berstatus *unmaintained* di RUSTSEC** (bukan kerentanan); pengecualiannya
+  tercatat di `audit.toml` beserta rencana migrasi.
+- **Belum ada rate limit umum** di lapisan web (hanya login). Jangan buka ke internet tanpa
+  proxy yang membatasi.
+
+### 9.4 Yang harus disiapkan sebelum hari pertama
+
+1. **Backup** `db/app.db` + `UPLOAD_DIR` (SQLite: salin berkasnya saat server berhenti,
+   atau `.backup`).
+2. Satu akun per peran: `staf` (boleh mengoreksi & memutuskan) dan `pimpinan`
+   (hanya melihat) — RBAC sudah diuji e2e.
+3. Satu berkas PO uji yang sudah diekstrak lebih dulu, sebagai pembanding bila hasil
+   pengguna pertama terasa aneh.
+4. Tempat mencatat temuan: nomor PO, jam, dan apa yang diharapkan vs yang muncul — ini
+   bahan BAB 5/6 dan dasar perbaikan berikutnya.

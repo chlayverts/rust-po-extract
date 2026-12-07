@@ -174,11 +174,17 @@ pub async fn review_form(
             esc(msg)
         ));
     }
+    // `?err=` berasal dari URL dan tidak boleh dirender apa adanya: tautan
+    // `…/review?err=<kalimat meyakinkan>` akan tampil sebagai pesan resmi sistem
+    // (bahan phishing). Sama seperti halaman login, alamat hanya memuat **kode**
+    // yang dipetakan ke kalimat tetap; kode asing → tidak ada banner.
     if let Some(err) = params.get("err") {
-        body.push_str(&format!(
-            "<div class=\"flash bad\" role=\"alert\">{}</div>",
-            esc(err)
-        ));
+        if let Some(msg) = pesan_galat_review(err) {
+            body.push_str(&format!(
+                "<div class=\"flash bad\" role=\"alert\">{}</div>",
+                esc(msg)
+            ));
+        }
     }
 
     if read_only {
@@ -318,7 +324,20 @@ pub async fn review_form(
     )))
 }
 
-/// Satu baris field: label, nilai mesin, input koreksi.
+/// Kode pesan galat yang dikenali di halaman review.
+///
+/// Lihat pemakaian di [`review_form`]: `?err=` berasal dari URL, jadi hanya kode
+/// yang dipetakan ke kalimat tetap ini yang boleh tampil. Kode asing → `None`
+/// (tidak ada banner), bukan teks penyerang yang dirender.
+fn pesan_galat_review(kode: &str) -> Option<&'static str> {
+    match kode {
+        "simpan" => Some("Koreksi tidak dapat disimpan. Periksa kembali isian formulir."),
+        "keputusan" => Some("Keputusan tidak dapat disimpan. PO mungkin sudah diputuskan."),
+        "sesi" => Some("Sesi berakhir. Silakan masuk lagi."),
+        _ => None,
+    }
+}
+
 /// Label dasar penetapan prioritas, dipakai di halaman tinjauan.
 fn priority_basis(source: Option<&str>) -> &'static str {
     match po_core::PrioritySource::from_db(source) {
@@ -469,23 +488,18 @@ pub async fn review_submit(
         return Ok(Redirect::to(&format!("/po/{po_id}/review")).into_response());
     }
 
-    let changes = po_db::repo::update_po_from_review(&state.db, po_id, &patch).await?;
-
-    // Catat tiap perubahan nyata sebagai entri audit.
+    // Patch dan jejak auditnya ditulis dalam satu transaksi: koreksi tanpa jejak
+    // tidak dapat dipakai menghitung akurasi final untuk BAB 5.
     let job_id = latest_job(&state, po_id).await?.map(|j| j.id);
-    for (field, old, new) in &changes {
-        po_db::repo::insert_audit(
-            &state.db,
-            job_id,
-            Some(po_id),
-            Some(sess.user_id),
-            field,
-            Some(old),
-            Some(new),
-            "corrected",
-        )
-        .await?;
-    }
+    let changes = po_db::repo::update_po_from_review_with_audit(
+        &state.db,
+        po_id,
+        &patch,
+        job_id,
+        Some(sess.user_id),
+        "corrected",
+    )
+    .await?;
 
     tracing::info!(
         po_id,
@@ -776,31 +790,20 @@ pub async fn approve(
         )));
     }
 
-    // Status diubah **sebelum** audit ditulis: kalau penulisan audit gagal, pengguna
-    // melihat galat tetapi statusnya sudah berubah tanpa jejak. Urutan sebaliknya lebih
-    // buruk, karena jejak audit akan mencatat keputusan yang tidak pernah tersimpan.
-    // Karena itu kegagalan audit setelah status berubah dicatat sebagai galat internal
-    // yang eksplisit — bukan diabaikan diam-diam.
-    po_db::repo::set_status(&state.db, po_id, status).await?;
-
+    // Status dan jejak auditnya ditulis dalam satu transaksi: keputusan tanpa jejak
+    // tidak dapat dihitung ulang untuk BAB 5, dan jejak tanpa status yang berubah
+    // sama buruknya. Keduanya commit bersama atau tidak sama sekali.
     let job_id = latest_job(&state, po_id).await?.map(|j| j.id);
-    if let Err(e) = po_db::repo::insert_audit(
+    po_db::repo::set_status_with_audit(
         &state.db,
+        po_id,
+        status,
         job_id,
-        Some(po_id),
         Some(sess.user_id),
-        "status",
-        Some(&po.status),
-        Some(status),
+        &po.status,
         action,
     )
-    .await
-    {
-        tracing::error!(po_id, error = %e, "status berubah tetapi audit gagal ditulis");
-        return Err(WebError::Internal(format!(
-            "status PO berubah menjadi '{status}', tetapi jejak audit gagal ditulis: {e}"
-        )));
-    }
+    .await?;
 
     tracing::info!(
         po_id,

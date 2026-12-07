@@ -313,3 +313,84 @@ GitHub sampai GitHub memungut sampah (*garbage collection*), yang biasanya terja
 beberapa waktu setelah *force-push*. Clone atau fork yang dibuat sebelum penulisan ulang
 tetap memiliki data itu. Untuk menghapusnya sepenuhnya, hubungi GitHub Support agar objek
 lama dibersihkan, dan perbarui clone/fork yang ada.
+
+---
+
+## 8. Putaran perbaikan lanjutan — 2026-12-07
+
+Audit ulang setelah checkpoint §4 menemukan 10 masalah lagi. Semua diperbaiki di branch
+`arena/0408d5ec-rust-po-extract`, masing-masing dengan uji regresi. Angka CI untuk
+putaran ini **belum** ada saat dokumen ini ditulis: sandbox pengembangan tidak memiliki
+toolchain Rust, jadi yang dijalankan di sini hanya `make verify-all` (lulus, 78 aturan
+deploy + seluruh pemeriksaan dataset/skema). Status uji Rust menunggu workflow `rust-ci`
+pada commit ini.
+
+| # | Tingkat | Temuan | Perbaikan | Bukti |
+|---|---|---|---|---|
+| 1 | **Tinggi** | `--prompt v1` dimuat lalu **dibuang**: provider dibangun lewat `provider_from_config` (tanpa template), sementara `extraction_jobs.prompt_version` di-hardcode `"v2"`. Perbandingan E2 lewat CLI diam-diam mengukur prompt yang sama, dan provenance di database salah | Template disuntikkan lewat `provider_from_config_with_prompt`; versi prompt diteruskan ke `run_job` dan dicatat apa adanya | `e2e_web`/`supplier_link` memanggil `run_job(..., "v2")`; `run_job` menerima `prompt_version` |
+| 2 | **Tinggi** | Aturan **V8** (nomor PO duplikat) tidak pernah menyala: `ValidationContext::new(today)` tanpa `existing_po_number`, dan `repo::find_po_number` tidak punya pemanggil | Nomor hasil normalisasi diintip lalu dicari di database sebelum validasi; konteks dibangun dengan `with_existing_po_number` | uji V8 di `po-core/src/validate.rs`; jalur pipeline memakai konteks lengkap |
+| 3 | **Tinggi** | Tidak ada pemeriksaan asal pada POST: keputusan tinjauan dapat dikirim dari situs lain dengan cookie korban (CSRF), hanya bergantung `SameSite=Lax` | Middleware `csrf_guard`: `Sec-Fetch-Site`, `Origin`, lalu `Referer` harus cocok dengan `Host`; asal asing → **403** | `permintaan_pengubah_data_dari_situs_lain_ditolak`, `asal_lintas_situs_ditolak` |
+| 4 | Sedang | Pembatas login berjalan per IP dari `ConnectInfo`. Di belakang Caddy semua permintaan berasal dari `127.0.0.1`, sehingga satu penyerang mengunci **seluruh** pengguna | Kunci menjadi (IP + akun) dengan agregat per IP (batas 50); `TRUST_PROXY=1` membuat aplikasi membaca entri **paling kanan** `X-Forwarded-For` | `alamat_klien_hanya_memakai_xff_bila_proxy_dipercaya`, `kunci_pembatas_memisahkan_akun_dan_menormalkan_email` |
+| 5 | Sedang | Direktori sementara bersama `po-raster-{pid}`/`po-pre-{pid}`: halaman job yang gagal tertinggal dan tercampur ke teks job berikutnya | Direktori unik per job + `TempDirGuard` yang membersihkan pada semua jalur keluar | `direktori_sementara_selalu_unik` |
+| 6 | Sedang | `MAX_PAGES`/`check_page_count` tidak pernah dipanggil: PDF 100 halaman tetap dirasterisasi penuh dan dikirim ke LLM | Batas 15 halaman ditegakkan sebelum rasterisasi/OCR, dengan kode `E6-TOO-MANY-PAGES` | `batas_halaman_ditegakkan_sebelum_rasterisasi` |
+| 7 | Sedang | Jejak audit ditulis **setelah** commit perubahan: kegagalan audit meninggalkan data berubah tanpa jejak; API bahkan menjawab `200 {"ok":true,"audit_written":false}` | `set_status_with_audit` dan `update_po_from_review_with_audit` menulis data + audit dalam satu transaksi | uji e2e audit; kunci `audit_written` dihapus dari API |
+| 8 | Sedang | Deserialisasi keluaran LLM terlalu ketat: satu nominal berbentuk `"1.500.000"` atau qty `"10"` menggagalkan **seluruh** dokumen | Deserializer lenient (`coerce_i64/f64/u32`, item rusak dilewati, supplier string diterima); nilai tak terbaca menjadi `null` dan ditangani validasi | `satu_field_salah_tipe_tidak_menggugurkan_seluruh_dokumen`, `field_tak_terpahami_menjadi_none_bukan_error`, `supplier_string_diterima_sebagai_nama`, `item_rusak_dilewati_item_baik_tetap_dipakai` |
+| 9 | Rendah | `review?err=` merender kalimat apa pun dari URL (pola yang sama dengan login yang sudah diperbaiki) | Hanya **kode** yang dipetakan ke kalimat tetap; kode asing tidak menampilkan apa pun | `pesan_galat_review` + uji whitelist pola login |
+| 10 | Sedang | Catatan unggahan hanya dicetak sekali lalu dibuang; unggahan ulang berkas yang sama menambah baris `attachments` (antrean ganda, pratinjau bisa menunjuk salinan salah); penyimpanan memakai `exists()` lalu `write` (balapan) | Kolom `attachments.note` (migrasi 0004) + dedupe per SHA-256 + `create_new` saat menyimpan berkas | `unggahan_ulang_tidak_menggandakan_lampiran_dan_catatan_tersimpan` |
+
+Tambahan di luar daftar di atas:
+
+- **Retry & timeout satu jalur**: `send_with_retry` dipakai OpenAI **dan** Gemini (sebelumnya
+  Gemini gagal pada 429 pertama), dengan timeout keras via `tokio::time::timeout` sehingga klien
+  tanpa timeout bawaan tetap tidak menggantung.
+- **WAL**: `connect()` memakai `journal_mode=WAL` + `synchronous=NORMAL`, supaya server web dan
+  worker `extract-queue` dapat memakai satu berkas database tanpa saling mengunci.
+- **`cargo audit` memblokir** di CI (job `audit`, `--deny warnings`), bukan hanya fmt/clippy
+  sebagai penasihat.
+- **`SECURITY.md`** tidak lagi templat GitHub: berisi versi yang didukung, kanal pelaporan,
+  target waktu respons, dan daftar hal di luar model ancaman.
+
+### Versi dependensi: apa yang dinaikkan dan apa yang sengaja ditunda
+
+Dinaikkan pada putaran ini (semua tersedia di `Cargo.lock`/berkas CI):
+
+| Bagian | Sebelum | Sesudah |
+|---|---|---|
+| GitHub Actions `checkout` / `setup-python` / `upload-artifact` | v5 / v6 / v4 | v7.0.1 / v7.1.0 / v7.0.2 |
+| Batas bawah Python (`tools/requirements.txt`) | Pillow ≥10, reportlab ≥4.0, pypdf ≥4, matplotlib ≥3.8 | Pillow ≥11, reportlab ≥4.2, pypdf ≥5, matplotlib ≥3.9 |
+| Basis image Docker | `bookworm` (Debian 12) | `trixie` (Debian 13) |
+| Pemeriksaan kerentanan | tidak ada (advisory manual) | job `audit` (`cargo audit --deny warnings`) yang **memblokir** |
+
+`Cargo.lock` sendiri sudah memakai rilis patch terbaru untuk seluruh 302 paket
+(axum 0.7.9, tokio 1.54.1, serde 1.0.229, sqlx 0.9.1, chrono 0.4.45, clap 4.6.10,
+reqwest 0.12.28, argon2 0.5.3, thiserror 2.0.21).
+
+Tiga **kenaikan mayor** sengaja **tidak** dikerjakan di putaran ini karena masing-masing
+memerlukan perubahan kode yang harus dibuktikan compiler, dan sandbox pengembangan tidak
+memiliki toolchain Rust:
+
+- **axum 0.7 → 0.8**: sintaks rute berubah (`/po/:id` → `/po/{id}`) dan ekstraktor
+  `Option<ConnectInfo<_>>` memerlukan trait `OptionalFromRequestParts`; keduanya menyentuh
+  setiap rute dan handler login.
+- **reqwest 0.12 → 0.13**: perlu penyesuaian fitur TLS dan tipe respons.
+- **rand 0.8 → 0.9/0.10**: `thread_rng`/`fill_bytes` berubah nama; dipakai `po-auth` untuk
+  token sesi.
+
+Tidak ada advisory RUSTSEC yang menimpa versi yang dipakai sekarang (job `audit` akan
+menggagalkan build bila muncul). Kenaikan mayor dikerjakan sebagai perubahan tersendiri
+yang divalidasi CI, bukan dicampur ke perbaikan bug.
+
+### `cargo audit` dan satu pengecualian yang tercatat
+
+Status pemeriksaan dependensi pada putaran ini (dihitung dari `Cargo.lock` 302 paket
+terhadap basis data RustSec):
+
+- **kerentanan: 0**;
+- **advisory informasional: 1** — `RUSTSEC-2026-0543` (`chrono` dinyatakan
+  *unmaintained*, bukan kerentanan).
+
+Karena job `audit` memakai `--deny warnings`, advisory informasional itu akan
+menggagalkan build. Pengecualiannya ditulis eksplisit di `audit.toml` beserta alasan
+dan rencana keluarnya (migrasi `NaiveDate` → `jiff`/`time`), **bukan** dengan
+melonggarkan job. Konsekuensinya jelas: advisory baru apa pun — termasuk kerentanan
+pada `chrono` sendiri — tetap menggagalkan CI sampai ditangani.

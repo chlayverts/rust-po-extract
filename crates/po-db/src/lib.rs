@@ -28,10 +28,19 @@ pub const DEFAULT_URL: &str = "sqlite://db/app.db";
 pub async fn connect(database_url: &str) -> Result<SqlitePool, DbError> {
     // `create_if_missing` penting untuk pengalaman pertama kali menjalankan aplikasi
     // di laptop dosen/penguji: tanpa ini, `sqlite://db/app.db` gagal karena file tidak ada.
+    //
+    // **WAL**: server web dan worker `extract-queue` membuka file database yang sama
+    // (docs/12). Dengan jurnal `delete` bawaan, penulis mengunci seluruh pembaca, dan
+    // worker yang menyimpan PO selama satu request web membuat halaman itu menunggu —
+    // atau gagal `SQLITE_BUSY` bila melewati `busy_timeout`. WAL memisahkan pembaca dari
+    // penulis, dan `synchronous=NORMAL` tetap aman untuk WAL (commit tidak kehilangan
+    // data pada crash proses; hanya crash listrik yang bisa membuang transaksi terakhir).
     let options = SqliteConnectOptions::from_str(database_url)
         .map_err(|e| DbError::Config(format!("DATABASE_URL tidak valid: {e}")))?
         .create_if_missing(true)
         .foreign_keys(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
         .busy_timeout(std::time::Duration::from_secs(10));
 
     let pool = SqlitePoolOptions::new()
@@ -54,4 +63,37 @@ pub async fn connect_memory() -> Result<SqlitePool, DbError> {
         .await?;
     migrate::run_migrations(&pool).await?;
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Server web dan worker berbagi satu file database. Dengan jurnal `delete`
+    /// (bawaan SQLite), penulis mengunci pembaca sehingga request web bisa gagal
+    /// `SQLITE_BUSY` saat worker menyimpan PO. Regression: `connect()` wajib
+    /// mengaktifkan WAL.
+    #[tokio::test]
+    async fn koneksi_file_memakai_wal() {
+        let dir = std::env::temp_dir().join(format!("po-db-wal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("direktori uji");
+        let path = dir.join("uji.db");
+        let url = format!("sqlite://{}", path.display());
+
+        let pool = connect(&url).await.expect("koneksi file");
+        let (mode,): (String,) = sqlx::query_as("PRAGMA journal_mode")
+            .fetch_one(&pool)
+            .await
+            .expect("baca journal_mode");
+        assert_eq!(mode.to_lowercase(), "wal", "jurnal harus WAL, dapat {mode}");
+
+        let (sync,): (i64,) = sqlx::query_as("PRAGMA synchronous")
+            .fetch_one(&pool)
+            .await
+            .expect("baca synchronous");
+        assert_eq!(sync, 1, "synchronous NORMAL (1) aman untuk WAL");
+
+        pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

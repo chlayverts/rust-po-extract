@@ -131,14 +131,18 @@ Ini bukan teori; semuanya terbaca dari kode sekarang.
    tidak dapat mengetahui apakah dirinya di balik TLS, dan pada demo HTTP lokal cookie
    `Secure` dibuang peramban — login akan tampak berhasil lalu langsung logout. Di VPS
    dengan Caddy/Nginx: **setel `COOKIE_SECURE=1`**.
-2. **Pembatasan percobaan login sudah ada** — 10 kegagalan per alamat IP dalam jendela
-   15 menit, dijawab `429` (`LoginLimiter` di `handlers/auth.rs`), dan diperiksa **sebelum**
-   kata sandi diverifikasi. Batas ini disimpan di memori proses: cukup untuk satu container,
-   tetapi bila dijalankan lebih dari satu replika, pembatasnya harus dipindah ke Redis.
-   Alamat IP diambil dari `ConnectInfo` (bukan `X-Forwarded-For`, yang dapat dipalsukan) —
-   artinya di balik proxy semua permintaan tampak berasal dari IP proxy, sehingga batasnya
-   berlaku untuk semua pengguna sekaligus. Itu pilihan yang sadar: lebih baik terlalu ketat
-   daripada tanpa batas sama sekali.
+2. **Pembatasan percobaan login sudah ada** — 10 kegagalan per (alamat IP **+ akun**) dalam
+   jendela 15 menit, dijawab `429` (`LoginLimiter` di `handlers/auth.rs`), dan diperiksa
+   **sebelum** kata sandi diverifikasi. Batas ini disimpan di memori proses: cukup untuk satu
+   container, tetapi bila dijalankan lebih dari satu replika, pembatasnya harus dipindah ke
+   Redis.
+   Alamat IP diambil dari `ConnectInfo`, atau dari entri **paling kanan**
+   `X-Forwarded-For` bila `TRUST_PROXY=1` (bawaan `docker-compose.yml`). Entri paling kanan
+   dipilih karena ditulis oleh proxy kita sendiri; entri di kirinya bisa dikarang klien.
+   Karena kuncinya pasangan IP+akun (ditambah agregat per IP dengan batas jauh lebih longgar),
+   satu penyerang tidak dapat mengunci rekan satu kantor — masalah yang muncul bila kuncinya
+   hanya IP di belakang proxy, ketika semua permintaan tampak berasal dari `127.0.0.1`.
+   Jangan setel `TRUST_PROXY=1` bila port 3000 terbuka langsung ke internet.
 3. **`db/seed.sql` memuat akun contoh.** Berkas itu sengaja tidak ikut ke image produksi
    (dan `tools/ci/cek_docker.py` menjaga agar tidak ada yang menambahkannya). Akun dibuat
    lewat `create-user`.

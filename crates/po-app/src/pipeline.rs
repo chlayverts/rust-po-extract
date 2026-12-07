@@ -256,6 +256,13 @@ pub struct JobOutcome {
 ///
 /// Langkahnya mengikuti alur di `docs/02` §2 dan setiap perpindahan status dicatat,
 /// sehingga operator dapat melihat job "macet" di tahap mana.
+///
+/// `prompt_version` adalah versi template prompt yang benar-benar dipakai pemanggil
+/// (mis. `v1`/`v2` dari `--prompt`). Ia dicatat apa adanya ke
+/// `extraction_jobs.prompt_version` agar eksperimen E2 dapat ditelusuri. Sebelumnya
+/// nilai ini di-hardcode `"v2"` di sini sementara CLI memuat template lain tanpa
+/// menyuntikkannya ke provider — baris database mengklaim prompt yang tidak pernah
+/// dipakai, dan perbandingan E2 lewat CLI diam-diam mengukur prompt yang sama.
 pub async fn run_job(
     pool: &sqlx::SqlitePool,
     file: &Path,
@@ -263,6 +270,7 @@ pub async fn run_job(
     llm: &dyn LlmProvider,
     thresholds: Thresholds,
     today: NaiveDate,
+    prompt_version: &str,
 ) -> Result<JobOutcome, PipelineError> {
     let started = Instant::now();
 
@@ -299,7 +307,9 @@ pub async fn run_job(
         Err(e) => {
             let msg = e.to_string();
             po_db::repo::finish_job(pool, job_id, "failed", None, None, Some(&msg)).await?;
-            return Err(PipelineError::Ocr(msg));
+            // Varian asli dipertahankan: penolakan E6 (mis. halaman berlebih) bukan
+            // kegagalan OCR, dan operator berhak melihat kode yang dapat ditindaklanjuti.
+            return Err(e);
         }
     };
 
@@ -353,7 +363,7 @@ pub async fn run_job(
         job_id,
         &output.provider,
         &output.model,
-        "v2",
+        prompt_version,
         &output.raw,
         output.tokens_used,
         output.latency_ms,
@@ -361,7 +371,25 @@ pub async fn run_job(
     .await?;
 
     // 4. Normalisasi → validasi → skor
-    let ctx = ValidationContext::new(today);
+    //
+    // Aturan V8 (duplikat nomor PO) butuh nomor yang sudah ada di database *sebelum*
+    // validasi berjalan, karena temuannya memengaruhi skor dan keputusan. Dulu
+    // `ctx` dibangun tanpa nomor itu sehingga V8 tidak pernah menyala di jalur
+    // produksi; duplikat baru ketahuan dari constraint UNIQUE saat `insert_po`,
+    // yang membuang PO tanpa temuan V8, tanpa penalti skor, dan tanpa alasan yang
+    // terlihat operator. Nomor diintip dari JSON LLM di sini (parse kedua yang
+    // murah) agar konteks validasi lengkap sejak awal.
+    let existing_po_number = match parse_llm_json(&output.raw) {
+        Ok(raws) => match raws.normalize().po_number {
+            Some(n) => match po_db::repo::find_po_number(pool, &n).await {
+                Ok(Some(_)) => Some(n),
+                _ => None,
+            },
+            None => None,
+        },
+        Err(_) => None,
+    };
+    let ctx = ValidationContext::new(today).with_existing_po_number(existing_po_number);
     // Teks OCR ikut diberikan: label SEGERA biasanya hanya ada di teks, bukan di JSON
     // LLM. Tanpa teks, satu-satunya sumber prioritas adalah dugaan model — dan deteksi
     // yang tidak bisa dibandingkan dengan dokumen tidak layak dilaporkan di BAB 5.
@@ -596,6 +624,54 @@ pub fn analysis_to_new_po(
     })
 }
 
+/// Direktori sementara unik untuk satu job.
+///
+/// Sebelumnya semua job memakai `po-raster-{pid}` / `po-pre-{pid}` yang sama.
+/// `rasterize()` mengumpulkan *seluruh* `*.png` di direktori itu, dan jalur galat
+/// (`?` pada OCR) melewati `remove_dir_all` — sehingga halaman dari job yang gagal
+/// bocor ke ekstraksi berikutnya (teks dokumen lain tercampur ke PO ini). Penghitung
+/// atomik + nanos membuat setiap direktori milik satu job saja, dan
+/// [`TempDirGuard`] membersihkannya di semua jalur keluar.
+fn unique_temp_dir(prefix: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!(
+        "{prefix}-{}-{n}-{nanos}",
+        std::process::id()
+    ))
+}
+
+/// Pengaman yang menghapus direktori sementara saat keluar dari scope (termasuk
+/// jalur `?`/panic), sehingga job yang gagal tidak meninggalkan halaman raster
+/// untuk job berikutnya.
+struct TempDirGuard(std::path::PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Tolak PDF yang halamannya melebihi batas sebelum rasterisasi/OCR dimulai.
+///
+/// `check_page_count` sudah ada sejak E6 tetapi tidak pernah dipanggil di jalur
+/// produksi: PDF 100 halaman tetap dirasterisasi penuh, di-OCR per halaman, lalu
+/// dikirim sebagai satu teks raksasa ke LLM (biaya + waktu tak terbatas). Batas
+/// 15 halaman (`robustness::MAX_PAGES`) kini ditegakkan di sini.
+fn tolak_bila_terlalu_banyak_halaman(pages: u32) -> Result<(), PipelineError> {
+    match po_core::robustness::check_page_count(Some(pages)) {
+        po_core::robustness::Precheck::Accepted { .. } => Ok(()),
+        po_core::robustness::Precheck::Rejected { code, message } => {
+            Err(PipelineError::Rejected { code, message })
+        }
+    }
+}
+
 /// Ambil teks dari berkas apa pun: PDF (text layer → langsung, scan → rasterisasi + OCR)
 /// atau gambar (OCR langsung).
 pub async fn run_ocr(
@@ -604,16 +680,16 @@ pub async fn run_ocr(
 ) -> Result<(String, Option<f32>), PipelineError> {
     if po_ocr::is_pdf(file) {
         match po_ocr::pdf::inspect(file).await {
-            Ok(po_ocr::pdf::PdfContent::TextLayer { text, .. }) => {
+            Ok(po_ocr::pdf::PdfContent::TextLayer { text, pages }) => {
+                tolak_bila_terlalu_banyak_halaman(pages)?;
                 // PDF digital: tidak perlu OCR sama sekali. Keyakinan 1.0 karena teks
                 // berasal langsung dari berkas, bukan dari pengenalan karakter.
                 return Ok((text, Some(1.0)));
             }
-            Ok(po_ocr::pdf::PdfContent::NeedsOcr { .. }) => {
-                let out_dir = std::env::temp_dir().join(format!(
-                    "po-raster-{}",
-                    std::process::id()
-                ));
+            Ok(po_ocr::pdf::PdfContent::NeedsOcr { pages }) => {
+                tolak_bila_terlalu_banyak_halaman(pages)?;
+                let out_dir = unique_temp_dir("po-raster");
+                let _guard = TempDirGuard(out_dir.clone());
                 let pages = po_ocr::pdf::rasterize(file, &out_dir, 300)
                     .await
                     .map_err(|e| PipelineError::Ocr(e.to_string()))?;
@@ -625,7 +701,7 @@ pub async fn run_ocr(
                     // implementasi ada di `po_ocr::preprocess`, dan `eval` (E1) memakai
                     // fungsi yang sama — supaya angka CER di BAB 5 benar-benar mengukur
                     // jalur yang dipakai aplikasi.
-                    let prepared = preprocess_for_ocr(page);
+                    let prepared = preprocess_for_ocr(page, &out_dir);
                     let r = engine
                         .recognize(&prepared)
                         .await
@@ -635,7 +711,6 @@ pub async fn run_ocr(
                         confs.push(c);
                     }
                 }
-                let _ = std::fs::remove_dir_all(&out_dir);
                 let mean = if confs.is_empty() {
                     None
                 } else {
@@ -653,7 +728,9 @@ pub async fn run_ocr(
         }
     }
 
-    let prepared = preprocess_for_ocr(file);
+    let out_dir = unique_temp_dir("po-pre");
+    let _guard = TempDirGuard(out_dir.clone());
+    let prepared = preprocess_for_ocr(file, &out_dir);
     let r = engine
         .recognize(&prepared)
         .await
@@ -667,8 +744,10 @@ pub async fn run_ocr(
 /// jauh lebih berguna daripada pesan galat. Kejadian ini dicatat sebagai peringatan agar
 /// tidak hilang diam-diam, dan alasan kegagalannya (PNG 16-bit, format tak dikenal) tetap
 /// bisa ditelusuri dari log.
-fn preprocess_for_ocr(path: &Path) -> std::path::PathBuf {
-    let out_dir = std::env::temp_dir().join(format!("po-pre-{}", std::process::id()));
+///
+/// `out_dir` adalah direktori milik job pemanggil (lihat [`unique_temp_dir`]); hasil
+/// preprocessing ditulis di sana dan dibersihkan pemanggil lewat [`TempDirGuard`].
+fn preprocess_for_ocr(path: &Path, out_dir: &Path) -> std::path::PathBuf {
     let out = out_dir.join(format!(
         "{}.png",
         path.file_stem().and_then(|s| s.to_str()).unwrap_or("page")
@@ -970,5 +1049,26 @@ TOTAL Rp 2.519.700";
         let a = analyze_output(&output, None, Thresholds::default(), &ValidationContext::new(today()))
             .unwrap();
         assert!(analysis_to_new_po(&a, None, None).is_none());
+    }
+
+    #[test]
+    fn direktori_sementara_selalu_unik() {
+        // Dua job tidak boleh berbagi direktori raster/preprocess: halaman job
+        // pertama yang tertinggal akan tercampur ke teks job kedua.
+        let a = unique_temp_dir("po-raster");
+        let b = unique_temp_dir("po-raster");
+        assert_ne!(a, b, "setiap job harus mendapat direktori sendiri");
+        assert!(a.starts_with(std::env::temp_dir()));
+    }
+
+    #[test]
+    fn batas_halaman_ditegakkan_sebelum_rasterisasi() {
+        use po_core::robustness::MAX_PAGES;
+        assert!(tolak_bila_terlalu_banyak_halaman(MAX_PAGES).is_ok());
+        let err = tolak_bila_terlalu_banyak_halaman(MAX_PAGES + 1).unwrap_err();
+        assert!(
+            matches!(err, PipelineError::Rejected { code: "E6-TOO-MANY-PAGES", .. }),
+            "halaman berlebih harus ditolak dengan kode E6, dapat {err:?}"
+        );
     }
 }

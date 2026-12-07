@@ -86,6 +86,7 @@ CREATE TABLE attachments (
     size_bytes  INTEGER NOT NULL,
     sha256      TEXT    NOT NULL,
     page_count  INTEGER,
+    note        TEXT,                                    -- catatan operator saat unggah (migrasi 0004)
     created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX idx_attachments_sha ON attachments(sha256);
