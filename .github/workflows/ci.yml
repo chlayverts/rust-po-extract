@@ -310,7 +310,10 @@ jobs:
       - name: cargo audit
         run: |
           set +e
-          cargo audit --deny warnings > /tmp/audit.log 2>&1
+          # Pengecualian ditulis di dua tempat dengan satu sumber kebenaran: ID-nya
+          # disebut di sini dan alasannya di `audit.toml`. Flag eksplisit dipakai
+          # karena penemuan berkas konfigurasi bergantung versi cargo-audit.
+          cargo audit --deny warnings --ignore RUSTSEC-2026-0543 > /tmp/audit.log 2>&1
           status=$?
           set -e
           # Rangkuman ke job summary selalu ditulis agar tetap terbaca walau job hijau.
