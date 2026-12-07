@@ -1406,17 +1406,35 @@ async fn kontrak_rute_terjaga_saat_belum_login() {
         "badan galat API harus memuat status 401: {body}"
     );
 
-    // Tanpa sesi, keputusan akhir tidak boleh jalan — dan tidak boleh 5xx.
+    // POST keputusan dengan bentuk yang benar (seperti formulir peramban) tetapi TANPA
+    // sesi: harus diarahkan ke /login sebelum ada penulisan apa pun.
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        "/po/1/approve",
+        None,
+        Some((
+            "application/x-www-form-urlencoded".to_string(),
+            b"decision=approved".to_vec(),
+        )),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "POST tanpa sesi dengan formulir sah harus diarahkan ke /login, bukan {status}"
+    );
+    assert_eq!(
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/login")
+    );
+
+    // POST tanpa badan/tipe isi ditolak oleh ekstraktor Axum (415) — tetap 4xx, bukan 5xx,
+    // dan tetap sebelum handler sempat menulis. Diuji supaya kontraknya eksplisit.
     let (status, _, _) = send(&app, Method::POST, "/po/1/approve", None, None).await;
     assert!(
-        !status.is_server_error(),
-        "POST tanpa sesi menghasilkan galat server: {status}"
-    );
-    assert!(
-        status == StatusCode::SEE_OTHER
-            || status == StatusCode::FORBIDDEN
-            || status == StatusCode::UNAUTHORIZED,
-        "POST tanpa sesi harus ditolak dengan status yang jelas, bukan {status}"
+        status.is_client_error(),
+        "POST tanpa tipe isi harus ditolak sebagai galat klien, bukan {status}"
     );
 
     let (status, headers, body) = send(&app, Method::GET, "/tidak-ada", None, None).await;
