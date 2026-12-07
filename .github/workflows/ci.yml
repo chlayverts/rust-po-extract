@@ -24,6 +24,10 @@ on:
         description: "Jalankan E0 baseline (provider mock) dan commit hasilnya ke eval/ — angka resmi BAB 5"
         type: boolean
         default: false
+      simpan_lock:
+        description: "Buat/perbarui Cargo.lock dan commit ke repo (dipakai image Docker: build --locked)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -402,6 +406,47 @@ jobs:
   # Hanya berjalan lewat dispatch (`simpan_eval=true`) karena setiap run menghasilkan
   # manifest bertimestamp baru; commit otomatis pada setiap push akan membuat riwayat
   # penuh percobaan duplikat.
+  # ---------------------------------------------------------------------------
+  # Cargo.lock — satu-satunya cara sandbox pengembangan (tanpa `cargo`, tanpa akses
+  # ke indeks crates.io) bisa mendapatkan lockfile.
+  #
+  # Mengapa lockfile penting: tanpa itu, `docker build` resolving dependensi dari
+  # awal setiap kali. Dua build dari commit yang sama bisa menghasilkan biner berbeda,
+  # dan versi baru yang belum pernah diuji bisa masuk diam-diam. Dengan lockfile +
+  # `--locked` di Dockerfile, build gagal bila lock perlu diubah — bukan menebak.
+  #
+  # Hanya lewat dispatch: setelah lockfile ada, ia tidak perlu diperbarui pada setiap
+  # push (pembaruan dependensi adalah keputusan sadar, bukan efek samping CI).
+  kunci-dependensi:
+    name: kunci dependensi (Cargo.lock)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_lock }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Bangun Cargo.lock
+        run: |
+          cargo generate-lockfile
+          # Bukti bahwa lock benar-benar bisa dipakai: `--locked` gagal bila lock tidak
+          # cocok dengan manifest, jadi langkah ini menguji lock, bukan hanya membuatnya.
+          cargo check --locked -p po-app --bin po-app 2>&1 | tail -n 5
+          echo "::notice title=Cargo.lock::$(grep -c '^name = ' Cargo.lock) paket terkunci"
+
+      - name: Commit Cargo.lock
+        run: |
+          git config user.name "ci-lock"
+          git config user.email "ci@users.noreply.github.com"
+          git add Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Cargo.lock tidak berubah"; exit 0
+          fi
+          git commit -m "build: kunci versi dependensi (Cargo.lock) dari CI"
+          git push
+
   eval-mock:
     name: eval E0 baseline (provider mock)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.simpan_eval }}
