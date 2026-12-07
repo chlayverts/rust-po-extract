@@ -1,7 +1,7 @@
 # Laporan QA & Security Checkpoint
 
 Diperbarui: 2026-12-05 · Branch: `arena/9b14e39d-rust-po-extract` · PR #1
-Keputusan akhir: **SIAP** — semua uji hijau, 9 temuan audit diperbaiki dan diuji.
+Keputusan akhir: **SIAP** — semua uji hijau, 13 temuan audit diperbaiki dan diuji.
 
 Dokumen ini menjawab tiga permintaan: status tiap task, daftar bug/celah beserta
 statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commit
@@ -14,12 +14,13 @@ statusnya, dan bukti build/test tanpa error. Angkanya berasal dari CI pada commi
 | Pertanyaan | Jawaban |
 |---|---|
 | Semua task aman? | **Ya** untuk 11 task yang diaudit (lihat §3) |
-| Bug/celah ditemukan | **10** (1 tinggi, 6 sedang, 3 rendah) |
-| Sudah diperbaiki | **10 / 10**, masing-masing dengan uji regresi |
+| Bug/celah ditemukan | **13** (1 tinggi, 8 sedang, 4 rendah) |
+| Sudah diperbaiki | **13 / 13**, masing-masing dengan uji regresi |
 | Ditemukan dari gambar, bukan dari uji | No. 10 — gambar ponsel CI memperlihatkan input tanpa label; hanya terlihat setelah ada tangkapan layar 390 px |
+| Ditemukan dari image yang dijalankan, bukan dari uji | No. 11–13 — baru terlihat saat image Docker benar-benar dibangun dan dijalankan; tiga di antaranya tidak akan pernah tertangkap `cargo test` |
 | Build | `cargo check --workspace --all-targets` bersih |
 | Test | 7 crate, semuanya lulus |
-| CI | `build + test`, `e2e web`, `make verify-all`, `fmt + clippy`, `tangkapan layar` — **SUCCESS** |
+| CI | `rust-ci`: `build + test`, `e2e web`, `make verify-all`, `fmt + clippy`, `tangkapan layar` — **SUCCESS**; `docker-image`: build image + 19 uji asap — **SUCCESS** |
 | PR #1 | `MERGEABLE`, status `CLEAN` |
 
 `eval E0 baseline` berstatus **skipped** karena hanya berjalan lewat dispatch manual
@@ -77,6 +78,9 @@ Kolom "Bukti" menyebut uji yang akan gagal bila perbaikan dibatalkan.
 | 8 | Rendah | Batas badan Axum 2 MB < aturan aplikasi 20 MB → berkas sah ditolak dengan pesan transport; JSON rusak dijawab `text/plain` | Batas badan diturunkan dari `po_core::robustness`; galat Axum (413/415/400) diterjemahkan: JSON untuk `/api/*`, halaman untuk sisanya | `unggahan_terlalu_besar_ditolak_dengan_pesan_batas`, `galat_api_berbentuk_json` |
 | 9 | Rendah | Badge `danger` dipakai `priority_badge("urgent")` tetapi tidak ada di CSS → penanda PO mendesak tak terlihat; tidak ada batas percobaan login | Kelas `.badge.danger` ditambahkan; `LoginLimiter` 10 kegagalan / 15 menit per IP → **429** sebelum kata sandi diperiksa | uji unit pembatas + `percobaan_login_berulang_dibatasi_429` |
 | 10 | Sedang | Di ponsel, `.ihead` (judul kolom item) disembunyikan, sedangkan input hanya punya `aria-label` → tiga kotak angka per item tampil tanpa keterangan: pengguna tidak tahu mana Qty, mana Harga, mana Jumlah | Setiap input dibungkus `<label class="ifield">` dengan label terlihat yang hanya dimunculkan di bawah 820 px; kolom ditumpuk, input lebar penuh dan lebih tinggi | `formulir_item_punya_label_terlihat_untuk_setiap_input` |
+| 11 | Sedang | Biner membaca tiga aset relatif direktori kerja (`crates/po-app/static`, `prompts`, `templates/blank.pdf`) tanpa pemeriksaan. Di luar akar repo — yaitu di setiap image Docker — `/static/app.css` 404 dan **seluruh halaman tampil tanpa gaya tanpa satu pun galat**; health check tetap hijau | `STATIC_DIR` dapat menimpa folder aset (image memakai `/app/static`); `serve` memperingatkan saat start bila salah satu aset hilang | `aset_statis_dapat_dilayani_dari_folder_tersendiri`, `static_dir_default_dan_override`, uji asap CI (CSS `200 text/css`, 13.550 byte) |
+| 12 | Sedang | `Cargo.lock` tidak pernah di-commit → `docker build` me-resolve dependensi dari awal setiap kali. Dua build dari commit yang sama bisa menghasilkan biner berbeda, dan versi baru yang belum pernah diuji bisa masuk diam-diam | Lockfile di-commit (318 paket, dibuat CI karena sandbox tidak punya `cargo`); Dockerfile memakai `--locked` sehingga build **gagal** bila lock perlu diubah | `cargo check --locked` di job `kunci-dependensi`; aturan D3/D19 `cek_docker.py` |
+| 13 | Rendah | `po-app doctor` menolak di dalam container (exit 4) karena `rustc` tidak ada — padahal image produksi sengaja tidak membawa toolchain. Alat pemeriksa yang paling tepat untuk image tidak bisa dipakai | Di dalam container (`/.dockerenv`) pemeriksaan `rustc` dicatat sebagai wajar, bukan gagal | uji asap CI: `po-app doctor` exit 0 di dalam image (9 pemeriksaan OK) |
 
 Tambahan penguatan pada No. 9: nilai nominal/qty di luar batas wajar kini ditolak **400**
 dengan pesan per field (`MAX_NOMINAL` 1 triliun, `MAX_QTY` 1 juta, `notes` ≤ 2000 karakter,
@@ -102,19 +106,32 @@ Ini penting dicatat supaya audit berikutnya tidak mengulang pekerjaan yang sama.
 - **`parse_rupiah("100.000")` = 100000** — ini **perilaku yang diinginkan** (titik + 3 digit
   = pemisah ribuan, konvensi Indonesia) dan diuji; bukan bug.
 - **Penguncian SQLite**: `busy_timeout` 10 dtk + 5 koneksi → risiko `database is locked` rendah.
+- **Image produksi**: tidak ada rahasia literal di `ENV`/`ARG` (aturan D14), `db/seed.sql`
+  tidak ikut (D7 — dibuktikan uji asap: perintah `seed` ditolak), container berjalan sebagai
+  uid 10001 (D12), port hanya `127.0.0.1` (C8), dan `deploy/Caddyfile` tidak mendefinisikan
+  ulang header keamanan yang sudah dipasang aplikasi (P2).
+- **Tidak ada `COPY . .`** di Dockerfile: konteks build hanya berisi berkas yang memang
+  dibutuhkan, dan `.dockerignore` mengecualikan `.env`, `.git`, `target`, serta `data`.
 
 ---
 
 ## 6. Bukti eksekusi
 
 ```
-run 47474451077 (commit cd7f99a)
-  build + test                        success
+run 47745035499 (commit 3d3452b, workflow rust-ci)
+  build + test                        success   367 uji lulus di 7 crate
   e2e web (server sungguhan + curl)   success
-  make verify-all (tanpa Rust)        success
+  make verify-all (tanpa Rust)        success   termasuk deploy-verify (78 aturan)
   fmt + clippy (penasihat)            success
   tangkapan layar (lampiran BAB 4)    success
   eval E0 baseline (provider mock)    skipped (hanya lewat dispatch)
+  kunci dependensi (Cargo.lock)       skipped (hanya lewat dispatch)
+
+run 47745035472 (commit 3d3452b, workflow docker-image)
+  pemeriksa statis berkas despliegue  success
+  build image                         success   po-extract:latest = 289 MB
+  validasi compose + Caddyfile        success
+  uji asap lewat compose              success   19 pemeriksaan, semuanya lulus
 
 lokal: make verify-all → exit 0 ("semua verifikasi lulus")
 PR #1: mergeable MERGEABLE, status CLEAN
@@ -131,7 +148,9 @@ dan `cargo test -p po-db`.
 | Hal | Status |
 |---|---|
 | Tangkapan layar **ponsel** otomatis | ✅ **dikerjakan**: viewport 390×844 (`is_mobile`), dua gambar baru (g4-9, g4-10), dan skrip **mengukur** `scrollWidth` sebelum memotret — halaman yang melebar dilaporkan sebagai anotasi CI, bukan hanya terlihat mata |
+| Image Docker produksi + compose + Caddyfile | ✅ **dikerjakan**: `Dockerfile` multi-stage, `app` + `worker`, volume `/data`, `deploy/Caddyfile`; dibangun dan diuji 19 pemeriksaan di workflow `docker-image` |
 | Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses. Cukup untuk satu proses `po-app serve`; perlu Redis bila direplikasi |
+| Pemulihan dari cadangan (*restore*) | ⬜ belum diuji: yang diuji hanya pembuatan cadangan (`tar` volume berisi `app.db`) |
 | `COOKIE_SECURE=1` di penyebaran | ✅ **didokumentasikan**: `.env.example` + `docs/14-deploy.md` §5 menjelaskan kapan wajib diisi dan mengapa tidak otomatis |
 
 Catatan dari pekerjaan lanjutan ini: `docs/14-deploy.md` §5 dulu menyebut "cookie belum
@@ -157,4 +176,56 @@ halaman, tetapi tidak dapat melihat bahwa tiga kotak angka kehilangan keterangan
 Gambar terbaru di repo berasal dari CI pada commit `fc9bd7d` dan disimpan otomatis oleh
 job `tangkapan-layar` (`simpan_gambar=true`), sehingga setiap klaim di atas dapat ditelusuri
 ke satu run tertentu.
+
+---
+
+## 9. Pekerjaan penyebaran: apa yang dibangun, dan apa yang ditemukan
+
+Bagian ini menjawab "apakah sistem ini bisa benar-benar dipasang?" dengan bukti dari
+image yang dijalankan, bukan dari rencana.
+
+### Berkas
+
+| Berkas | Isi |
+|---|---|
+| `Dockerfile` | Multi-stage: build Rust → runtime Debian slim + Poppler + Tesseract (`ind`+`eng`), user non-root uid 10001, volume `/data`, healthcheck `/healthz`. `db/seed.sql` sengaja tidak ikut |
+| `docker-compose.yml` | `app` (server) + `worker` (loop `extract-queue` 60 dtk, menunggu app sehat), volume `data`, port hanya `127.0.0.1:3000`, `COOKIE_SECURE` bawaan 1 |
+| `deploy/Caddyfile` | Reverse proxy TLS di host; tidak mendefinisikan ulang header keamanan |
+| `.dockerignore` | Mengecualikan `.env`, `.git`, `target`, `data`, `docs`, `tools` |
+| `tools/ci/cek_docker.py` | 78 aturan statis tanpa Docker; self-test merusak 19 hal dan memastikan semuanya terdeteksi |
+| `.github/workflows/docker.yml` | Membangun image dan mengujinya lewat compose |
+
+### Bukti dari image yang dijalankan (run 47745035472)
+
+```
+✔ app sehat (healthcheck /healthz)          ✔ skema database lengkap di volume /data
+✔ healthz: status ok                        ✔ worker berjalan (antrean kosong)
+✔ healthz: mesin OCR = tesseract            ✔ po-app doctor: 9 pemeriksaan OK
+✔ halaman login memuat /static/app.css      ✔ OCR Tesseract membaca: PURCHASE ORDER 12345
+✔ CSS disajikan: 200 text/css (13550 byte)  ✔ seed ditolak: db/seed.sql tidak ada di image
+✔ halaman terlindungi tanpa sesi → HTTP 303 ✔ cookie sesi: HttpOnly / SameSite=Lax / Secure
+✔ X-Frame-Options: DENY, CSP terpasang      ✔ cadangan volume: 8.0K berisi app.db
+✔ berjalan sebagai uid 10001 (non-root)
+```
+
+Dua di antaranya yang paling layak dicatat: **CSS benar-benar disajikan** (temuan No. 11
+akan membuat seluruh halaman tampil tanpa gaya, dan health check tetap hijau) dan **OCR
+sungguhan membaca teks uji** — bukan sekadar `OCR_ENGINE=tesseract` yang terkompilasi.
+
+### Pelajaran yang mengubah cara kerja CI
+
+1. **Anotasi bukan pengganti log.** GitHub menyimpan paling banyak 10 anotasi `notice`
+   per langkah dan membuang sisanya tanpa peringatan. Job `build + test` selama ini
+   mengirim satu anotasi per uji, sehingga yang benar-benar terlihat hanya 10 uji dari
+   crate pertama — niat "hijau bisa diperiksa, bukan dipercaya" tidak tercapai. Kini satu
+   anotasi per crate (jumlah + contoh nama), dan uji asap image mengirim satu ringkasan.
+2. **Konfigurasi yang "terlihat benar" tetap perlu dijalankan.** `command` compose pada
+   worker menjadi argumen `ENTRYPOINT` image (`po-app sh -c ...`), sehingga worker terus
+   restart dan antrean tidak pernah diproses. Tidak ada pemeriksaan statis yang akan
+   menangkapnya tanpa mengetahui daftar subperintah `po-app`; yang menangkapnya adalah
+   image yang dijalankan. Setelah diketahui, aturannya ditambahkan ke pemeriksa statis.
+3. **Heredoc di dalam blok YAML memakan sisa skrip.** Terminator berindentasi tidak
+   dikenali bash, sehingga `python3 - <<'PY'` menerima seluruh sisa skrip sebagai stdin.
+   Gejalanya persis seperti batas anotasi (pemeriksaan berikutnya tidak pernah muncul),
+   sehingga dua hal berbeda terlihat seperti satu.
 

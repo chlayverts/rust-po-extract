@@ -692,3 +692,23 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
   perlu `python3 tools/dataset/build.py` lebih dulu (dependensi di `tools/requirements.txt`).
 - Selanjutnya: `Dockerfile` + `docker-compose.yml` (lihat `docs/14-deploy.md` §7).
 
+## 2026-12-07 — Image produksi Docker + compose + Caddyfile
+- Dilakukan: `Dockerfile` multi-stage (runtime: Poppler + Tesseract `ind`+`eng`, uid 10001,
+  volume `/data`, healthcheck `/healthz`), `docker-compose.yml` (`app` + `worker` loop
+  `extract-queue` 60 dtk, port hanya loopback, `COOKIE_SECURE` bawaan 1), `deploy/Caddyfile`,
+  `.dockerignore`, `tools/ci/cek_docker.py` (78 aturan statis + self-test 19 mutasi), dan
+  workflow `docker-image` (build + 19 uji asap lewat compose). Semua hijau.
+- Keputusan: `db/seed.sql` tidak ikut ke image — akun contoh tidak boleh ada di server
+  publik, dan uji asap membuktikan perintah `seed` ditolak. Build memakai `--locked` dengan
+  `Cargo.lock` yang dibuat CI (318 paket), karena sandbox tidak punya `cargo`.
+- Masalah yang ditemukan dengan menjalankan image, bukan dengan membaca kode:
+  (1) tiga aset runtime relatif direktori kerja → CSS 404 dan halaman tanpa gaya, tanpa
+  galat, health check tetap hijau; diperbaiki dengan `STATIC_DIR` + peringatan saat start;
+  (2) `command` worker menjadi argumen `ENTRYPOINT` → worker restart terus, antrean tidak
+  pernah diproses; (3) `po-app doctor` menolak di container karena `rustc` tidak ada.
+- Lain-lain: GitHub membuang anotasi `notice` beyond 10 per langkah tanpa peringatan — job
+  `build + test` kini mengirim satu anotasi per crate, dan uji asap satu ringkasan.
+  Heredoc berindentasi di dalam blok YAML menelan sisa skrip; hindari di workflow.
+- Selanjutnya: uji *restore* dari cadangan volume; pembatas login lintas replika (Redis)
+  bila `app` dijalankan lebih dari satu.
+
