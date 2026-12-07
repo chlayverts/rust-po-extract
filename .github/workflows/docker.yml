@@ -94,22 +94,33 @@ jobs:
       # Uji asap: image dijalankan lewat compose (persis cara VPS memakainya),
       # lalu diperiksa dari luar dan dari dalam container.
       #
-      # Setiap pemeriksaan mencetak `::notice`/`::error` — log job tidak selalu bisa
-      # diunduh, sedangkan anotasi selalu terbaca lewat API.
+      # Dua hal yang dipelajari dari run pertama, dan membentuk bentuk langkah ini:
+      #  1. GitHub menyimpan **paling banyak 10 anotasi `notice` per langkah** dan
+      #     membuang sisanya tanpa peringatan. Karena itu setiap hasil dicatat ke berkas
+      #     dan dikirim sebagai **satu** anotasi ringkasan di akhir.
+      #  2. `shell: bash` menyalakan `-e -o pipefail`. Satu pemeriksaan yang gagal harus
+      #     tidak menghentikan sisanya — semua hasil dilaporkan sekaligus.
       # ---------------------------------------------------------------------
       - name: Uji asap (compose up → periksa → down)
+        shell: bash
         env:
           # Compose membaca `.env`; di sini tidak ada, jadi nilai bawaan yang dipakai.
           OCR_ENGINE: tesseract
           LLM_PROVIDER: mock
         run: |
+          set +e +o pipefail
           set -u
+          : > /tmp/hasil.txt
           gagal=0
-          catat() { echo "$1"; }
-          lulus() { catat "::notice title=uji image::✔ $1"; }
-          gagalkan() { catat "::error title=uji image::✘ $1"; gagal=1; }
+          selesai=0
+          catat() { echo "$1" | tee -a /tmp/hasil.txt; }
+          lulus() { catat "✔ $1"; }
+          gagalkan() { catat "✘ $1"; gagal=1; }
+          potong() { tail -n "${2:-5}" "$1" 2>/dev/null | cut -c1-300 | sed 's/^/    /'; }
+          trap 'rc=$?; [ "$selesai" = 1 ] || echo "::error title=uji image::skrip berhenti di baris $LINENO (exit $rc)"; exit $rc' EXIT
 
-          docker compose up -d --no-build > /tmp/up.log 2>&1 || { tail -n 30 /tmp/up.log; exit 1; }
+          docker compose up -d --no-build > /tmp/up.log 2>&1 \
+            || { gagalkan "compose up gagal"; potong /tmp/up.log 15; }
 
           # Tunggu app sehat (HEALTHCHECK milik image: curl /healthz).
           cid=$(docker compose ps -q app)
@@ -120,7 +131,7 @@ jobs:
             sleep 2
           done
           [ "$sehat" = healthy ] && lulus "app sehat (healthcheck /healthz)" \
-            || { gagalkan "app tidak pernah sehat (status: ${sehat:-tidak diketahui})"; docker compose logs --tail 40; }
+            || { gagalkan "app tidak pernah sehat (status: ${sehat:-tidak diketahui})"; potong /tmp/up.log 10; }
 
           # 1. Health endpoint + mesin OCR yang benar-benar terpilih.
           hz=$(curl -fsS http://127.0.0.1:3000/healthz || true)
@@ -156,72 +167,71 @@ jobs:
           echo "$hdr" | grep -qi '^content-security-policy:' && lulus "CSP terpasang" || gagalkan "CSP hilang"
 
           # 5. Container berjalan sebagai non-root.
-          uid=$(docker compose exec -T app id -u | tr -d '\r')
-          [ "$uid" = "10001" ] && lulus "berjalan sebagai uid $uid (non-root)" || gagalkan "uid tak terduga: $uid"
+          uid=$(docker compose exec -T app id -u 2>/dev/null | tr -d '\r')
+          [ "$uid" = "10001" ] && lulus "berjalan sebagai uid $uid (non-root)" || gagalkan "uid tak terduga: ${uid:-kosong}"
 
           # 6. Skema database ada di volume (bukan di layer image yang hilang saat redeploy).
-          docker compose exec -T app po-app check 2>&1 | grep -q 'semua tabel ada' \
-            && lulus "skema database lengkap di volume /data" || gagalkan "po-app check gagal"
+          docker compose exec -T app po-app check > /tmp/check.log 2>&1
+          if grep -q 'semua tabel ada' /tmp/check.log; then
+            lulus "skema database lengkap di volume /data"
+          else
+            gagalkan "po-app check gagal"; potong /tmp/check.log 5
+          fi
 
-          # 7. Worker memproses antrean secara berkala.
+          # 7. Worker memproses antrean secara berkala. Inilah yang gagal pada run pertama:
+          #    ENTRYPOINT image `po-app` membuat `command` menjadi argumennya, sehingga
+          #    container worker terus-menerus restart dan antrean tidak pernah diproses.
           for i in $(seq 1 20); do
             docker compose logs worker 2>/dev/null | grep -q 'antrean kosong' && break
             sleep 2
           done
-          docker compose logs worker 2>/dev/null | grep -q 'antrean kosong' \
-            && lulus "worker berjalan (antrean kosong)" || gagalkan "worker tidak terlihat berjalan"
+          if docker compose logs worker 2>/dev/null | grep -q 'antrean kosong'; then
+            lulus "worker berjalan (antrean kosong)"
+          else
+            gagalkan "worker tidak terlihat berjalan"
+            docker compose logs worker --tail 5 2>&1 | cut -c1-300 | sed 's/^/::error title=log worker::/' || true
+          fi
 
           # 8. `doctor` di dalam image: Poppler, Tesseract, tessdata, prompts, folder unggahan.
-          if docker compose run --rm app doctor > /tmp/doctor.log 2>&1; then
+          docker compose run --rm -T app doctor > /tmp/doctor.log 2>&1; rc=$?
+          if [ "$rc" -eq 0 ]; then
             lulus "po-app doctor: $(grep -c ' OK ' /tmp/doctor.log) pemeriksaan OK"
-            grep -E 'Poppler|Tesseract|Berkas bahasa|Template prompt' /tmp/doctor.log \
-              | sed 's/^/::notice title=doctor::/' | head -n 6
           else
-            gagalkan "po-app doctor gagal (exit $?)"; tail -n 30 /tmp/doctor.log | sed 's/^/::error::doctor: /'
+            gagalkan "po-app doctor gagal (exit $rc)"; potong /tmp/doctor.log 15
           fi
 
           # 9. OCR sungguhan di dalam image: biner dibangun dengan fitur `tesseract`, dan
           #    `ind.traineddata` benar-benar terpakai. Tanpa ini, "OCR aktif" hanya klaim.
-          python3 -m pip install --quiet --user pillow
+          python3 -m pip install --quiet --user pillow > /tmp/pip.log 2>&1 \
+            || { gagalkan "pip install pillow gagal"; potong /tmp/pip.log 5; }
           mkdir -p /tmp/ocr && chmod 777 /tmp/ocr
-          python3 - <<'PY'
-          from PIL import Image, ImageDraw, ImageFont
-          img = Image.new("RGB", (1400, 300), "white")
-          d = ImageDraw.Draw(img)
-          try:
-              font = ImageFont.load_default(size=72)
-          except TypeError:
-              font = ImageFont.load_default()
-          d.text((40, 60), "PURCHASE ORDER 12345", fill="black", font=font)
-          img.save("/tmp/ocr/uji.png")
-          PY
-          if docker compose run --rm -v /tmp/ocr:/in app extract /in/uji.png --dry-run --dump-text \
-               > /tmp/ocr.log 2>&1; then
-            if grep -qi 'PURCHASE' /tmp/ocr/uji.ocr.txt 2>/dev/null; then
-              lulus "OCR Tesseract membaca teks: $(head -c 60 /tmp/ocr/uji.ocr.txt | tr '\n' ' ')"
-            else
-              gagalkan "OCR berjalan tetapi teks tidak terbaca: $(head -c 200 /tmp/ocr/uji.ocr.txt 2>/dev/null)"
-            fi
+          python3 tools/ci/ocr_uji.py /tmp/ocr/uji.png > /tmp/ocr-buat.log 2>&1 \
+            || { gagalkan "gagal membuat gambar uji"; potong /tmp/ocr-buat.log 5; }
+          docker compose run --rm -T -v /tmp/ocr:/in app extract /in/uji.png --dry-run --dump-text \
+            > /tmp/ocr.log 2>&1; rc=$?
+          if [ "$rc" -eq 0 ] && grep -qi 'PURCHASE' /tmp/ocr/uji.ocr.txt 2>/dev/null; then
+            lulus "OCR Tesseract membaca: $(tr '\n' ' ' < /tmp/ocr/uji.ocr.txt | cut -c1-60)"
           else
-            gagalkan "po-app extract gagal di dalam image"; tail -n 20 /tmp/ocr.log | sed 's/^/::error::ocr: /'
+            gagalkan "OCR di dalam image tidak membaca teks uji"
+            potong /tmp/ocr.log 8
+            potong /tmp/ocr/uji.ocr.txt 3
           fi
 
           # 10. Data contoh tidak boleh bisa dimuat di image produksi (akun placeholder).
-          if docker compose run --rm app seed > /tmp/seed.log 2>&1; then
-            gagalkan "perintah seed berhasil di image produksi — db/seed.sql seharusnya tidak ada"
+          docker compose run --rm -T app seed > /tmp/seed.log 2>&1; rc=$?
+          if [ "$rc" -ne 0 ] && grep -q 'db/seed.sql' /tmp/seed.log; then
+            lulus "seed ditolak: db/seed.sql tidak ada di image"
           else
-            grep -q 'db/seed.sql' /tmp/seed.log \
-              && lulus "seed ditolak: db/seed.sql tidak ada di image" \
-              || gagalkan "seed gagal dengan pesan tak terduga: $(tail -n 3 /tmp/seed.log)"
+            gagalkan "seed tidak ditolak seperti yang diharapkan"; potong /tmp/seed.log 5
           fi
 
           # 11. Rantai buat-akun → login → cookie sesi, di dalam image. Cookie harus
           #     membawa `HttpOnly`, `SameSite=Lax`, dan `Secure` (bawaan compose = 1).
           #     Tanpa `Secure`, cookie sesi ikut terkirim pada permintaan HTTP polos dan
           #     dapat disadap di jaringan bersama.
-          docker compose run --rm -e PO_PASSWORD=uji-image-123 app create-user \
+          docker compose run --rm -T -e PO_PASSWORD=uji-image-123 app create-user \
             --email uji@pengadaan.local --name Uji --role admin > /tmp/user.log 2>&1 \
-            || { gagalkan "create-user gagal"; tail -n 10 /tmp/user.log | sed 's/^/::error::user: /'; }
+            || { gagalkan "create-user gagal"; potong /tmp/user.log 6; }
           curl -s -o /dev/null -D /tmp/login.h \
             -d 'email=uji@pengadaan.local&password=uji-image-123&next=%2Fpo' \
             http://127.0.0.1:3000/login || true
@@ -232,7 +242,34 @@ jobs:
           grep -qi '^set-cookie:.*Secure' /tmp/login.h \
             && lulus "cookie sesi: Secure (COOKIE_SECURE=1)" || gagalkan "cookie sesi tanpa Secure"
 
+          # 12. Cadangan volume. Dokumen deploy menyebut perintah ini; kalau tidak
+          #     dijalankan di sini, "backup" hanya teori.
+          mkdir -p /tmp/backup
+          docker run --rm -v po-extract_data:/data:ro -v /tmp/backup:/backup alpine \
+            tar czf /backup/data.tar.gz -C /data . > /tmp/backup.log 2>&1; rc=$?
+          if [ "$rc" -eq 0 ] && tar tzf /tmp/backup/data.tar.gz 2>/dev/null | grep -q 'app.db'; then
+            lulus "cadangan volume: $(du -h /tmp/backup/data.tar.gz | cut -f1) berisi app.db"
+          else
+            gagalkan "cadangan volume gagal"; potong /tmp/backup.log 5
+          fi
+
           docker compose down -v > /tmp/down.log 2>&1 || true
+
+          # Ringkasan: satu anotasi untuk semuanya (batas 10 anotasi per langkah), plus
+          # salinan lengkap di halaman ringkasan job.
+          {
+            echo "### Uji asap image"
+            echo '```'
+            cat /tmp/hasil.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ringkasan=$(paste -sd'|' /tmp/hasil.txt | cut -c1-3500)
+          if [ "$gagal" = 0 ]; then
+            echo "::notice title=uji image::SEMUA LULUS — $ringkasan"
+          else
+            echo "::error title=uji image::ADA YANG GAGAL — $ringkasan"
+          fi
+          selesai=1
           exit $gagal
 
       - name: Jejak kegagalan

@@ -356,6 +356,9 @@ def periksa_compose(root: Path, h: Hasil) -> set[str]:
         "worker menunggu app sehat sebelum ikut menjalankan migrasi",
     )
     h.cek("C17", re.search(r"healthcheck:\s*\n\s*disable:\s*true", w) is not None, "healthcheck worker dimatikan")
+    # ENTRYPOINT image adalah `po-app`; `command` compose menjadi argumennya. Tanpa
+    # `entrypoint`, worker menjalankan `po-app sh -c ...` dan langsung gagal.
+    h.cek("C18", re.search(r"^\s*entrypoint:", w, re.M) is not None, "worker menimpa ENTRYPOINT image")
     return kunci_app
 
 
@@ -503,7 +506,8 @@ services:
     environment: *lingkungan
     volumes:
       - data:/data
-    command: ["sh", "-c", "while true; do po-app extract-queue; sleep 60; done"]
+    entrypoint: ["sh", "-c"]
+    command: ["while true; do po-app extract-queue; sleep 60; done"]
     healthcheck:
       disable: true
 
@@ -609,11 +613,12 @@ def uji_sendiri() -> int:
         ("D18", "STATIC_DIR salah", lambda t: t.write_text(t.read_text().replace("STATIC_DIR=/app/static", "STATIC_DIR=/app/aset"))),
         ("I1", ".env tidak diabaikan", lambda t: t.write_text(t.read_text().replace(".env\n", "", 1))),
         ("I3", "aset yang dibutuhkan diabaikan", lambda t: t.write_text(t.read_text() + "crates\n")),
-        ("C4", "worker tanpa volume", lambda t: t.write_text(t.read_text().replace("      - data:/data\n    command", "    command"))),
+        ("C4", "worker tanpa volume", lambda t: t.write_text(t.read_text().replace("    volumes:\n      - data:/data\n    entrypoint:", "    entrypoint:"))),
         ("C8", "port terbuka ke 0.0.0.0", lambda t: t.write_text(t.read_text().replace('"127.0.0.1:3000:3000"', '"3000:3000"'))),
         ("C9", "COOKIE_SECURE bawaan 0", lambda t: t.write_text(t.read_text().replace("COOKIE_SECURE:-1", "COOKIE_SECURE:-0"))),
         ("C13", "API key literal di compose", lambda t: t.write_text(t.read_text().replace("${OPENAI_API_KEY:-}", "sk-abc123"))),
         ("C16", "worker tidak menunggu app", lambda t: t.write_text(t.read_text().replace("        condition: service_healthy\n", ""))),
+        ("C18", "worker tanpa override ENTRYPOINT", lambda t: t.write_text(t.read_text().replace('    entrypoint: ["sh", "-c"]\n', ""))),
         ("P1", "Caddy ke alamat lain", lambda t: t.write_text(t.read_text().replace("127.0.0.1:3000", "127.0.0.1:8080"))),
         ("P2", "Caddy mendefinisikan ulang header", lambda t: t.write_text(t.read_text().replace("encode zstd gzip", "header X-Frame-Options DENY"))),
         ("E1", "kunci env baru tak terdokumentasi", lambda t: t.write_text(t.read_text().replace('env::var("RUST_LOG")', 'env::var("RUST_LOG");\n    let _ = std::env::var("FITUR_BARU")'))),

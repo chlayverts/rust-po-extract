@@ -54,33 +54,70 @@ online: jaringan kampus tidak bisa diandalkan saat sidang.
 
 ## 4. Jalur B — VPS + Docker
 
-Saat ini repo **belum punya `Dockerfile`** (dicatat sebagai pekerjaan, lihat §7). Urutan
-kerjanya:
+Repo sudah punya `Dockerfile`, `docker-compose.yml`, `.dockerignore`, dan
+`deploy/Caddyfile`. Urutan kerjanya:
 
 ```bash
-# di VPS (Ubuntu 22.04, 2 GB RAM)
-sudo apt update && sudo apt install -y docker.io docker-compose-plugin
+# di VPS (Ubuntu 22.04/24.04, 2 GB RAM)
+sudo apt update && sudo apt install -y docker.io docker-compose-plugin caddy
 git clone <repo> && cd rust-po-extract
 cp .env.example .env         # isi OPENAI_API_KEY bila ingin LLM sungguhan
 docker compose up -d --build
+
+# akun admin — kata sandi tidak ditulis ke riwayat shell, dan tidak disimpan di .env
+read -rsp "Kata sandi: " PO_PASSWORD && export PO_PASSWORD
+docker compose run --rm -e PO_PASSWORD app create-user \
+    --email anda@kampus.ac.id --name Administrator --role admin
+unset PO_PASSWORD
+
+# pastikan image sehat: Poppler, Tesseract + ind.traineddata, prompt, folder unggahan
+docker compose run --rm app doctor
 ```
 
-Yang wajib ada di konfigurasi container:
+### Apa yang dijalankan compose
+
+| Layanan | Isi | Catatan |
+|---|---|---|
+| `app` | `po-app serve` | port hanya `127.0.0.1:3000`; healthcheck `GET /healthz` |
+| `worker` | loop `po-app extract-queue` tiap 60 detik | menunggu `app` sehat; ekstraksi tidak menahan request HTTP |
+| volume `data` | `/data/app.db` + `/data/uploads` | tanpa ini **semua PO hilang setiap redeploy** |
+
+Image produksi berisi biner release, Poppler, dan Tesseract (`ind` + `eng`), berjalan
+sebagai user non-root (uid 10001). `db/seed.sql` **tidak** ikut ke image: akun contoh
+tidak boleh ada di server publik. Migrasi dijalankan otomatis oleh `serve` saat start;
+`docker compose run --rm app migrate` hanya perlu bila Anda ingin menjalankannya sendiri.
+
+### Reverse proxy (TLS)
+
+```bash
+sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # ganti domain di dalamnya
+sudo systemctl reload caddy
+```
+
+Caddy menerbitkan sertifikat Let's Encrypt otomatis. Header keamanan tidak perlu
+ditambahkan di proxy: aplikasi sudah memasang semuanya pada setiap jawaban.
+
+### Cadangan
+
+```bash
+docker run --rm -v po-extract_data:/data:ro -v "$PWD:/backup" alpine \
+    tar czf /backup/data.tar.gz -C /data .
+```
+
+Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
+
+### Yang wajib ada di konfigurasi container
 
 | Hal | Nilai | Kenapa |
 |---|---|---|
 | Volume untuk `/data` | `DATABASE_URL=sqlite:///data/app.db`, `UPLOAD_DIR=/data/uploads` | Tanpa volume, **semua PO hilang setiap redeploy** |
 | Health check | `GET /healthz` → 200 | Supaya platform tahu kapan siap |
-| Port | `BIND_ADDR=0.0.0.0:3000` | Default sudah benar |
+| Port | `BIND_ADDR=0.0.0.0:3000` di dalam container, diterbitkan hanya ke `127.0.0.1` | Akses publik harus lewat proxy yang menangani TLS |
 | Reverse proxy | Caddy/Nginx + HTTPS, lalu `COOKIE_SECURE=1` | Cookie sesi diberi `Secure` hanya lewat HTTPS |
-| Worker | `po-app extract-queue` terjadwal (cron/timer), bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |
+| Worker | `po-app extract-queue` terjadwal, bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |
 
-Migrasi & seed dijalankan sekali sebagai perintah, bukan otomatis di image:
-
-```bash
-docker compose run --rm app po-app migrate
-docker compose run --rm app po-app create-user --email anda@kampus.ac.id --role admin
-```
+Semua butir di atas sudah diterapkan di `docker-compose.yml`; tabelnya disimpan karena
+inilah yang harus diperiksa bila konfigurasi itu diubah.
 
 ---
 
@@ -102,8 +139,13 @@ Ini bukan teori; semuanya terbaca dari kode sekarang.
    artinya di balik proxy semua permintaan tampak berasal dari IP proxy, sehingga batasnya
    berlaku untuk semua pengguna sekaligus. Itu pilihan yang sadar: lebih baik terlalu ketat
    daripada tanpa batas sama sekali.
-3. **`db/seed.sql` memuat akun contoh.** Jangan pasang seed di server publik, atau ganti
-   kata sandinya sebelum dibuka. Akun dibuat lewat `create-user`.
+3. **`db/seed.sql` memuat akun contoh.** Berkas itu sengaja tidak ikut ke image produksi
+   (dan `tools/ci/cek_docker.py` menjaga agar tidak ada yang menambahkannya). Akun dibuat
+   lewat `create-user`.
+4. **Bawaan `docker-compose.yml` sudah aman untuk server publik:** `COOKIE_SECURE=1` dan
+   port hanya `127.0.0.1:3000`. Untuk menguji lewat HTTP polos di laptop, setel
+   `COOKIE_SECURE=0` — tanpa itu peramban membuang cookie dan login tampak berhasil lalu
+   langsung logout.
 
 Header keamanan (`X-Frame-Options: DENY`, CSP, `nosniff`, `Referrer-Policy`) sudah dipasang
 aplikasi pada setiap jawaban, jadi reverse proxy tidak perlu menambahkannya lagi.
@@ -131,15 +173,18 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 
 | Hal | Status |
 |---|---|
-| `Dockerfile` multi-stage (Rust build → runtime berisi Tesseract + Poppler) | ⬜ belum ada |
-| `docker-compose.yml` dengan volume `/data` + health check | ⬜ belum ada |
-| Konfigurasi Caddy/Nginx (HTTPS + proxy) | ⬜ belum ada |
+| `Dockerfile` multi-stage (Rust build → runtime berisi Tesseract + Poppler) | ✅ ada; dibangun & diuji di workflow `docker-image` |
+| `docker-compose.yml` dengan volume `/data` + health check | ✅ ada (`app` + `worker`) |
+| Konfigurasi Caddy/Nginx (HTTPS + proxy) | ✅ `deploy/Caddyfile` (divalidasi `caddy validate` di CI) |
 | `Secure` pada cookie + rate limit login | ✅ ada (`COOKIE_SECURE=1`, `LoginLimiter`) |
-| Jadwal `extract-queue` (cron/timer di container) | ⬜ belum ada |
+| Jadwal `extract-queue` (cron/timer di container) | ✅ layanan `worker` di compose |
+| Lockfile dependensi (`Cargo.lock`) | ✅ ada (318 paket); image dibangun dengan `--locked` |
+| Pemeriksa statis berkas despliegue | ✅ `tools/ci/cek_docker.py`, ikut `make verify-all` |
+| Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses; perlu Redis bila lebih dari satu replika `app` |
+| Pemulihan bencana (restore dari cadangan) | ⬜ belum diuji: yang diuji hanya pembuatan cadangan |
 
-Empat yang pertama bisa dikerjakan dalam satu sesi kerja; ukurannya kecil dan tidak
-menyentuh logika penelitian, sehingga aman dilakukan setelah angka BAB 5 beres.
-Baris keempat sudah selesai pada checkpoint QA (`docs/15-qa-security-checkpoint.md`).
+Catatan: butir "belum ada `Dockerfile`" di bagian ini sebelumnya benar untuk keadaan
+lama; tabel ini diperbarui setelah berkas-berkas itu dibuat.
 
 ---
 

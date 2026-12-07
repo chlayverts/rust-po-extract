@@ -105,9 +105,15 @@ jobs:
             # Hanya uji dari berkas `tests/` yang dicetak agar tidak membanjiri anotasi
             # dengan ratusan uji unit.
             if [ "$status" -eq 0 ]; then
-              grep -E '^test .* \.\.\. ok$' "/tmp/test-$p.log" \
-                | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^test /::notice title=uji lulus::/' \
-                | head -n 25 || true
+              # **Satu anotasi per crate, bukan satu per uji.** GitHub menyimpan paling
+              # banyak 10 anotasi `notice` per langkah dan membuang sisanya diam-diam:
+              # dengan satu anotasi per uji, yang terlihat hanya 10 uji dari crate pertama
+              # — dan "hijau" kembali hanya bisa dipercaya, bukan diperiksa.
+              n=$(grep -cE '^test .* \.\.\. ok$' "/tmp/test-$p.log" || true)
+              nama=$(grep -E '^test .* \.\.\. ok$' "/tmp/test-$p.log" \
+                | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^test //' -e 's/ \.\.\. ok$//' \
+                | head -n 8 | paste -sd, -)
+              echo "::notice title=uji lulus $p::${n} uji lulus; contoh: ${nama}"
             fi
             if [ "$status" -ne 0 ]; then
               echo "::error::crate $p GAGAL (exit $status) — 6 baris terakhir log:"

@@ -23,7 +23,7 @@ Empat hal yang wajib dipahami sebelum mengubah apa pun:
 ## Perintah yang sering dipakai
 
 ```bash
-make verify-all        # semua pemeriksaan yang tidak butuh toolchain Rust
+make verify-all        # semua pemeriksaan yang tidak butuh toolchain Rust (termasuk berkas deploy)
 make demo              # siapkan + jalankan demo sidang (OCR/LLM mock, tanpa internet)
 make bab5              # bangkitkan docs/bab5/ dari eval/
 make dataset           # 54 dokumen sintetis (butuh Pillow + reportlab)
@@ -33,8 +33,10 @@ cargo test --workspace # uji Rust (butuh toolchain; tidak tersedia di sandbox)
 ## Batas lingkungan
 
 - Sandbox agen **tidak** punya `cargo`/`rustc`. Verifikasi Rust dilakukan lewat CI
-  (GitHub Actions, 6 job: build+test, lint penasihat, verify-all, e2e web, tangkapan
-  layar, dan `eval-mock` yang hanya jalan lewat dispatch `simpan_eval=true`). Jangan
+  (GitHub Actions): workflow `rust-ci` — build+test, lint penasihat, verify-all, e2e web,
+  tangkapan layar, `eval-mock` (dispatch `simpan_eval=true`), dan `kunci-dependensi`
+  (dispatch `simpan_lock=true`, satu-satunya cara membuat `Cargo.lock`); workflow
+  `docker-image` — membangun image produksi dan mengujinya lewat compose. Jangan
   mengaku "sudah diuji" untuk hal yang hanya lolos di kepala.
 - Log job CI **tidak** bisa diunduh dari sandbox ini. Pakai anotasi check-run
   (`::notice`/`::warning` dari skrip) untuk melihat apa yang terjadi di dalam CI.

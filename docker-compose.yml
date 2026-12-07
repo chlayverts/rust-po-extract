@@ -60,7 +60,11 @@ services:
     environment: *lingkungan
     volumes:
       - data:/data
-    command: ["sh", "-c", "while true; do po-app extract-queue; sleep 60; done"]
+    # ENTRYPOINT image adalah `po-app`. Tanpa override di bawah, `command` akan menjadi
+    # argumennya (`po-app sh -c ...`) dan container gagal start — ditemukan oleh uji asap
+    # CI: app sehat, tetapi antrean tidak pernah diproses.
+    entrypoint: ["sh", "-c"]
+    command: ["while true; do po-app extract-queue; sleep 60; done"]
     # HEALTHCHECK milik image memeriksa /healthz; worker tidak menjalankan server.
     healthcheck:
       disable: true
