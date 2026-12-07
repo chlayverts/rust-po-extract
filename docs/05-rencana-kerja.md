@@ -103,7 +103,7 @@ Kerjakan berurutan; tanda ✅ = bisa dicentang saat selesai.
 | LLM mengembalikan JSON tidak valid / halusinasi | Tinggi | Sedang | JSON mode, temperature 0, repair prompt 1x, validasi aritmatika, `null` bukan tebakan |
 | API key / kuota habis saat sidang | Tinggi | Sedang | Mode `mock` + video demo + screenshot cadangan; cache hasil ekstraksi |
 | Biaya API membengkak saat eksperimen | Sedang | Sedang | Batasi 1 model murah untuk iterasi, model bagus hanya untuk final; catat `tokens_used` |
-| Kompleksitas Leptos (SSR/hydrate) menyita waktu | Tinggi | Sedang | Fallback: HTMX/Askama bila minggu 9 belum jalan — pipeline tetap sama, hanya lapisan UI berubah |
+| Kompleksitas frontend (Leptos SSR/hydrate) menyita waktu | ~~Tinggi~~ **selesai** | — | Dihindari: lapisan UI dibangun sebagai SSR Axum tanpa JS/WASM (`docs/16`); pipeline tetap sama bila kelak ditinjau ulang |
 | `leptess`/Tesseract sulit di-build di Windows | Sedang | Sedang | Dokumentasikan instalasi (vcpkg/msys2) atau gunakan WSL2/Docker; sediakan `MockOcr` |
 | Data PO asli mengandung rahasia | Sedang | Sedang | Anonimkan (nama vendor/angka diubah), atau pakai PO buatan sendiri; cantumkan di batasan |
 | Kehabisan waktu penulisan | Tinggi | Sedang | Mulai BAB 4–5 di minggu 13, jangan menunggu kode "sempurna" |

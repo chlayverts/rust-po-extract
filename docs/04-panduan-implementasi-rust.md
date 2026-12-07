@@ -268,94 +268,78 @@ let res = tokio::task::spawn_blocking(move || -> Result<OcrResult, OcrError> {
 Catatan operasional: `TESSDATA_PREFIX` harus menunjuk folder berisi `ind.traineddata` & `eng.traineddata`;
 tulis di README cara unduhnya (jangan commit file `.traineddata` ke repo).
 
-## 5. `po-app` — Axum + Leptos
+## 5. `po-app` — Axum 0.7: HTML dari server + JSON API
+
+Bentuk yang **dipakai** di repo (bukan rancangan): router kecil di `src/web/mod.rs`,
+handler yang mengembalikan `Html<String>`, dan semua HTML disusun fungsi biasa di
+`src/web/templates.rs` dengan `esc()` wajib untuk setiap nilai dinamis.
+Keputusan ini beserta alasannya: [`docs/16`](16-keputusan-web-axum-ssr.md).
 
 ```rust
-// crates/po-app/src/main.rs (kerangka)
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().init();
-    let cfg = Config::from_env()?;
-    let db = po_db::connect(&cfg.database_url).await?;
-    po_db::migrate(&db).await?;
-
-    let state = AppState {
-        db,
-        ocr: Arc::new(TesseractEngine::new(&cfg.tessdata)?),
-        llm: po_llm::from_config(&cfg.llm)?,   // "openai" | "gemini" | "groq" | "mock"
-        storage: Arc::new(LocalStorage::new(&cfg.upload_dir)?),
-    };
-
-    let leptos_options = LeptosOptions::builder()
-        .output_name("app").site_root("target/site").build();
-    let routes = generate_route_list(App);
-
-    let app = Router::new()
-        .leptos_routes(&leptos_options, routes, {
-            let state = state.clone();
-            move || shell(leptos_options.clone(), state.clone())
-        })
-        .route("/api/pos/upload", post(upload_po))
-        .route("/api/pos/:id/review", post(submit_review))
-        .route("/api/jobs/:id", get(job_status))     // untuk polling progres
-        .nest_service("/static", ServeDir::new("target/site"))
-        .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
-    axum::serve(listener, app).await?;
-    Ok(())
-}
+// crates/po-app/src/web/mod.rs — `router_dengan_static()` (diringkas, urutan layer apa adanya)
+Router::new()
+    // halaman (SSR)
+    .route("/", get(handlers::dashboard::dashboard))
+    .route("/login", get(auth::login_form).post(auth::login_submit))
+    .route("/po", get(handlers::po_list::po_list))
+    .route("/po/:id/review", get(review::review_form).post(review::review_submit))
+    .route("/po/:id/approve", post(review::approve))
+    .route("/upload", get(upload::upload_form).post(upload::upload_submit))
+    // JSON API — kontrak untuk integrasi / klien masa depan
+    .route("/api/pos", get(api::list_pos))
+    .nest_service("/static", ServeDir::new(dir))
+    .layer(DefaultBodyLimit::max(body_limit()))          // batas milik aplikasi (E6)
+    .layer(middleware::from_fn(tampilkan_galat_axum))    // galat Axum → bentuk aplikasi
+    .layer(middleware::from_fn(csrf_guard))              // POST wajib dari asal yang sama
+    .layer(middleware::from_fn(header_keamanan))         // CSP, X-Frame-Options, dll.
+    .layer(middleware::from_fn_with_state(state.clone(), auth_mw::load_session))
+    .with_state(state);
 ```
 
-Handler upload (mencerminkan alur di `docs/02`):
+Upload — handler **tidak** mengekstrak di dalam request, juga tidak membuat baris PO.
+Berkas disimpan dengan nama hash, baris `attachments` tunggal per SHA-256, lalu operator
+menjalankan antrean:
 
 ```rust
-async fn upload_po(
-    State(st): State<AppState>,
-    session: Session,                       // axum-extra
+pub async fn upload_submit(
+    State(state): State<AppState>,
+    CurrentUser(sess): CurrentUser,
     mut multipart: Multipart,
-) -> Result<Json<UploadResponse>, AppError> {
-    let user = session.require_role(&["staf", "admin"])?;
-    let file = read_single_file(&mut multipart, 10 * 1024 * 1024).await?;
-    let sha = sha256_hex(&file.bytes);
-    let rel = st.storage.save(&sha, &file.name, &file.bytes)?;
-
-    let job_id = po_db::jobs::create(&st.db, &rel, &sha, user.id).await?;
-    let st2 = st.clone();
-    tokio::spawn(async move {                     // in-process queue (lihat docs/02 §3)
-        if let Err(e) = pipeline::run(st2.clone(), job_id).await {
-            po_db::jobs::fail(&st2.db, job_id, &e.to_string()).await.ok();
-        }
-    });
-
-    Ok(Json(UploadResponse { job_id }))
+) -> Result<Response, WebError> {
+    let sess = sess.ok_or(WebError::Unauthorized)?;
+    sess.require_write()?;                                  // RBAC: staf/admin
+    // ... ekstensi diizinkan, isi berkas diperiksa lewat po_core::robustness::precheck_bytes ...
+    let sha = crate::pipeline::sha256_hex(&bytes);
+    let stored = format!("{sha}.{ext}");                     // duplikat isi = berkas sama
+    // ... tulis dengan create_new(true), lalu INSERT/lengkapi baris `attachments` ...
+    Ok(Html(layout("Berkas diterima", Some(&view), "upload", &body)))
 }
 ```
 
-Halaman review (Leptos) — pola *signal* per field:
+Halaman review — pola yang **dipakai** (`handlers/review.rs`, `field_row`): nilai mesin dan
+nilai final berdampingan, sehingga audit "apa kata mesin vs apa kata manusia" terisi otomatis
+saat submit:
 
 ```rust
-#[component]
-fn ReviewField(label: String, machine: String, confidence: f64) -> impl Into<String> {
-    let (value, set_value) = create_signal(machine.clone());
-    let cls = if confidence >= 0.85 { "badge ok" }
-              else if confidence >= 0.60 { "badge warn" }
-              else { "badge danger" };
-
-    view! {
-        <div class="field">
-            <label>{label}</label>
-            <input prop:value=value on:input=move |ev| set_value.set(event_target_value(&ev))/>
-            <span class=cls>{format!("{:.0}%", confidence * 100.0)}</span>
-            <button on:click=move |_| set_value.set(machine.clone())>"reset ke nilai mesin"</button>
-        </div>
+fn field_row(fields: &[ExtractionFieldRow], name: &str, label: &str, current: &str) -> String {
+    let machine = fields.iter().find(|f| f.field_path == name);
+    // Kolom "nilai mesin" hanya muncul bila field ini punya hasil ekstraksi.
+    if let Some(f) = machine {
+        out.push_str(&format!("<span class=\"mval\">{}</span>", esc(normalized)));
+        out.push_str(&confidence_badge(f.confidence));       // hijau / kuning / merah
+        // ... flag validasi, penanda "dikoreksi" bila nilai mesin ≠ nilai final ...
     }
+    // lalu <input name="f_{name}" value="{current}"> — nilai final yang bisa disunting
+    out
 }
 ```
 
-Nilai `machine` yang dipertahankan terpisah dari `value` inilah yang membuat
-**audit `machine_value` vs `final_value`** bisa diisi otomatis saat submit.
+### 5.1 Batas yang disengaja
+
+- Tidak ada JavaScript, WASM, atau hidrasi: formulir tetap berfungsi apa pun keadaan peramban.
+- Koreksi butuh submit (satu klik) — bukan penyuntingan langsung di atas gambar.
+- Interaksi lebih kaya (drag bbox, sortir tanpa reload) ditunda; pemicu dan rencana
+  pembukaannya ada di [`docs/16`](16-keputusan-web-axum-ssr.md) §5–§6.
 
 ## 6. `eval` — biner pengukuran akurasi (BAB 5)
 

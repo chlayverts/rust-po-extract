@@ -14,7 +14,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/01-analisis-judul.md`](01-analisis-judul.md) | Bedah judul, latar belakang, rumusan masalah, tujuan, batasan, kontribusi, pemetaan BAB 1–6 | Sekarang — dasar diskusi dengan dosen |
 | [`docs/02-arsitektur-sistem.md`](02-arsitektur-sistem.md) | Arsitektur, diagram alur pipeline, keputusan teknis + alasannya, rancangan crate & halaman | Sebelum menulis kode & BAB 3 |
 | [`docs/03-model-data-dan-validasi.md`](03-model-data-dan-validasi.md) | Skema JSON PO, aturan normalisasi, validasi V1–V8, rumus confidence, pencocokan supplier | Saat menulis BAB 3 & modul `po-core` |
-| [`docs/04-panduan-implementasi-rust.md`](04-panduan-implementasi-rust.md) | Kerangka kode Rust: workspace, `po-core`, `po-llm`, `po-ocr`, Axum + Leptos, biner `eval` | Saat coding (BAB 4) |
+| [`docs/04-panduan-implementasi-rust.md`](04-panduan-implementasi-rust.md) | Kerangka kode Rust: workspace, `po-core`, `po-llm`, `po-ocr`, Axum (SSR + JSON API), biner `eval` | Saat coding (BAB 4) |
 | [`docs/05-rencana-kerja.md`](05-rencana-kerja.md) | Timeline 16 minggu, milestone, urutan ticket, risiko & mitigasi, Definition of Done | Setiap minggu |
 | [`docs/06-pengujian-dan-evaluasi.md`](06-pengujian-dan-evaluasi.md) | Dataset, 6 eksperimen, metrik, taksonomi error, uji SUS, uji ketahanan | Mulai minggu 3 & intensif minggu 11–14 |
 | [`docs/07-setup-dan-database.md`](07-setup-dan-database.md) | Pemasangan Rust/Tesseract/Poppler, konfigurasi `.env`, perintah database | Saat menyiapkan laptop |
@@ -28,6 +28,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/agents/`](agents/issue-tracker.md) | Konfigurasi skill engineering: tracker GitHub, label triage, letak dokumen domain | Saat memakai skill `/triage`, `/to-tickets`, `/code-review` |
 | [`docs/14-deploy.md`](14-deploy.md) | Ke mana aplikasi ini cocok: laptop (wajib), VPS+Docker (online), kenapa bukan Vercel/Supabase; urutan kerja compose + Caddy + cadangan, dan yang masih terbuka | Saat ditanya "deploy ke mana" |
 | [`docs/13-ringkasan-sesi.md`](13-ringkasan-sesi.md) | Ringkasan terbaru: apa yang selesai, tiga bug yang ditemukan dari tangkapan layar, yang belum, kondisi CI | Sebelum melanjutkan kerja |
+| [`docs/16-keputusan-web-axum-ssr.md`](16-keputusan-web-axum-ssr.md) | **Keputusan**: lapisan web = Axum 0.7 SSR + JSON API, tanpa JS/WASM; Leptos ditunda beserta pemicu & rencananya | Saat menulis BAB 3/4, saat penguji bertanya "kenapa bukan Leptos" |
 | [`docs/15-qa-security-checkpoint.md`](15-qa-security-checkpoint.md) | Laporan QA & security: status per task, 14 temuan + perbaikannya, bukti build/test dan uji image produksi | Sebelum merge / saat sidang ditanya keamanan |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |
 | [`prompts/extract_v1.md`](../prompts/extract_v1.md) | Prompt ekstraksi versi 1 (minimal) | Fase B |
@@ -82,7 +83,7 @@ dokumen penjelasan + plan lengkap ada di folder `docs/`. Urutan rekomendasi:
 2. **Minggu 1–3:** dataset + ground truth (jangan dilewati).
 3. **Minggu 4–8:** Rust `po-core` → OCR → LLM → validasi, lewat CLI dulu (belum web).
    Dengan cara ini, inti penelitian terbukti jalan tanpa terganggu urusan UI.
-4. **Minggu 9–10:** baru bangun Axum + Leptos. Kalau Leptos terasa berat, ganti lapisan UI
+4. **Minggu 9–10:** bangun lapisan web Axum (SSR + JSON API). Leptos/WASM **ditunda** (`docs/16`);
    ke HTMX/Askama — pipeline tidak berubah.
 5. **Minggu 11–16:** eksperimen, evaluasi, tulisan.
 
@@ -106,7 +107,7 @@ sebelum ditanya soal UI.
 | Harness E0–E6b + manifest + tafsir otomatis | ✅ kode; test lulus di CI | Fase D2 — lihat `docs/10` |
 | Uji ketahanan E6 + pratinjau dokumen + antrean | ✅ kode; test lulus di CI | Fase D6 — lihat `docs/10` |
 | Web (Axum SSR + JSON API), auth, RBAC | ✅ kode; test lulus di CI | Fase C4–C7 — lihat `docs/09` |
-| Antarmuka Leptos (WASM) | ⬜ belum | Ditunda; JSON API `/api/*` sudah tersedia |
+| Antarmuka Leptos (WASM) | ⬜ belum | Ditunda dengan pemicu tercatat (`docs/16`); JSON API `/api/*` sudah tersedia |
 
 Perintah cepat:
 
