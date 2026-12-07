@@ -1,0 +1,46 @@
+# Konteks build sengaja dibuat sekecil mungkin: image hanya butuh manifest, kode,
+# migrasi, prompt, template, dan aset statis (lihat Dockerfile).
+
+# Rahasia — jangan pernah masuk ke konteks build, walau hanya tersimpan di layer builder.
+.env
+.env.*
+!.env.example
+
+# Riwayat & artefak build
+.git
+.github
+target
+**/*.rs.bk
+
+# Data yang tidak termasuk image
+data
+db/*.db
+db/*.db-shm
+db/*.db-wal
+db/seed.sql
+demo
+docs
+tools
+eval/details.csv
+eval/details_preview.csv
+eval/experiments
+eval/fixture
+eval/d4
+
+# Berkas besar yang tidak dipakai runtime
+*.traineddata
+*.png
+*.jpg
+*.jpeg
+*.pdf
+!templates/blank.pdf
+
+# Lingkungan pengembangan
+.venv
+.scratch
+.vscode
+.idea
+.claude
+__pycache__
+*.pyc
+.DS_Store
