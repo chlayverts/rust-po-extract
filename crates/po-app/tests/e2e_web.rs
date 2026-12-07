@@ -1364,3 +1364,80 @@ async fn aset_statis_dapat_dilayani_dari_folder_tersendiri() {
     let _ = std::fs::remove_dir_all(&db_dir);
 }
 
+/// Kontrak rute yang mudah rusak tanpa disadari saat menambah/menyusun ulang router.
+///
+/// Yang dijaga:
+/// - halaman yang butuh login **mengarahkan** ke `/login` (bukan 500, bukan halaman kosong);
+/// - API menjawab **JSON 401**, bukan redirect HTML — klien mesin tidak bisa "login";
+/// - POST tanpa sesi tidak pernah 5xx dan tidak mengubah data;
+/// - rute tak dikenal tetap punya halaman galat HTML, bukan badan kosong;
+/// - `/healthz` dan `/api/health` memakai satu sumber data (isi identik).
+#[tokio::test]
+async fn kontrak_rute_terjaga_saat_belum_login() {
+    let (dir, url) = temp_db("kontrak-rute");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, headers, _) = send(&app, Method::GET, "/po", None, None).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "halaman PO tanpa sesi harus diarahkan, bukan menjadi galat server"
+    );
+    assert_eq!(
+        headers
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok()),
+        Some("/login")
+    );
+
+    let (status, headers, body) = send(&app, Method::GET, "/api/pos", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let tipe = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(
+        tipe.starts_with("application/json"),
+        "API harus menjawab JSON, bukan HTML: {tipe}"
+    );
+    assert!(
+        body.contains("\"status\":401"),
+        "badan galat API harus memuat status 401: {body}"
+    );
+
+    // Tanpa sesi, keputusan akhir tidak boleh jalan — dan tidak boleh 5xx.
+    let (status, _, _) = send(&app, Method::POST, "/po/1/approve", None, None).await;
+    assert!(
+        !status.is_server_error(),
+        "POST tanpa sesi menghasilkan galat server: {status}"
+    );
+    assert!(
+        status == StatusCode::SEE_OTHER
+            || status == StatusCode::FORBIDDEN
+            || status == StatusCode::UNAUTHORIZED,
+        "POST tanpa sesi harus ditolak dengan status yang jelas, bukan {status}"
+    );
+
+    let (status, headers, body) = send(&app, Method::GET, "/tidak-ada", None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let tipe = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(tipe.starts_with("text/html"), "tipe isi 404: {tipe}");
+    assert!(
+        body.to_ascii_lowercase().contains("<html"),
+        "halaman 404 tidak boleh kosong"
+    );
+
+    let (s_healthz, _, b_healthz) = send(&app, Method::GET, "/healthz", None, None).await;
+    let (s_api, _, b_api) = send(&app, Method::GET, "/api/health", None, None).await;
+    assert_eq!(s_healthz, StatusCode::OK);
+    assert_eq!(s_api, StatusCode::OK);
+    assert_eq!(
+        b_healthz, b_api,
+        "/healthz dan /api/health harus memakai satu sumber (status_layanan)"
+    );
+}

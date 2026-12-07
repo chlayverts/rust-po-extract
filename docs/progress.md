@@ -757,3 +757,19 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
     rujukan, bukan lagi menyebut Leptos sebagai bagian yang sudah dibangun.
   - Komentar modul `crates/po-app/src/web/mod.rs` menyebut Leptos sebagai **ditunda**.
 - Bukti: `make verify-all` lulus; tidak ada perubahan perilaku (hanya dokumentasi + komentar).
+
+## 2026-12-07 — Utang review: N+1 daftar PO, duplikasi health, uji wiring rute
+
+- **N+1 dihapus** (`crates/po-db/src/repo.rs`): `list_recent` dan `list_pos` dulu menanyakan
+  nama supplier **per baris** (halaman 20 PO = 21 query). Sekarang satu peta
+  `id → name` (`peta_nama_supplier`) dipakai bersama, jadi 2 query per halaman.
+  Tidak ada SQL dinamis baru. Regresi dijaga dua uji: satu murni (`nama_supplier`),
+  satu berbasis database (`daftar_po_memetakan_nama_supplier_untuk_setiap_baris`,
+  termasuk PO tanpa supplier → `None`).
+- **Satu sumber status layanan** (`handlers::status_layanan`): `/healthz` dan `/api/health`
+  dulu menyalin blok JSON yang sama; kini keduanya memanggil fungsi yang sama sehingga
+  tidak bisa menyimpang.
+- **Uji kontrak rute** (`crates/po-app/tests/e2e_web.rs`, `kontrak_rute_terjaga_saat_belum_login`):
+  halaman tanpa sesi → 303 ke `/login`; `/api/pos` tanpa sesi → **JSON 401** (bukan HTML);
+  POST keputusan tanpa sesi tidak pernah 5xx; rute tak dikenal → 404 **HTML**; isi
+  `/healthz` identik dengan `/api/health`.

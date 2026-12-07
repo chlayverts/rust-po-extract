@@ -26,11 +26,29 @@ pub struct PoListEntry {
     pub supplier_name: Option<String>,
 }
 
+/// Peta `id → nama` seluruh supplier dalam **satu** query.
+///
+/// Sebelumnya setiap baris daftar PO menanyakan namanya sendiri (N+1): satu halaman
+/// berisi 20 PO berarti 21 query. `suppliers` adalah master data kecil (puluhan sampai
+/// ratusan baris), jadi satu query untuk semuanya lebih murah — dan tetap tanpa SQL
+/// dinamis, sehingga tidak perlu merakit daftar `IN (?,?,…)` yang panjangnya berubah.
+async fn peta_nama_supplier(pool: &SqlitePool) -> Result<HashMap<i64, String>, DbError> {
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM suppliers")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Nama supplier untuk satu baris, dari peta yang sudah dimuat.
+fn nama_supplier(peta: &HashMap<i64, String>, supplier_id: Option<i64>) -> Option<String> {
+    supplier_id.and_then(|sid| peta.get(&sid).cloned())
+}
+
 /// Daftar PO terbaru untuk tabel di antarmuka.
 ///
-/// Catatan performa: nama supplier diambil per baris (N+1 query). Untuk data skripsi
-/// (ratusan PO) ini tidak terasa, dan jauh lebih mudah dibaca/dijelaskan dibanding JOIN
-/// manual dengan puluhan kolom. Jika dataset tumbuh, ganti dengan satu query JOIN.
+/// Nama supplier diselesaikan dari satu peta (`peta_nama_supplier`), bukan satu query
+/// per baris. Kalau `suppliers` kelak tumbuh besar, ganti peta itu menjadi JOIN — perilaku
+/// fungsi ini tidak berubah.
 pub async fn list_recent(pool: &SqlitePool, limit: i64) -> Result<Vec<PoListEntry>, DbError> {
     let rows = sqlx::query_as::<_, PurchaseOrderRow>(
         "SELECT * FROM purchase_orders ORDER BY po_date DESC, id DESC LIMIT ?1",
@@ -39,19 +57,14 @@ pub async fn list_recent(pool: &SqlitePool, limit: i64) -> Result<Vec<PoListEntr
     .fetch_all(pool)
     .await?;
 
-    let mut out = Vec::with_capacity(rows.len());
-    for po in rows {
-        let supplier_name: Option<String> = match po.supplier_id {
-            Some(sid) => sqlx::query_as::<_, (String,)>("SELECT name FROM suppliers WHERE id = ?1")
-                .bind(sid)
-                .fetch_optional(pool)
-                .await?
-                .map(|r| r.0),
-            None => None,
-        };
-        out.push(PoListEntry { po, supplier_name });
-    }
-    Ok(out)
+    let peta = peta_nama_supplier(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|po| {
+            let supplier_name = nama_supplier(&peta, po.supplier_id);
+            PoListEntry { po, supplier_name }
+        })
+        .collect())
 }
 
 /// Ambil satu PO berdasarkan id.
@@ -632,19 +645,14 @@ pub async fn list_pos(
 
     let rows = q.fetch_all(pool).await?;
 
-    let mut out = Vec::with_capacity(rows.len());
-    for po in rows {
-        let supplier_name: Option<String> = match po.supplier_id {
-            Some(sid) => sqlx::query_as::<_, (String,)>("SELECT name FROM suppliers WHERE id = ?1")
-                .bind(sid)
-                .fetch_optional(pool)
-                .await?
-                .map(|r| r.0),
-            None => None,
-        };
-        out.push(PoListEntry { po, supplier_name });
-    }
-    Ok(out)
+    let peta = peta_nama_supplier(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|po| {
+            let supplier_name = nama_supplier(&peta, po.supplier_id);
+            PoListEntry { po, supplier_name }
+        })
+        .collect())
 }
 
 /// Filter daftar PO.
@@ -1185,6 +1193,62 @@ mod tests {
     fn halaman_nol_atau_negatif_diperlakukan_sebagai_halaman_pertama() {
         assert_eq!(PoFilter::page(0, 20).offset, 0);
         assert_eq!(PoFilter::page(-5, 20).offset, 0);
+    }
+
+    #[test]
+    fn nama_supplier_diambil_dari_peta_tanpa_query_tambahan() {
+        let mut peta = HashMap::new();
+        peta.insert(7i64, "CV Mitra Listrik".to_string());
+        assert_eq!(
+            nama_supplier(&peta, Some(7)).as_deref(),
+            Some("CV Mitra Listrik")
+        );
+        // Supplier yang tidak ada di peta / PO tanpa supplier → None, bukan galat.
+        assert_eq!(nama_supplier(&peta, Some(99)), None);
+        assert_eq!(nama_supplier(&peta, None), None);
+    }
+
+    /// Regresi N+1: dua PO dengan supplier berbeda harus mendapat nama masing-masing
+    /// dari satu pemuatan peta. Uji ini gagal bila `list_pos` kembali menanyakan nama
+    /// per baris dan salah memetakan id.
+    #[tokio::test]
+    async fn daftar_po_memetakan_nama_supplier_untuk_setiap_baris() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        sqlx::query(
+            "INSERT INTO suppliers (name, name_norm) VALUES ('CV Alfa', 'cv alfa'), ('PT Beta', 'pt beta')",
+        )
+        .execute(&pool)
+        .await
+        .expect("supplier");
+        sqlx::query(
+            "INSERT INTO purchase_orders (po_number, po_date, supplier_id, status)
+             VALUES ('PO-A', '2026-01-01', 1, 'approved'),
+                    ('PO-B', '2026-01-02', 2, 'draft'),
+                    ('PO-C', '2026-01-03', NULL, 'draft')",
+        )
+        .execute(&pool)
+        .await
+        .expect("PO");
+
+        let baris = list_pos(&pool, &PoFilter::page(1, 10)).await.expect("daftar");
+        let cari = |nomor: &str| {
+            baris
+                .iter()
+                .find(|b| b.po.po_number == nomor)
+                .unwrap_or_else(|| panic!("{nomor} tidak ada di daftar"))
+        };
+        assert_eq!(cari("PO-A").supplier_name.as_deref(), Some("CV Alfa"));
+        assert_eq!(cari("PO-B").supplier_name.as_deref(), Some("PT Beta"));
+        assert_eq!(cari("PO-C").supplier_name, None, "PO tanpa supplier tetap None");
+
+        // Jalur kedua (`list_recent`) memakai peta yang sama; pastikan tidak menyimpang.
+        let terbaru = list_recent(&pool, 10).await.expect("terbaru");
+        assert_eq!(terbaru.len(), 3);
+        let b = terbaru
+            .iter()
+            .find(|b| b.po.po_number == "PO-B")
+            .expect("PO-B di daftar terbaru");
+        assert_eq!(b.supplier_name.as_deref(), Some("PT Beta"));
     }
 
     #[test]
