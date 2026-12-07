@@ -222,6 +222,35 @@ async fn header_keamanan(req: Request, next: middleware::Next) -> Response {
 
 /// Bangun router lengkap.
 pub fn router(state: AppState) -> Router {
+    router_dengan_static(state, static_dir())
+}
+
+/// Folder aset statis (CSS/JS).
+///
+/// Default-nya relatif ke akar repo, yang benar untuk `cargo run` dan uji e2e — keduanya
+/// selalu berjalan dari sana. Biner yang dipasang di luar repo (image Docker) menimpanya
+/// dengan `STATIC_DIR`.
+///
+/// Tanpa itu, `/static/app.css` menjawab 404 dan **seluruh halaman tampil tanpa gaya tanpa
+/// satu pun galat**: health check tetap hijau, biner sehat, tetapi tampilan rusak. Itu
+/// terjadi pada image pertama yang dicoba, karena biner dijalankan dari `/app`, bukan dari
+/// akar repo.
+pub fn static_dir() -> String {
+    static_dir_dari(std::env::var("STATIC_DIR").ok().as_deref())
+}
+
+/// Versi murni [`static_dir`] yang bisa diuji tanpa mengubah environment proses
+/// (`std::env::set_var` bersifat global dan membuat uji paralel saling mengganggu).
+pub fn static_dir_dari(nilai: Option<&str>) -> String {
+    match nilai.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => v.to_string(),
+        None => "crates/po-app/static".to_string(),
+    }
+}
+
+/// [`router`] dengan folder aset statis tertentu (dipakai uji).
+pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
+    let dir = dir.into();
     Router::new()
         // --- halaman (SSR) ---
         .route("/", get(handlers::dashboard::dashboard))
@@ -247,7 +276,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/health", get(handlers::api::health))
         // `ServeDir` mengirim `Content-Type` sesuai ekstensi; 404-nya **tidak** punya tipe
         // isi, sehingga middleware di bawah menerjemahkannya menjadi halaman galat.
-        .nest_service("/static", ServeDir::new("crates/po-app/static"))
+        .nest_service("/static", ServeDir::new(dir))
         // Batas badan dinaikkan agar aturan ukuran milik aplikasi (20 MB, kode
         // `E6-TOO-LARGE`) yang menentukan — bukan batas bawaan Axum yang lebih kecil.
         .layer(DefaultBodyLimit::max(body_limit()))
@@ -280,6 +309,17 @@ mod tests {
             body_limit(),
             po_core::robustness::MAX_FILE_BYTES + 2 * 1024 * 1024
         );
+    }
+
+    #[test]
+    fn static_dir_default_dan_override() {
+        // Default relatif ke akar repo; string kosong/whitespace dianggap "tidak disetel"
+        // supaya `STATIC_DIR=` di berkas environment tidak mengubah perilaku.
+        assert_eq!(static_dir_dari(None), "crates/po-app/static");
+        assert_eq!(static_dir_dari(Some("")), "crates/po-app/static");
+        assert_eq!(static_dir_dari(Some("   ")), "crates/po-app/static");
+        assert_eq!(static_dir_dari(Some("/app/static")), "/app/static");
+        assert_eq!(static_dir_dari(Some(" /app/static ")), "/app/static");
     }
 
     #[test]

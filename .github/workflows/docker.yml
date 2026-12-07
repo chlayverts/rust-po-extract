@@ -1,0 +1,246 @@
+name: docker-image
+
+# Membuktikan bahwa image produksi **benar-benar bisa dibangun dan dijalankan**.
+#
+# `make verify-all` memeriksa berkas-berkas despliegue secara statis (tanpa Docker), tetapi
+# tidak bisa tahu apakah `cargo build --release --features tesseract` berhasil di dalam
+# image, apakah `ind.traineddata` benar-benar ada, atau apakah halaman yang dilayani
+# memakai CSS. Itu semua hanya bisa dibuktikan dengan membangun dan menjalankan image.
+#
+# Job ini hanya berjalan bila berkas yang mempengaruhinya berubah — build image memakan
+# waktu beberapa menit, dan menjalankannya pada setiap commit dokumentasi hanya membuang
+# kuota runner.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - deploy/**
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - migrations/**
+      - prompts/**
+      - templates/**
+      - db/schema.sql
+      - tools/ci/cek_docker.py
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - deploy/**
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - migrations/**
+      - prompts/**
+      - templates/**
+      - db/schema.sql
+      - tools/ci/cek_docker.py
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: build image + uji asap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Murah dan cepat: gagal sebelum menghabiskan waktu build bila berkas-berkas itu
+      # saling tidak cocok (sumber COPY hilang, port terbuka, rahasia literal, ...).
+      - name: Pemeriksa statis berkas despliegue
+        run: python3 tools/ci/cek_docker.py
+
+      # Tag `latest` sama dengan yang dirujuk `docker-compose.yml`, sehingga langkah uji
+      # asap di bawah memakai image yang baru dibangun ini (bukan build kedua).
+      - name: Build image
+        run: docker build -t po-extract:latest .
+
+      - name: Ukuran image
+        run: |
+          ukuran=$(docker images po-extract:latest --format '{{.Size}}')
+          echo "::notice title=ukuran image::po-extract:latest = ${ukuran}"
+          echo "### Image" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ukuran: ${ukuran}" >> "$GITHUB_STEP_SUMMARY"
+
+      # `config -q` memvalidasi sintaks YAML, jangkar, dan interpolasi `${...}` tanpa
+      # menjalankan apa pun. Nilai bawaan compose (COOKIE_SECURE=1, port loopback) ikut
+      # dihitung di sini.
+      - name: Validasi compose
+        run: |
+          docker compose config -q
+          docker compose config | grep -E 'COOKIE_SECURE|127\.0\.0\.1:3000' \
+            | sed 's/^/::notice title=compose::/' | head -n 4
+
+      - name: Validasi Caddyfile
+        run: |
+          docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile 2>&1 \
+            | sed 's/^/::notice title=caddy::/' | tail -n 3
+
+      # ---------------------------------------------------------------------
+      # Uji asap: image dijalankan lewat compose (persis cara VPS memakainya),
+      # lalu diperiksa dari luar dan dari dalam container.
+      #
+      # Setiap pemeriksaan mencetak `::notice`/`::error` — log job tidak selalu bisa
+      # diunduh, sedangkan anotasi selalu terbaca lewat API.
+      # ---------------------------------------------------------------------
+      - name: Uji asap (compose up → periksa → down)
+        env:
+          # Compose membaca `.env`; di sini tidak ada, jadi nilai bawaan yang dipakai.
+          OCR_ENGINE: tesseract
+          LLM_PROVIDER: mock
+        run: |
+          set -u
+          gagal=0
+          catat() { echo "$1"; }
+          lulus() { catat "::notice title=uji image::✔ $1"; }
+          gagalkan() { catat "::error title=uji image::✘ $1"; gagal=1; }
+
+          docker compose up -d --no-build > /tmp/up.log 2>&1 || { tail -n 30 /tmp/up.log; exit 1; }
+
+          # Tunggu app sehat (HEALTHCHECK milik image: curl /healthz).
+          cid=$(docker compose ps -q app)
+          sehat=""
+          for i in $(seq 1 60); do
+            sehat=$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo "")
+            [ "$sehat" = healthy ] && break
+            sleep 2
+          done
+          [ "$sehat" = healthy ] && lulus "app sehat (healthcheck /healthz)" \
+            || { gagalkan "app tidak pernah sehat (status: ${sehat:-tidak diketahui})"; docker compose logs --tail 40; }
+
+          # 1. Health endpoint + mesin OCR yang benar-benar terpilih.
+          hz=$(curl -fsS http://127.0.0.1:3000/healthz || true)
+          echo "$hz" | grep -q '"status":"ok"' && lulus "healthz: status ok" || gagalkan "healthz: $hz"
+          echo "$hz" | grep -q '"ocr_engine":"tesseract"' \
+            && lulus "healthz: mesin OCR = tesseract (fitur terkompilasi)" \
+            || gagalkan "healthz: mesin OCR bukan tesseract: $hz"
+
+          # 2. Halaman login memuat CSS, dan CSS itu benar-benar disajikan sebagai text/css.
+          #    Inilah yang gagal diam-diam pada image pertama: biner sehat, health check hijau,
+          #    halaman tampil tanpa gaya.
+          login=$(curl -fsS http://127.0.0.1:3000/login || true)
+          echo "$login" | grep -q '/static/app.css' && lulus "halaman login memuat /static/app.css" \
+            || gagalkan "halaman login tidak memuat /static/app.css"
+          ct=$(curl -fsS -o /tmp/app.css -w '%{http_code} %{content_type}' http://127.0.0.1:3000/static/app.css || true)
+          case "$ct" in
+            "200 text/css"*) lulus "CSS disajikan: $ct ($(wc -c < /tmp/app.css) byte)";;
+            *) gagalkan "CSS tidak disajikan dengan benar: $ct";;
+          esac
+          grep -q 'badge' /tmp/app.css && lulus "isi CSS utuh (kelas .badge ditemukan)" \
+            || gagalkan "isi CSS tidak seperti yang diharapkan"
+
+          # 3. Tanpa sesi, halaman yang memuat data dialihkan ke login (bukan 200).
+          kode=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/po)
+          case "$kode" in
+            30[12378]) lulus "halaman terlindungi tanpa sesi → HTTP $kode";;
+            *) gagalkan "halaman terlindungi menjawab HTTP $kode (harus redirect)";;
+          esac
+
+          # 4. Header keamanan tetap ada di image produksi.
+          hdr=$(curl -fsSI http://127.0.0.1:3000/login || true)
+          echo "$hdr" | grep -qi '^x-frame-options: DENY' && lulus "X-Frame-Options: DENY" || gagalkan "X-Frame-Options hilang"
+          echo "$hdr" | grep -qi '^content-security-policy:' && lulus "CSP terpasang" || gagalkan "CSP hilang"
+
+          # 5. Container berjalan sebagai non-root.
+          uid=$(docker compose exec -T app id -u | tr -d '\r')
+          [ "$uid" = "10001" ] && lulus "berjalan sebagai uid $uid (non-root)" || gagalkan "uid tak terduga: $uid"
+
+          # 6. Skema database ada di volume (bukan di layer image yang hilang saat redeploy).
+          docker compose exec -T app po-app check 2>&1 | grep -q 'semua tabel ada' \
+            && lulus "skema database lengkap di volume /data" || gagalkan "po-app check gagal"
+
+          # 7. Worker memproses antrean secara berkala.
+          for i in $(seq 1 20); do
+            docker compose logs worker 2>/dev/null | grep -q 'antrean kosong' && break
+            sleep 2
+          done
+          docker compose logs worker 2>/dev/null | grep -q 'antrean kosong' \
+            && lulus "worker berjalan (antrean kosong)" || gagalkan "worker tidak terlihat berjalan"
+
+          # 8. `doctor` di dalam image: Poppler, Tesseract, tessdata, prompts, folder unggahan.
+          if docker compose run --rm app doctor > /tmp/doctor.log 2>&1; then
+            lulus "po-app doctor: $(grep -c ' OK ' /tmp/doctor.log) pemeriksaan OK"
+            grep -E 'Poppler|Tesseract|Berkas bahasa|Template prompt' /tmp/doctor.log \
+              | sed 's/^/::notice title=doctor::/' | head -n 6
+          else
+            gagalkan "po-app doctor gagal (exit $?)"; tail -n 30 /tmp/doctor.log | sed 's/^/::error::doctor: /'
+          fi
+
+          # 9. OCR sungguhan di dalam image: biner dibangun dengan fitur `tesseract`, dan
+          #    `ind.traineddata` benar-benar terpakai. Tanpa ini, "OCR aktif" hanya klaim.
+          python3 -m pip install --quiet --user pillow
+          mkdir -p /tmp/ocr && chmod 777 /tmp/ocr
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          img = Image.new("RGB", (1400, 300), "white")
+          d = ImageDraw.Draw(img)
+          try:
+              font = ImageFont.load_default(size=72)
+          except TypeError:
+              font = ImageFont.load_default()
+          d.text((40, 60), "PURCHASE ORDER 12345", fill="black", font=font)
+          img.save("/tmp/ocr/uji.png")
+          PY
+          if docker compose run --rm -v /tmp/ocr:/in app extract /in/uji.png --dry-run --dump-text \
+               > /tmp/ocr.log 2>&1; then
+            if grep -qi 'PURCHASE' /tmp/ocr/uji.ocr.txt 2>/dev/null; then
+              lulus "OCR Tesseract membaca teks: $(head -c 60 /tmp/ocr/uji.ocr.txt | tr '\n' ' ')"
+            else
+              gagalkan "OCR berjalan tetapi teks tidak terbaca: $(head -c 200 /tmp/ocr/uji.ocr.txt 2>/dev/null)"
+            fi
+          else
+            gagalkan "po-app extract gagal di dalam image"; tail -n 20 /tmp/ocr.log | sed 's/^/::error::ocr: /'
+          fi
+
+          # 10. Data contoh tidak boleh bisa dimuat di image produksi (akun placeholder).
+          if docker compose run --rm app seed > /tmp/seed.log 2>&1; then
+            gagalkan "perintah seed berhasil di image produksi — db/seed.sql seharusnya tidak ada"
+          else
+            grep -q 'db/seed.sql' /tmp/seed.log \
+              && lulus "seed ditolak: db/seed.sql tidak ada di image" \
+              || gagalkan "seed gagal dengan pesan tak terduga: $(tail -n 3 /tmp/seed.log)"
+          fi
+
+          # 11. Rantai buat-akun → login → cookie sesi, di dalam image. Cookie harus
+          #     membawa `HttpOnly`, `SameSite=Lax`, dan `Secure` (bawaan compose = 1).
+          #     Tanpa `Secure`, cookie sesi ikut terkirim pada permintaan HTTP polos dan
+          #     dapat disadap di jaringan bersama.
+          docker compose run --rm -e PO_PASSWORD=uji-image-123 app create-user \
+            --email uji@pengadaan.local --name Uji --role admin > /tmp/user.log 2>&1 \
+            || { gagalkan "create-user gagal"; tail -n 10 /tmp/user.log | sed 's/^/::error::user: /'; }
+          curl -s -o /dev/null -D /tmp/login.h \
+            -d 'email=uji@pengadaan.local&password=uji-image-123&next=%2Fpo' \
+            http://127.0.0.1:3000/login || true
+          grep -qi '^set-cookie:.*HttpOnly' /tmp/login.h \
+            && lulus "cookie sesi: HttpOnly" || gagalkan "cookie sesi tanpa HttpOnly"
+          grep -qi '^set-cookie:.*SameSite=Lax' /tmp/login.h \
+            && lulus "cookie sesi: SameSite=Lax" || gagalkan "cookie sesi tanpa SameSite=Lax"
+          grep -qi '^set-cookie:.*Secure' /tmp/login.h \
+            && lulus "cookie sesi: Secure (COOKIE_SECURE=1)" || gagalkan "cookie sesi tanpa Secure"
+
+          docker compose down -v > /tmp/down.log 2>&1 || true
+          exit $gagal
+
+      - name: Jejak kegagalan
+        if: failure()
+        run: |
+          echo "--- compose ps ---"; docker compose ps || true
+          echo "--- log app (60 baris) ---"; docker compose logs --tail 60 app || true
+          echo "--- log worker (30 baris) ---"; docker compose logs --tail 30 worker || true
+          echo "--- build (30 baris) ---"; tail -n 30 /tmp/up.log 2>/dev/null || true
+          echo "--- doctor ---"; tail -n 30 /tmp/doctor.log 2>/dev/null || true
+          echo "--- ocr ---"; tail -n 20 /tmp/ocr.log 2>/dev/null || true

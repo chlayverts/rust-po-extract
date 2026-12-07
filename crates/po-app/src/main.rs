@@ -211,6 +211,23 @@ async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<
         );
     }
 
+    // Aset runtime dibaca relatif terhadap direktori kerja. Bila salah satunya hilang,
+    // gejalanya baru muncul belakangan dan tidak menunjuk penyebabnya: halaman tampil
+    // tanpa gaya (CSS 404) atau pratinjau dokumen JPEG gagal (500). Periksa saat start.
+    for (nama, jalur) in [
+        ("STATIC_DIR", po_app::web::static_dir()),
+        ("prompts", "prompts".to_string()),
+        ("templates/blank.pdf", "templates/blank.pdf".to_string()),
+    ] {
+        if !std::path::Path::new(&jalur).exists() {
+            tracing::warn!(
+                aset = nama,
+                jalur = %jalur,
+                "aset runtime tidak ditemukan — jalankan dari akar repo, atau setel STATIC_DIR"
+            );
+        }
+    }
+
     // Satu konstruktor untuk `serve` dan uji integrasi: mustahil keduanya berbeda setelan.
     let state = po_app::app_state(
         pool,

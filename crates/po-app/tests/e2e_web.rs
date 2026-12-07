@@ -1224,3 +1224,53 @@ async fn formulir_item_punya_label_terlihat_untuk_setiap_input() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Biner yang berjalan di luar akar repo (image Docker) harus tetap bisa menyajikan CSS.
+/// Sebelumnya jalurnya tetap relatif ke direktori kerja: begitu biner dijalankan dari
+/// `/app`, `/static/app.css` 404 dan halaman tampil tanpa gaya — tanpa satu pun galat
+/// yang menunjuk penyebabnya, dan health check tetap hijau.
+#[tokio::test]
+async fn aset_statis_dapat_dilayani_dari_folder_tersendiri() {
+    let (db_dir, url) = temp_db("static");
+    let pool = po_db::connect(&url).await.expect("koneksi sqlite");
+    po_db::run_migrations(&pool).await.expect("migrasi");
+
+    // Folder aset yang sama sekali tidak ada hubungannya dengan akar repo.
+    let aset = db_dir.join("aset");
+    std::fs::create_dir_all(&aset).expect("folder aset");
+    std::fs::write(aset.join("uji.css"), "body{color:red}").expect("tulis css");
+
+    let state = po_app::app_state(pool, "mock", "mock-uji", db_dir.join("uploads").display().to_string());
+    let app = po_app::web::router_dengan_static(state, aset.display().to_string());
+
+    // Tanpa sesi: aset statis memang publik (halaman login pun memuatnya).
+    let (status, headers, body) = send(&app, Method::GET, "/static/uji.css", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("tipe isi").to_str().unwrap(),
+        "text/css"
+    );
+    assert!(body.contains("color:red"), "isi CSS harus utuh: {body}");
+
+    // Header keamanan tetap terpasang pada aset statis (middleware dipasang paling luar).
+    assert_eq!(
+        headers.get("x-frame-options").map(|v| v.to_str().unwrap()),
+        Some("DENY")
+    );
+
+    // Folder yang tidak ada tidak boleh membuat server panik: cukup 404.
+    let app_kosong = po_app::web::router_dengan_static(
+        po_app::app_state(
+            po_db::connect(&url).await.expect("koneksi sqlite"),
+            "mock",
+            "mock-uji",
+            db_dir.join("uploads").display().to_string(),
+        ),
+        db_dir.join("tidak-ada").display().to_string(),
+    );
+    let (status, _, _) = send(&app_kosong, Method::GET, "/static/uji.css", None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let _ = std::fs::remove_dir_all(&db_dir);
+}
+

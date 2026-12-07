@@ -1,0 +1,69 @@
+name: po-extract
+
+# Konfigurasi untuk SATU host (VPS). Semua `${...}` dibaca dari berkas `.env` di
+# direktori yang sama — docker compose memuatnya otomatis; `:-` adalah nilai bawaan
+# bila variabel tidak disetel.
+#
+# Dua layanan, satu volume:
+#   app     — server web (Axum). Menyimpan sesi di SQLite.
+#   worker  — menjalankan `po-app extract-queue` tiap 60 detik. Ekstraksi bisa puluhan
+#             detik per dokumen, jadi tidak boleh dilakukan di dalam request HTTP.
+#   data    — database SQLite + berkas unggahan. Tanpa volume ini, semua PO hilang
+#             setiap kali container dibangun ulang.
+
+x-lingkungan: &lingkungan
+  DATABASE_URL: sqlite:///data/app.db
+  UPLOAD_DIR: /data/uploads
+  BIND_ADDR: 0.0.0.0:3000
+  STATIC_DIR: /app/static
+  # Bawaan `tesseract` karena image dibangun dengan fitur itu. Untuk demo tanpa OCR
+  # sungguhan, setel OCR_ENGINE=mock di .env.
+  OCR_ENGINE: ${OCR_ENGINE:-tesseract}
+  TESSDATA_PREFIX: /opt/tessdata
+  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+  # Kunci API dibaca dari .env dan hanya diberikan ke proses server — tidak pernah
+  # ke browser. Kosong berarti provider mock yang dipakai.
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  # Bawaan 1 (aman): cookie sesi diberi `Secure`, jadi hanya terkirim lewat HTTPS.
+  # Untuk menguji lewat HTTP polos (http://localhost:3000), setel COOKIE_SECURE=0 —
+  # tanpa itu peramban membuang cookie dan login tampak berhasil lalu langsung logout.
+  COOKIE_SECURE: ${COOKIE_SECURE:-1}
+  RUST_LOG: ${RUST_LOG:-info,po_app=info,po_db=info}
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        WITH_TESSERACT: "1"
+    image: po-extract:latest
+    restart: unless-stopped
+    environment: *lingkungan
+    volumes:
+      - data:/data
+    # Hanya 127.0.0.1. Akses publik harus lewat reverse proxy yang menangani TLS
+    # (deploy/Caddyfile); membuka 0.0.0.0:3000 membuat cookie sesi dapat disadap.
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  worker:
+    image: po-extract:latest
+    restart: unless-stopped
+    # Migrasi dijalankan oleh `app` saat start. Menunggu app sehat menghindari dua
+    # proses menjalankan migrasi yang sama pada saat bersamaan.
+    depends_on:
+      app:
+        condition: service_healthy
+    environment: *lingkungan
+    volumes:
+      - data:/data
+    command: ["sh", "-c", "while true; do po-app extract-queue; sleep 60; done"]
+    # HEALTHCHECK milik image memeriksa /healthz; worker tidak menjalankan server.
+    healthcheck:
+      disable: true
+
+volumes:
+  data:

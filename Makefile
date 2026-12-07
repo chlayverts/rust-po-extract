@@ -28,6 +28,7 @@ help:
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
 	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
 	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
+	@echo "    make deploy-verify    periksa Dockerfile, compose, .dockerignore, Caddyfile"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"
@@ -133,8 +134,12 @@ db-verify:
 annotate-errors:
 	python3 tools/ci/annotate_errors.py --self-test
 
+.PHONY: deploy-verify
+deploy-verify:
+	python3 tools/ci/cek_docker.py
+
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 

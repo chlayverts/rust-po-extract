@@ -97,6 +97,16 @@ async fn check_rust_version() -> Check {
             detail: String::from_utf8_lossy(&o.stdout).trim().to_string(),
             fix: None,
         },
+        // Di dalam container, `rustc` memang sengaja tidak ada: image produksi hanya
+        // membawa biner hasil build. Sebelumnya pemeriksaan ini GAGAL di sana, sehingga
+        // `po-app doctor` — alat yang paling tepat untuk memastikan image sehat — selalu
+        // keluar dengan kode 4 dan tidak bisa dipakai sebagai uji asap.
+        _ if Path::new("/.dockerenv").exists() => Check {
+            name: "Toolchain Rust".into(),
+            status: Status::Ok,
+            detail: "tidak ada — wajar di dalam container (biner sudah dibuild)".into(),
+            fix: None,
+        },
         _ => Check {
             name: "Toolchain Rust".into(),
             status: Status::Fail,

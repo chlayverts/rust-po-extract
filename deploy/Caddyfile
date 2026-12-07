@@ -1,0 +1,22 @@
+# Reverse proxy untuk po-app — dijalankan di HOST VPS (bukan di dalam compose),
+# sehingga TLS diurus Caddy dan container tetap hanya mendengarkan 127.0.0.1:3000.
+#
+# Pasang:  sudo apt install caddy
+# Pakai :  sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+#          sudo systemctl reload caddy
+#
+# Ganti domain di bawah dengan domain Anda. Caddy menerbitkan sertifikat Let's Encrypt
+# otomatis; `{$DOMAIN:...}` allows override lewat environment tanpa mengubah berkas.
+
+{$DOMAIN:po.example.ac.id} {
+	encode zstd gzip
+
+	# Batas ukuran badan permintaan mengikuti aturan aplikasi (20 MB + cadangan).
+	# Caddy tidak perlu membatasi: aplikasi menolak berkas yang terlalu besar dengan
+	# pesan yang bisa ditindaklanjuti (kode E6-TOO-LARGE).
+
+	# Header keamanan (CSP, X-Frame-Options, nosniff, Referrer-Policy) sudah dipasang
+	# aplikasi pada setiap jawaban, jadi tidak diulang di sini — duplikasi justru
+	# berisiko tidak sinkron dengan kode.
+	reverse_proxy 127.0.0.1:3000
+}
