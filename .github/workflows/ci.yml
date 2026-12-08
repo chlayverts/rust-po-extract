@@ -267,7 +267,13 @@ jobs:
             # berkas .rs), jadi keduanya dilaporkan.
             POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
             BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
+            # Lokasi tiap potongan, sebagai anotasi. Hanya ini yang terbaca lewat API dari
+            # luar: log mentah job tidak selalu dapat diunduh, sedangkan "berkas mana"
+            # adalah satu-satunya informasi yang dibutuhkan untuk memperbaikinya.
+            LOKASI=$(grep -oE "^Diff in [^:]+:[0-9]+" /tmp/fmt.log | head -n 25 \
+              | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat — jalankan 'cargo fmt --all' atau workflow 'format'"
+            echo "::error::lokasi diff fmt:%0A${LOKASI:-tidak terbaca}"
             {
               echo "### ✘ cargo fmt — ada berkas belum diformat (memblokir)"
               echo '```'
