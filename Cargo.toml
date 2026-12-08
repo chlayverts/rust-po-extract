@@ -9,6 +9,10 @@ members = [
     "crates/po-app",
     "eval",
 ]
+# Spike Leptos/WASM punya workspace sendiri (`spike/leptos/Cargo.toml`). Dikecualikan
+# eksplisit supaya build/test/clippy workspace — dan karena itu CI — tidak pernah
+# bergantung pada toolchain wasm32.
+exclude = ["spike/leptos"]
 
 [workspace.package]
 edition = "2021"

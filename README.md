@@ -25,7 +25,7 @@ menggunakan **LLM + OCR**, ditulis dengan **Rust**.
 | Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode + test lulus di CI |
 | Uji ketahanan berkas (E6b) + pratinjau dokumen + antrean unggahan | ✅ kode |
 | Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode; build + test lulus di CI |
-| Antarmuka Leptos (WASM) | ⬜ ditunda — JSON API `/api/*` sudah siap; pemicu & rencana di [`docs/16`](docs/16-keputusan-web-axum-ssr.md) |
+| Antarmuka Leptos (WASM) | 🧪 **spike tersedia** — `spike/leptos/` (baca-saja, di luar workspace & CI). Belum dipromosikan: keputusan & lembar ukur di [`docs/16`](docs/16-keputusan-web-axum-ssr.md), [`docs/17`](docs/17-spike-leptos-wasm.md) |
 
 ## Mulai Cepat
 
