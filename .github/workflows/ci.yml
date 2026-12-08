@@ -287,12 +287,30 @@ jobs:
           set -e
           # Anotasi = satu-satunya kanal yang terbaca lewat API (log mentah job tidak
           # selalu dapat diunduh). Tanpa angka ini, "clippy bersih" tetap asumsi.
-          PERINGATAN=$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | grep -cE "^(warning|error)")
+          BERSIH=$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log)
+          PERINGATAN=$(printf '%s\n' "$BERSIH" | grep -cE "^(warning|error)" || true)
+          # Inventaris untuk membereskan 73 peringatan secara bertahap: jenis lint apa,
+          # pesan apa yang berulang, dan berkas mana yang paling banyak. Tanpa ini, yang
+          # diketahui hanya angkanya — bukan pekerjaannya.
+          JENIS=$(printf '%s\n' "$BERSIH" | grep -oE "clippy::[a-z_]+" \
+            | sort | uniq -c | sort -rn | head -n 12 | tr '\n' ' ')
+          PESAN=$(printf '%s\n' "$BERSIH" | grep -E "^warning: " \
+            | sed 's/%/%25/g' | sort | uniq -c | sort -rn | head -n 15 \
+            | awk '{printf "%s%%0A", $0}')
+          BERKAS=$(printf '%s\n' "$BERSIH" | grep -E "^  --> " \
+            | awk '{print $2}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -n 15 \
+            | awk '{printf "%s%%0A", $0}')
           if [ "$status" -eq 0 ]; then
             echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo clippy: exit 0, ${PERINGATAN} baris warning/error"
+            echo "::notice::jenis lint: ${JENIS:-tidak terbaca}"
+            echo "::notice::pesan berulang:%0A${PESAN:-tidak terbaca}"
+            echo "::notice::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
           else
             echo "::warning::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error (tidak memblokir)"
+            echo "::warning::jenis lint: ${JENIS:-tidak terbaca}"
+            echo "::warning::pesan berulang:%0A${PESAN:-tidak terbaca}"
+            echo "::warning::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
             {
               echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
               echo '```'
