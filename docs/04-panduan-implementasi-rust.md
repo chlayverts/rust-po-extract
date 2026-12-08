@@ -365,7 +365,7 @@ yang dipasang karena "sepertinya sudah".
 | Tidak ada API key di kode | `make deploy-verify` + `cargo run -p po-app -- doctor` memeriksa `env` | ✅ terverifikasi |
 | Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
 | `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
-| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas belum diformat` | ⏳ angka dikirim sebagai anotasi (run 2026-12-07: lihat anotasi PR #14) |
+| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas (M potongan) belum diformat` | ⚠️ **belum bersih** (2026-12-07): fmt melaporkan ratusan potongan berbeda; job penasihat, tidak memblokir |
 | `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
 | `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
 
@@ -374,9 +374,10 @@ yang dipasang karena "sepertinya sudah".
 > Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
 >
 > Konsekuensinya diukur, bukan diasumsikan: pada 2026-12-07 clippy keluar dengan **73 baris
-> peringatan**. Langkah menuju "memblokir" karena itu bukan menghapus `-D warnings`, melainkan
-> **membereskan 73 peringatan itu lebih dulu** — lalu mengubah job menjadi memblokir dalam
-> commit tersendiri. Menulis "clippy bersih" sekarang akan menjadi klaim palsu.
+> peringatan**, dan `cargo fmt --check` masih melaporkan ratusan potongan berbeda. Langkah
+> menuju "memblokir" karena itu bukan menghapus `-D warnings`, melainkan **membereskan
+> peringatan dan format lebih dulu**, lalu mengubah job menjadi memblokir dalam commit
+> tersendiri. Menulis "clippy bersih / fmt bersih" sekarang akan menjadi klaim palsu.
 
 ### 7.1 Reproduksibilitas dataset (penting untuk BAB 5)
 

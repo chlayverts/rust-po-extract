@@ -256,8 +256,12 @@ jobs:
             echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo fmt: bersih (0 berkas perlu diformat)"
           else
-            JML=$(grep -c "^Diff in " /tmp/fmt.log || true)
-            echo "::warning::cargo fmt: ${JML} berkas belum diformat (tidak memblokir)"
+            # rustfmt mencetak satu baris "Diff in <path>:<baris>" per **potongan**, bukan
+            # per berkas. Menghitung baris saja menyesatkan (jumlahnya bisa melebihi jumlah
+            # berkas .rs), jadi keduanya dilaporkan.
+            POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
+            BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
+            echo "::warning::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat (tidak memblokir)"
             {
               echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
               echo '```'
