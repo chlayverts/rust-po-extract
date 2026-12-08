@@ -122,7 +122,6 @@ fn dokumen(item: usize) -> RawExtraction {
         delivery_date: Some("30 November 2026".to_string()),
         notes: Some("Barang dikirim ke gudang lantai 2.".to_string()),
         priority: Some("normal".to_string()),
-        ..Default::default()
     }
 }
 
