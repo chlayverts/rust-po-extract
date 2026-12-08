@@ -20,6 +20,20 @@ updates:
       rust-minor-dan-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    # Migrasi Axum adalah keputusan arsitektur yang sudah diambil, bukan pembaruan rutin:
+    # `docs/16` mengunci Axum 0.7 (SSR + JSON API) dan spike WASM bergantung pada bentuk itu.
+    # Tanpa `ignore`, bot mengusulkan 0.8 setiap minggu — usulan yang sudah pasti merah
+    # (API `Handler`/`State` berubah) dan berisiko digabung orang yang hanya melihat
+    # tombol "Mergeable".
+    #
+    # Cara migrasi bila memang dibutuhkan: hapus entri di bawah, kerjakan sebagai PR
+    # tersendiri yang menyertakan penyesuaian handler, ekstraktor, dan test — lalu
+    # perbarui `docs/16` beserta `api/openapi.yaml` dalam PR yang sama.
+    ignore:
+      - dependency-name: "axum"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tower-http"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "deps"
     labels: ["dependensi"]
