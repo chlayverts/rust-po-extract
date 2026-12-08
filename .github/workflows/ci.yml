@@ -705,7 +705,17 @@ jobs:
       - name: Jalankan seluruh uji sambil mengukur cakupan
         run: |
           set -o pipefail
-          cargo llvm-cov --workspace --lcov --output-path lcov.info 2>&1 | tail -n 30
+          # Keluaran ditangkap ke berkas dan dianotasi saat gagal: log job di GitHub tidak
+          # selalu bisa diunduh, sedangkan anotasi selalu terbaca lewat API — ini pengalaman
+          # nyata saat job `cargo audit` dulu gagal tanpa penjelasan.
+          if ! cargo llvm-cov --workspace --lcov --output-path lcov.info > /tmp/cov.log 2>&1; then
+            tail -n 60 /tmp/cov.log | while IFS= read -r baris; do
+              echo "::error::cakupan: ${baris}"
+            done
+            echo "cakupan gagal: lihat anotasi (60 baris terakhir)" >&2
+            exit 1
+          fi
+          tail -n 15 /tmp/cov.log
           cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
           {
             echo "### Cakupan uji (baris)"
@@ -744,10 +754,12 @@ jobs:
       - name: Periksa lisensi, duplikasi, dan sumber crate
         run: |
           set -o pipefail
-          if cargo deny check licenses bans sources 2>&1 | tee /tmp/deny.log; then
+          if cargo deny check licenses bans sources > /tmp/deny.log 2>&1; then
+            cat /tmp/deny.log
             echo "✔ lisensi, duplikasi, dan sumber dependensi sesuai kebijakan deny.toml" \
               | tee -a "$GITHUB_STEP_SUMMARY"
           else
+            cat /tmp/deny.log
             {
               echo "### cargo-deny gagal"
               echo '```'
@@ -756,7 +768,10 @@ jobs:
               echo "Kebijakan ada di \`deny.toml\`. Menambah lisensi ke daftar izin harus"
               echo "disertai alasan, bukan sekadar membuat job hijau."
             } >> "$GITHUB_STEP_SUMMARY"
-            grep -E "^(error|warning: license)" /tmp/deny.log | head -n 20 \
-              | sed 's/^/::error::cargo-deny: /' || true
+            # Semua baris galat dianotasi apa adanya: mencoba menebak pola tertentu membuat
+            # kegagalan pertama tidak terbaca sama sekali (job ini pernah gagal tanpa pesan).
+            tail -n 60 /tmp/deny.log | while IFS= read -r baris; do
+              echo "::error::cargo-deny: ${baris}"
+            done
             exit 1
           fi
