@@ -323,11 +323,13 @@ mod tests_prioritas {
 
     #[test]
     fn recall_dan_presisi_prioritas_dihitung_dari_penyebut_yang_benar() {
-        let mut r = Report::default();
-        r.urgent_truth = 10;
-        r.urgent_detected = 8; // 8 dari 10 dokumen mendesak ditemukan
-        r.urgent_false = 2; // 2 dokumen normal disebut mendesak
-        r.normal_truth = 30; // 28 sisanya benar disebut normal
+        let r = Report {
+            urgent_truth: 10,
+            urgent_detected: 8, // 8 dari 10 dokumen mendesak ditemukan
+            urgent_false: 2,    // 2 dokumen normal disebut mendesak
+            normal_truth: 30,   // 28 sisanya benar disebut normal
+            ..Report::default()
+        };
 
         assert_eq!(r.urgent_recall(), Some(0.8));
         // Presisi memakai penyebut "yang disebut sistem mendesak" (8+2), bukan 10.

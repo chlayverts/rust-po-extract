@@ -580,10 +580,10 @@ mod tests {
     fn sha256_menangani_panjang_blok_tepi() {
         // 55 = panjang maksimum sebelum padding melompati blok; 56/64 memaksa blok kedua.
         for n in [55usize, 56, 63, 64, 128] {
-            let out = sha256_hex(&vec![b'x'; n]);
+            let out = sha256_hex(&[b'x'; n]);
             assert_eq!(out.len(), 64, "panjang {n} harus menghasilkan 64 hex");
         }
-        assert_ne!(sha256_hex(&vec![b'x'; 55]), sha256_hex(&vec![b'x'; 56]));
+        assert_ne!(sha256_hex(&[b'x'; 55]), sha256_hex(&[b'x'; 56]));
     }
 
     #[test]

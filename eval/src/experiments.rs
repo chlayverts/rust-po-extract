@@ -527,7 +527,7 @@ pub fn write_outputs(dir: &Path, manifest: &Manifest, rows: &[RunResult]) -> std
     std::fs::create_dir_all(dir)?;
 
     let json = serde_json::to_string_pretty(manifest)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        .map_err(std::io::Error::other)?;
     std::fs::write(dir.join("manifest.json"), json)?;
 
     let mut md = String::new();
@@ -774,7 +774,7 @@ mod tests {
         // Kolom yang selalu muncul tetapi selalu "—" membuat tabel lebih ramai tanpa
         // informasi; kolom yang muncul tanpa header akan menggeser semua sel.
         let tanpa = hasil("a", 0.9, 5, 0);
-        let md = comparison_table(&[tanpa.clone()]);
+        let md = comparison_table(std::slice::from_ref(&tanpa));
         assert!(
             !md.contains("mendesak"),
             "kolom prioritas tidak relevan: {md}"

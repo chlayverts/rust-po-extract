@@ -234,15 +234,13 @@ pub fn score_document_fields(
         (path, score)
     }
 
-    let mut out: Vec<(String, FieldScore)> = Vec::new();
-
-    out.push(make(
+    let mut out: Vec<(String, FieldScore)> = vec![make(
         "po_number".into(),
         po.po_number.is_some(),
         ocr,
         worst_for("po_number"),
         thresholds,
-    ));
+    )];
     out.push(make(
         "po_date".into(),
         po.po_date.is_some(),
@@ -452,9 +450,11 @@ mod tests {
     fn skor_dokumen_mencakup_field_kritis_dan_item() {
         use crate::schema::NormalizedItem;
 
-        let mut po = NormalizedPo::default();
-        po.po_number = Some("PO/2026/00001".into());
-        po.total_amount = Some(Rupiah(1_000_000));
+        let mut po = NormalizedPo {
+            po_number: Some("PO/2026/00001".into()),
+            total_amount: Some(Rupiah(1_000_000)),
+            ..NormalizedPo::default()
+        };
         po.items.push(NormalizedItem {
             line_no: 1,
             description: "Kertas A4".into(),
@@ -495,8 +495,10 @@ mod tests {
 
     #[test]
     fn temuan_kritis_menurunkan_skor_field_terkait() {
-        let mut po = NormalizedPo::default();
-        po.total_amount = Some(Rupiah(1_000_000));
+        let po = NormalizedPo {
+            total_amount: Some(Rupiah(1_000_000)),
+            ..NormalizedPo::default()
+        };
         let thresholds = Thresholds::default();
 
         let tanpa = score_document_fields(&po, &[], Some(1.0), thresholds);

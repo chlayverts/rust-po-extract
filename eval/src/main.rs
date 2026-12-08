@@ -257,7 +257,7 @@ async fn main() -> Result<()> {
         warnings,
     };
     let run_dir = experiments::run_dir(&cli.out, &cfg);
-    if let Err(e) = experiments::write_outputs(&run_dir, &manifest, &[manifest.result.clone()]) {
+    if let Err(e) = experiments::write_outputs(&run_dir, &manifest, std::slice::from_ref(&manifest.result)) {
         eprintln!("⚠ gagal menulis manifest percobaan: {e}");
     } else {
         println!("manifest : {}", run_dir.join("manifest.json").display());
@@ -536,10 +536,6 @@ struct DokumenKalibrasi {
     skor: f64,
     nilai_tepat: bool,
     ditolak_validasi: bool,
-    /// Dokumen ini keluar dari provider `fixture` (ground truth dirusak). Dipakai hanya
-    /// untuk memberi tahu pembaca berapa banyak data yang **memang** dipakai menguji
-    /// ambang, bukan untuk mengubah hitungan.
-    dirusak: bool,
 }
 
 /// Seberapa lebar rentang skor dokumen dalam satu percobaan kalibrasi.
@@ -908,7 +904,6 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             skor: overall,
             nilai_tepat: benar,
             ditolak_validasi: blocking,
-            dirusak: cli.fixture,
         });
         let status = match (blocking, benar) {
             (true, _) => "ditolak validasi",
@@ -1439,9 +1434,11 @@ impl Cli {
     /// (`auto_accept < reject`) akan membuat setiap dokumen berstatus `Reject`, dan
     /// kesalahan seperti itu mudah terjadi saat menyapu banyak nilai di E6.
     fn thresholds(&self) -> po_core::Thresholds {
-        let mut t = po_core::Thresholds::default();
-        t.auto_accept = self.auto_accept.clamp(0.0, 1.0);
-        t.reject = self.reject.clamp(0.0, 1.0);
+        let mut t = po_core::Thresholds {
+            auto_accept: self.auto_accept.clamp(0.0, 1.0),
+            reject: self.reject.clamp(0.0, 1.0),
+            ..po_core::Thresholds::default()
+        };
         if t.reject > t.auto_accept {
             t.reject = t.auto_accept;
         }
@@ -1989,8 +1986,7 @@ fn read_category(dir: &Path) -> Option<String> {
 /// Folder kerja untuk raster & preprocessing. Dibersihkan di awal setiap percobaan supaya
 /// halaman dari dokumen sebelumnya tidak terbaca sebagai halaman dokumen berikutnya.
 fn ocr_scratch(cli: &Cli) -> PathBuf {
-    let dir = cli.out.join(".ocr-work");
-    dir
+    cli.out.join(".ocr-work")
 }
 
 /// Periksa nilai `--texts` sebelum percobaan dimulai.
@@ -2547,7 +2543,6 @@ impl Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::Parser as _;
 
     /// Jalankan future di runtime kecil. Helper ini ada karena beberapa fungsi produksi
     /// (jalur OCR) kini `async`; memanggilnya tanpa runtime adalah galat kompilasi, bukan

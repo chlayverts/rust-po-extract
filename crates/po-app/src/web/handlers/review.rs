@@ -214,12 +214,12 @@ pub async fn review_form(
              JPEG dirangkai menjadi PDF satu halaman oleh server; PNG ditampilkan langsung.</p></aside>"
         ));
     } else {
-        body.push_str(&format!(
+        body.push_str(
             "<aside class=\"docpanel\"><div class=\"dochead\"><h2>Dokumen asli</h2></div>\
              <div class=\"docframe placeholder\"><p>Belum ada berkas sumber untuk PO ini.</p>\
              <p class=\"hint\">Berkas muncul setelah PO diunggah lewat <a href=\"/upload\">halaman unggah</a> \
-             dan diproses dengan <code>po-app extract-queue</code>.</p></div></aside>"
-        ));
+             dan diproses dengan <code>po-app extract-queue</code>.</p></div></aside>",
+        );
     }
     body.push_str("<div class=\"reviewpane\">");
 
@@ -403,7 +403,8 @@ fn field_row(
     }
     out.push_str("</div>");
 
-    let input_type = if kind == "money" { "text" } else { "text" };
+    // Kedua cabang `kind` memakai tipe masukan yang sama; `inputmode` yang membedakan.
+    let input_type = "text";
     let extra = if kind == "money" {
         " inputmode=\"numeric\" pattern=\"-?[0-9]*\""
     } else {
@@ -876,7 +877,6 @@ async fn audit_count(state: &AppState, po_id: i64) -> Result<i64, WebError> {
 }
 
 /// Pembungkus publik untuk JSON API: logika validasi tetap satu sumber.
-
 #[cfg(test)]
 mod tests {
     use super::*;

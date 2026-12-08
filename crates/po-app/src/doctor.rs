@@ -208,13 +208,13 @@ fn check_tessdata() -> Check {
 fn check_env(key: &str) -> Check {
     match std::env::var(key) {
         Ok(v) if !v.trim().is_empty() => Check {
-            name: format!("{key}"),
+            name: key.to_string(),
             status: Status::Ok,
             detail: v,
             fix: None,
         },
         _ => Check {
-            name: format!("{key}"),
+            name: key.to_string(),
             status: Status::Warn,
             detail: "belum diset (default: mock)".into(),
             fix: Some(format!("set {key}=mock di .env untuk demo tanpa internet")),

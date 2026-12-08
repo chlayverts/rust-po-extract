@@ -138,7 +138,7 @@ pub fn parse_date(input: &str) -> Option<NaiveDate> {
                         let a: u32 = s[0..4].parse().unwrap_or(0);
                         let b: u32 = s[4..6].parse().unwrap_or(0);
                         let c: u32 = s[6..8].parse().unwrap_or(0);
-                        if a >= 1900 && a <= 2100 {
+                        if (1900..=2100).contains(&a) {
                             parts.extend([c, b, a]);
                             continue;
                         }
