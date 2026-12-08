@@ -193,7 +193,11 @@ di CI.
 
 ### Struktur database
 
-8 tabel (DDL lengkap: `db/schema.sql`):
+10 tabel (DDL lengkap: `db/schema.sql`): `users`, `suppliers`, `purchase_orders`,
+`po_items`, `attachments`, `extraction_jobs`, `extraction_fields`, `audit_entries`,
+`app_settings`, `sessions`.
+
+Ringkasan:
 
 ```
 users ──┐

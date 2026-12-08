@@ -6,7 +6,7 @@ di kolom ketiga agar tautan di dokumen tidak perlu diubah.
 | Kode | Isi | Berkas | Cara memperoleh |
 |---|---|---|---|
 | g4-1 | Arsitektur sistem (7 crate + alur data) | `docs/bab5/gambar/bab4/arsitektur.png` | diagram.drawio/draw.io ekspor PNG |
-| g4-2 | Skema basis data 8 tabel | `docs/bab5/gambar/bab4/skema-db.png` | dbdiagram.io atau draw.io |
+| g4-2 | Skema basis data 10 tabel | `docs/bab5/gambar/bab4/skema-db.png` | dbdiagram.io atau draw.io |
 | g4-3 | Halaman login | `docs/bab5/gambar/bab4/web-login.png` | otomatis: job CI `tangkapan-layar` |
 | g4-4 | Dasbor (angka + antrean tinjauan) | `docs/bab5/gambar/bab4/web-dasbor.png` | otomatis: job CI `tangkapan-layar` |
 | g4-5 | Halaman unggah (jenis & batas berkas) | `docs/bab5/gambar/bab4/web-unggah.png` | otomatis: job CI `tangkapan-layar` |

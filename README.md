@@ -1,147 +1,451 @@
-# rust-po-extract
+# 🧾 rust-po-extract
 
-Sistem administrasi pengadaan berbasis web dengan ekstraksi informasi Purchase Order
-menggunakan **LLM + OCR**, ditulis dengan **Rust**.
+**Sistem Administrasi Pengadaan** — mengekstrak data *Purchase Order* (PO) dari PDF/gambar
+memakai **OCR + Large Language Model**, lalu menyerahkannya ke manusia untuk diperiksa dan
+diputuskan. Ditulis sepenuhnya dengan **Rust**; antarmukanya HTML dari server (tanpa JavaScript).
 
-![Rust](https://img.shields.io/badge/Rust-stable-000000?style=for-the-badge&logo=rust&logoColor=white) ![Tokio](https://img.shields.io/badge/Tokio-1.54.1-000000?style=for-the-badge&logo=tokio&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-3.54-003B57?style=for-the-badge&logo=sqlite&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker_Compose-v2-6172FF?style=for-the-badge&logo=docker&logoColor=white)
+![CI](https://github.com/chlayverts/rust-po-extract/actions/workflows/ci.yml/badge.svg)
+![Rust](https://img.shields.io/badge/Rust-stable-000000?style=flat-square&logo=rust&logoColor=white)
+![Axum](https://img.shields.io/badge/Axum-0.7-3f3f46?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-3-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-v2-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Tanpa JS](https://img.shields.io/badge/klien-0%20KB%20JS-2ea043?style=flat-square)
+![Lisensi](https://img.shields.io/badge/lisensi-MIT-2ea043?style=flat-square)
 
-> IMPLEMENTASI LARGE LANGUAGE MODEL DAN OPTICAL CHARACTER RECOGNITION
-> UNTUK EKSTRAKSI INFORMASI PURCHASE ORDER PADA SISTEM ADMINISTRASI PENGADAAN BERBASIS WEB
+> **Judul:** Implementasi *Large Language Model* dan *Optical Character Recognition* untuk
+> Ekstraksi Informasi *Purchase Order* pada Sistem Administrasi Pengadaan Berbasis Web.
 
-## Status
+> [!IMPORTANT]
+> **Aturan yang tidak boleh dilanggar sistem ini**
+> 1. **Keputusan akhir hanya oleh manusia.** Tidak ada jalur otomatis ke status `approved`.
+> 2. **Uang selalu bilangan bulat rupiah (`i64`)** — tidak pernah `f64`.
+> 3. **Angka BAB 5 hanya dari `cargo run -p eval`** — tidak pernah dikira-kira.
 
-| Bagian | Status |
+---
+
+## 🧭 Isi dokumen ini
+
+1. [Pilih jalur Anda](#pilih-jalur-anda) — 60 detik
+2. [Jalur A: Docker (tanpa memasang Rust)](#jalur-a-docker-tanpa-memasang-rust)
+3. [Jalur B: jalankan native — Linux / macOS / Windows](#jalur-b-jalankan-native--linux--macos--windows)
+4. [Arsitektur sistem](#arsitektur-sistem)
+5. [Struktur repo](#struktur-repo)
+6. [Perintah sehari-hari](#perintah-sehari-hari)
+7. [Verifikasi, uji, dan evaluasi](#verifikasi-uji-dan-evaluasi)
+8. [Kalau ada yang gagal](#kalau-ada-yang-gagal)
+9. [Dokumentasi lengkap](#dokumentasi-lengkap)
+10. [Status pengerjaan](#status-pengerjaan)
+
+---
+
+## Pilih jalur Anda
+
+| Saya ingin… | Jalur | Butuh waktu | Yang perlu terpasang |
+|---|---|---|---|
+| 👀 **Melihat sistemnya jalan** hari ini | [**Docker**](#jalur-a-docker-tanpa-memasang-rust) | ~10 menit | Docker Desktop / Docker Engine |
+| 🦀 **Mengembangkan / membaca kodenya** | [**Native**](#jalur-b-jalankan-native--linux--macos--windows) | ~20–30 menit | Rust, Python 3, Tesseract, Poppler |
+| 🎤 **Demo sidang 10 menit, offline** | `make demo` — lihat bagian **Demo sidang** di Jalur B | ~5 menit | Rust (sekali saja, untuk build) |
+
+> [!TIP]
+> Tidak yakin harus mulai dari mana? Jalankan **Docker** dulu. Kalau sudah melihat tabel PO
+> dan halaman review, baru pasang Rust — keputusan itu lebih mudah setelah melihat barangnya.
+
+---
+
+## Jalur A: Docker (tanpa memasang Rust)
+
+Image sudah memuat **Tesseract + `ind.traineddata` + Poppler**; tidak ada yang perlu dipasang
+selain Docker. Migrasi database dijalankan otomatis saat container start.
+
+### 1. Prasyarat
+
+| OS | Cara memasang Docker |
 |---|---|
-| Dokumen penjelasan judul + rencana | ✅ lengkap (`docs/01`–`06`) |
-| Setup workspace Rust | ✅ 7 crate + konfigurasi |
-| `po-core` (uang, tanggal ID, NPWP, validasi V1–V8, confidence) | ✅ + test unit |
-| Database + migrasi + repository | ✅ terverifikasi (`db/app.db`) |
-| Dataset sintetis 200 PO + ground truth (150 normal / 50 mendesak) | ✅ terverifikasi |
-| CLI `po-app` (`migrate`, `seed`, `check`, `status`, `doctor`, `extract`) | ✅ |
-| `po-ocr` (Tesseract opsional + mock) & `po-llm` (OpenAI/Gemini/Groq + mock) | ✅ kode |
-| Pipeline ekstraksi + penyimpanan job/field/PO | ✅ |
-| Biner `eval` (precision/recall/F1 per field, presisi auto-accept) | ✅ |
-| Prioritas dokumen (`priority` + `priority_source`, migrasi 0003) | ✅ pipeline, web, CLI, API, E7 |
-| Harness eksperimen E1–E6b + manifest + tafsir otomatis | ✅ kode + test lulus di CI |
-| Uji ketahanan berkas (E6b) + pratinjau dokumen + antrean unggahan | ✅ kode |
-| Web (Axum SSR + JSON API), auth sesi, RBAC, halaman review | ✅ kode; build + test lulus di CI |
-| Antarmuka Leptos (WASM) | 🧪 **spike tersedia** — `spike/leptos/` (baca-saja, di luar workspace & CI). Belum dipromosikan: keputusan & lembar ukur di [`docs/16`](docs/16-keputusan-web-axum-ssr.md), [`docs/17`](docs/17-spike-leptos-wasm.md) |
+| **Windows** | [Docker Desktop](https://www.docker.com/products/docker-desktop/) — aktifkan **WSL 2** saat diminta |
+| **macOS** | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Apple Silicon / Intel otomatis) |
+| **Linux** | `sudo apt install docker.io docker-compose-v2 && sudo usermod -aG docker $USER` (keluar–masuk sekali), atau [Docker Engine resmi](https://docs.docker.com/engine/install/) |
 
-## Mulai Cepat
+Pastikan `docker compose version` menjawab **v2.x**.
+
+### 2. Siapkan berkas `.env`
 
 ```bash
-make setup            # dependensi Python + .env
-make dataset          # 200 dokumen PO sintetis + ground truth (150 normal / 50 mendesak)
-make verify-all       # verifikasi dataset & database (tanpa Rust)
-
-# Di GitHub: workflow `rust-ci` menjalankan toolchain sungguhan
-#   cargo check --workspace --all-targets · cargo test per crate
-#   eval run/compare/calibrate dengan provider mock · make verify-all
-# Galat kompilasi muncul sebagai anotasi pada baris kode, bukan hanya di log.
-cargo test --workspace                          # seluruh uji
-cargo run -p po-app -- doctor                   # kesiapan lingkungan
-cargo run -p po-app -- extract data/synthetic/documents/PO-0001/source.pdf --dry-run --json
-cargo run -p eval -- --provider mock            # evaluasi akurasi (tanpa API key)
-cargo run -p eval -- robustness                 # uji ketahanan berkas (E6b, tanpa API key)
-cargo run -p eval -- compare --prompts v1,v2    # E2 (butuh provider sungguhan)
-
-# aplikasi web
-cargo run -p po-app -- migrate && cargo run -p po-app -- seed-synthetic
-PO_PASSWORD='Rahasia123!' cargo run -p po-app -- create-user \
-    --email admin@pengadaan.local --name Administrator --role admin
-cargo run -p po-app -- serve                    # http://localhost:3000
+git clone https://github.com/chlayverts/rust-po-extract.git
+cd rust-po-extract
+cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
 ```
 
-Panduan lengkap: **[`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md)**
+Buka `.env`, ubah **dua** baris ini untuk pemakaian lokal `http://localhost:3000`:
 
-## Mulai dari sini
+```dotenv
+COOKIE_SECURE=0     # bawaan compose = 1 (HTTPS). Di HTTP polos, login akan "berhasil" lalu logout.
+TRUST_PROXY=0       # hanya 1 bila benar-benar di belakang Caddy/Nginx milik sendiri
+```
 
-Baca **[`docs/README.md`](docs/README.md)** — berisi ringkasan penjelasan dan urutan dokumen.
+### 3. Bangun dan nyalakan
+
+```bash
+docker compose up -d --build      # build pertama 3–5 menit
+docker compose ps                 # tunggu kolom STATUS = healthy
+```
+
+### 4. Buat akun (akun contoh di `db/seed.sql` **tidak** bisa dipakai masuk)
+
+```bash
+docker compose exec app po-app create-user \
+  --email admin@pengadaan.local --name Administrator --role admin \
+  --password 'GantiIni123!'
+```
+
+Peran yang tersedia: `admin`, `staf` (boleh mengoreksi & memutuskan), `pimpinan` (hanya melihat).
+
+### 5. Buka aplikasi
+
+👉 **http://localhost:3000** — masuk dengan email dan kata sandi di langkah 4.
+
+Untuk mengekstrak dokumen: buka **/upload**, unggah PDF/JPG/PNG, lalu biarkan layanan
+`worker` memprosesnya (interval 60 detik) — atau picu manual:
+
+```bash
+docker compose exec app po-app extract-queue --limit 5
+```
+
+### 6. Data, cadangan, dan berhenti
+
+```bash
+docker compose exec app po-app status          # ringkasan PO per status
+docker compose cp app:/data/app.db ./cadangan-app.db   # cadangan database
+docker compose down                            # berhenti (data tetap ada di volume)
+docker compose down -v                         # ⚠️ berhenti DAN menghapus semua data
+```
+
+| Hal | Keterangan |
+|---|---|
+| Database & unggahan | di volume `data` → `/data/app.db` dan `/data/uploads` |
+| Port | sengaja hanya `127.0.0.1:3000`. Akses publik **wajib** lewat reverse proxy yang menangani TLS (`deploy/Caddyfile`, `docs/14`). |
+| Log | `docker compose logs -f app` |
+
+> [!WARNING]
+> Jangan mengubah `ports` menjadi `3000:3000` lalu membukanya ke internet. Cookie sesi akan
+> terkirim lewat HTTP polos. Rincian ancaman & mitigasi: [`SECURITY.md`](SECURITY.md).
+
+---
+
+## Jalur B: jalankan native — Linux / macOS / Windows
+
+Panduan langkah-demi-langkah yang lebih rinci (termasuk Fedora, Arch, dan pemecahan masalah):
+**[`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md)**.
+
+### B0. Yang dibutuhkan (semua OS)
+
+| Kebutuhan | Untuk apa | Kalau tidak ada |
+|---|---|---|
+| **Rust stable** (via `rustup`) | membangun aplikasi | tidak ada biner sama sekali |
+| **Python 3.10+** | dataset sintetis & verifikasi | `make dataset` gagal |
+| **Poppler** (`pdftotext`, `pdftoppm`) | membaca PDF | semua PO ber-PDF gagal |
+| **Tesseract + `ind.traineddata`** | OCR sungguhan | hanya mode `mock` yang jalan |
+| `bash` + `make` | skrip & Makefile | pakai perintah mentah di [§6](#perintah-sehari-hari) |
+
+### B1. Linux — Ubuntu / Debian
+
+```bash
+sudo apt update
+sudo apt install -y build-essential pkg-config clang libssl-dev make git \
+    tesseract-ocr tesseract-ocr-ind libtesseract-dev libleptonica-dev \
+    poppler-utils python3 python3-pip python3-venv
+
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+```
+
+**Fedora:** `sudo dnf install -y gcc gcc-c++ make pkgconf-pkg-config clang openssl-devel tesseract tesseract-langpack-ind tesseract-devel leptonica-devel poppler-utils python3 python3-pip git`
+**Arch:** `sudo pacman -S --needed base-devel clang openssl pkgconf tesseract tesseract-data-ind leptonica poppler python python-pip git`
+
+### B2. macOS
+
+```bash
+xcode-select --install                                   # clang + make
+brew install pkg-config tesseract tesseract-lang leptonica poppler python@3.12 git
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+```
+
+Lokasi `tessdata` di macOS **berbeda** dari Linux: `$(brew --prefix)/share/tessdata`
+(Apple Silicon `/opt/homebrew/...`, Intel `/usr/local/...`).
+
+> [!NOTE]
+> Kalau `make` bawaan macOS (BSD make) menolak sintaks Makefile ini, `brew install make`
+> lalu pakai `gmake`, atau langsung pakai perintah mentah di [§6](#perintah-sehari-hari).
+
+### B3. Windows — gunakan WSL 2 (disarankan)
+
+```powershell
+wsl --install -d Ubuntu          # PowerShell sebagai Administrator, lalu restart
+```
+
+Buka **Ubuntu** dari Start Menu, lalu ikuti **persis B1** di dalam WSL. Dua jebakan:
+
+- Simpan repo di `~/` **di dalam WSL**, bukan di `/mnt/c/...` (build 5–10× lebih cepat, izin berkas benar).
+- Jangan mencampur Rust Windows dan Rust WSL: `which cargo` harus menunjuk `~/.cargo/bin/cargo`.
+
+PowerShell native hanya bisa sebagian: `cargo` dan `python` jalan, tetapi `make` dan
+`tools/*.sh` butuh bash. Untuk Windows, **Docker** atau **WSL 2** adalah jalur yang didukung.
+
+### B4. Langkah yang sama untuk semua OS
+
+```bash
+git clone https://github.com/chlayverts/rust-po-extract.git && cd rust-po-extract
+
+make setup                      # buat .env + folder unggahan, pasang dependensi Python
+make dataset                    # 200 dokumen PO sintetis + ground truth (±45 detik)
+cargo build --workspace         # build pertama 3–6 menit
+
+make db-reset && make migrate   # database lewat migrasi Rust (bukan 'make db')
+PO_PASSWORD='GantiIni123!' make user
+make serve                      # 👉 http://localhost:3000
+```
+
+> [!IMPORTANT]
+> **`.env` tidak dibaca otomatis.** Aplikasi membaca *environment*; hanya `docker compose`
+> yang memuat `.env` sendiri. Untuk jalur native, muat dulu sebelum menjalankan:
+>
+> ```bash
+> set -a; source .env; set +a
+> ```
+>
+> Tanpa ini, `OCR_ENGINE=tesseract` atau `OPENAI_API_KEY=...` di `.env` **tidak berpengaruh**,
+> dan Anda akan mengira OCR-nya rusak.
+
+### Memakai OCR & LLM sungguhan (bukan mock)
+
+```dotenv
+# .env
+OCR_ENGINE=tesseract
+TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata     # macOS: $(brew --prefix)/share/tessdata
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-4o-mini
+OPENAI_API_KEY=sk-...
+```
+
+```bash
+set -a; source .env; set +a
+cargo build -p po-app --features tesseract   # OCR asli butuh fitur ini
+cargo run -p po-app -- doctor                # semua baris harus ✔ (exit 0)
+```
+
+### 🎤 Demo sidang (offline, tanpa internet)
+
+```bash
+make demo            # database terpisah demo/demo.db, OCR+LLM mock, server di :3000
+# akun: admin@pengadaan.local / demo-sidang-2026
+```
+
+Demo memakai **database sendiri** (`demo/demo.db`) yang selalu dibangun lewat migrasi, jadi
+aman dijalankan berulang kali dan tidak menyentuh data kerja Anda. Alur presentasinya:
+[`docs/12`](docs/12-panduan-demo-sidang.md).
+
+---
+
+## Arsitektur sistem
+
+```mermaid
+flowchart LR
+    B["Browser<br/>HTML dari server — 0 KB JS"] -->|"GET/POST"| A["po-app<br/>Axum 0.7 · sesi · RBAC · CSRF"]
+    A -->|"unggah berkas"| S[("uploads/<br/>nama = SHA-256")]
+    A -->|"baris antrean"| J[("extraction_jobs")]
+    W["worker<br/>extract-queue"] --> J
+    W --> P1["ingest<br/>PDF → gambar"] --> P2["OCR<br/>Tesseract ind+eng"] --> P3["LLM<br/>OpenAI / Gemini / Groq / mock"] --> P4["validasi V1–V8<br/>normalisasi · confidence"]
+    P4 --> D[("SQLite<br/>10 tabel")]
+    A --> D
+    P3 <--> X["API LLM (cloud)"]
+    A -->|"halaman review"| R["Manusia<br/>koreksi · setujui / tolak"]
+    R -->|"audit_entries"| D
+```
+
+**Alur satu dokumen:**
+
+| # | Tahap | Crate / berkas | Keluaran |
+|---|---|---|---|
+| 1 | Unggah & validasi awal (ekstensi, isi berkas, batas 20 MB) | `crates/po-app/src/web/handlers/upload.rs` | baris `attachments` (SHA-256) |
+| 2 | Masuk antrean | `extraction_jobs` (status `queued`) | job id |
+| 3 | PDF → gambar 300 dpi | `po-app/pipeline.rs` + Poppler | gambar halaman |
+| 4 | OCR | `po-ocr` (Tesseract / mock / text-layer) | teks + bounding box |
+| 5 | Ekstraksi JSON ketat | `po-llm` + `prompts/v2` | `RawExtraction` |
+| 6 | Normalisasi & validasi V1–V8 | `po-core` (tanpa I/O) | `PurchaseOrder` bersih + temuan |
+| 7 | Skor keyakinan & prioritas | `po-core::confidence` | `needs_review` / `auto_accepted` |
+| 8 | **Keputusan manusia** | `crates/po-app/src/web/handlers/review.rs` | `approved` / `rejected` + `audit_entries` |
+
+```mermaid
+flowchart TD
+    core["po-core<br/>domain, uang i64, validasi — tanpa I/O"]
+    db["po-db<br/>sqlx, repository, migrasi"]
+    auth["po-auth<br/>argon2id, sesi, peran"]
+    ocr["po-ocr<br/>OcrEngine"]
+    llm["po-llm<br/>LlmProvider"]
+    app["po-app<br/>Axum + CLI"]
+    eval["eval<br/>E0–E7"]
+
+    core --> db
+    core --> auth
+    core --> ocr
+    core --> llm
+    db --> app
+    auth --> app
+    ocr --> app
+    llm --> app
+    core --> eval
+    db --> eval
+    llm --> eval
+```
+
+**Aturan dependensi** (supaya kode mudah dijelaskan saat sidang): `po-core` **tidak** boleh
+bergantung pada crate lain dan **tidak** boleh melakukan I/O — semua aturan bisnis PO ada di
+sana dan 100% dapat diuji. Hanya `po-app` dan `eval` yang boleh menjadi biner.
+
+---
+
+## Struktur repo
+
+```text
+rust-po-extract/
+├── crates/
+│   ├── po-core/      💰 uang (i64), tanggal Indonesia, NPWP, validasi V1–V8, confidence
+│   ├── po-db/        🗄️ sqlx: model, repository, migrasi (10 tabel)
+│   ├── po-auth/      🔐 argon2id, sesi server-side (hash token), peran & hak akses
+│   ├── po-ocr/       👁️ OcrEngine: Tesseract (fitur opsional), text-layer PDF, mock
+│   ├── po-llm/       🧠 LlmProvider: OpenAI/Gemini/Groq + mock, pemuat prompt, retry
+│   └── po-app/       🚀 biner utama: CLI + Axum (SSR) + JSON API + pipeline
+│       └── src/web/  templates.rs (HTML + esc), handlers/, auth_mw.rs, server.rs
+├── eval/             📊 biner evaluasi: E0–E7, metrik per field, lembar percobaan
+├── spike/leptos/     🧪 spike WASM (Leptos 0.6, baca-saja) — di luar workspace & CI
+├── db/               schema.sql (DDL baca-manusia), seed.sql, app.db (dibangun)
+├── migrations/       0001–0004 untuk sqlx
+├── data/
+│   ├── synthetic/    dataset 200 PO (dibangun, tidak di-commit)
+│   └── ground_truth/ PO asli dianonimkan (diisi manual)
+├── tools/
+│   ├── dataset/      build.py (generator), verify.py, render_po.py
+│   ├── db/           init_sqlite.py (bangun + periksa database)
+│   ├── e2e/          smoke.sh (alur HTTP nyata)
+│   └── spike/        leptos.sh (jalankan spike WASM)
+├── prompts/          prompt ekstraksi v1 & v2
+├── deploy/           Caddyfile (TLS reverse proxy)
+├── docs/             00–17: mulai cepat → arsitektur → QA & keamanan
+├── .github/workflows/ci.yml, docker.yml
+├── Dockerfile · docker-compose.yml · Makefile · audit.toml · SECURITY.md
+```
+
+---
+
+## Perintah sehari-hari
+
+| Tujuan | `make` | Perintah mentah |
+|---|---|---|
+| Lihat semua target | `make` / `make help` | — |
+| Siapkan `.env` + Python | `make setup` | `cp .env.example .env` · `pip install -r tools/requirements.txt` |
+| Dataset 200 dokumen | `make dataset` | `python3 tools/dataset/build.py` |
+| Bangun | `make build` | `cargo build --workspace` |
+| Format + clippy + check | `make check` | `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` |
+| Uji | `make test` | `cargo test --workspace` |
+| Migrasi / isi data | `make migrate` · `make seed-synthetic` | `cargo run -p po-app -- migrate` · `-- seed-synthetic` |
+| Cek lingkungan | `make doctor` | `cargo run -p po-app -- doctor` |
+| Nyalakan server | `make serve` | `cargo run -p po-app -- serve` |
+| Proses antrean unggahan | `make queue` | `cargo run -p po-app -- extract-queue` |
+| Buat akun | `make user` | `PO_PASSWORD='...' cargo run -p po-app -- create-user --email ... --role admin` |
+| Verifikasi tanpa Rust | `make verify-all` | `python3 tools/dataset/verify.py` + `python3 tools/db/init_sqlite.py --verify-only` |
+| Demo sidang | `make demo` | `bash tools/demo/sidang.sh` |
+
+---
+
+## Verifikasi, uji, dan evaluasi
+
+| Perintah | Yang dibuktikan | Butuh Rust? |
+|---|---|---|
+| `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy | ❌ |
+| `cargo test --workspace` | **389 uji** unit & integrasi di 7 crate | ✅ |
+| `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
+| `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |
+| `cargo run -p eval -- --provider mock` | metrik akurasi E1 per field (tanpa API key) | ✅ |
+| `cargo run -p eval -- compare --prompts v1,v2` | E2: bandingkan versi prompt (butuh provider sungguhan) | ✅ |
+
+Setiap commit, CI menjalankan: `build + test` (7 crate), `e2e web`, `make verify-all`,
+`fmt + clippy`, `RUSTSEC (cargo audit)`, `build image + uji asap`, dan `tangkapan layar` untuk
+lampiran BAB 4. Badge hijau di atas adalah status workflow tersebut.
+
+---
+
+## Kalau ada yang gagal
+
+| Gejala | Sebab | Perbaikan |
+|---|---|---|
+| Login "berhasil" lalu langsung logout | `COOKIE_SECURE=1` tapi diakses lewat `http://` | setel `0`/kosong, restart |
+| `table users already exists` | `db/app.db` dibangun `make db` (tanpa `_sqlx_migrations`) | `make db-reset && make migrate` |
+| Perubahan `.env` tidak berpengaruh | aplikasi membaca environment, bukan berkas | `set -a; source .env; set +a` |
+| `ModuleNotFoundError: reportlab` | dependensi Python belum ada | `make setup-py` |
+| `externally-managed-environment` (PEP 668) | pip global dikunci distro | `make setup-venv && source .venv/bin/activate` |
+| `pdftoppm: command not found` | Poppler belum terpasang | `apt install poppler-utils` / `brew install poppler` |
+| `OCR_ENGINE=tesseract` menolak start | biner dibangun tanpa fitur | `cargo build -p po-app --features tesseract` |
+| Port 3000 dipakai | proses lain | `BIND_ADDR=127.0.0.1:8080 cargo run -p po-app -- serve` |
+| `make: command not found` (Windows) | Makefile butuh `make` | WSL 2 / Docker, atau perintah mentah [`§6`](#perintah-sehari-hari) |
+
+Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
+
+---
+
+## Dokumentasi lengkap
 
 | Dokumen | Isi |
 |---|---|
-| [`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md) | **Mulai cepat** per OS: Linux/macOS/Windows (WSL2, Docker, PowerShell), peta perintah, pemecahan masalah | Hari pertama, mesin baru |
-| [`docs/01-analisis-judul.md`](docs/01-analisis-judul.md) | Bedah judul, rumusan masalah, batasan, kontribusi, pemetaan bab |
-| [`docs/02-arsitektur-sistem.md`](docs/02-arsitektur-sistem.md) | Arsitektur, alur pipeline, keputusan teknis |
-| [`docs/03-model-data-dan-validasi.md`](docs/03-model-data-dan-validasi.md) | Skema JSON PO, normalisasi, validasi V1–V8, confidence |
-| [`docs/04-panduan-implementasi-rust.md`](docs/04-panduan-implementasi-rust.md) | Kerangka kode: crate, Axum (SSR + JSON API), Tesseract, LLM provider |
-| [`docs/05-rencana-kerja.md`](docs/05-rencana-kerja.md) | Timeline 16 minggu, milestone, risiko |
-| [`docs/06-pengujian-dan-evaluasi.md`](docs/06-pengujian-dan-evaluasi.md) | Dataset, eksperimen, metrik, uji SUS |
-| [`db/schema.sql`](db/schema.sql) | DDL database |
-| [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | Setup dari nol, struktur database, verifikasi |
-| [`docs/08-pipeline-ekstraksi.md`](docs/08-pipeline-ekstraksi.md) | Pipeline OCR→LLM→validasi, `extract`/`doctor`, `eval`, hasil pratinjau |
-| [`docs/09-web-dan-ulasan.md`](docs/09-web-dan-ulasan.md) | Lapisan web, auth & RBAC, halaman review human-in-the-loop, batas keamanan |
-| [`docs/10-eksperimen-dan-pratinjau.md`](docs/10-eksperimen-dan-pratinjau.md) | Harness E0–E6b, manifest percobaan, uji ketahanan, pratinjau dokumen, antrean unggahan |
-| [`prompts/`](prompts/) | Prompt ekstraksi v1 & v2 (bahan eksperimen) |
-| [`tools/dataset/`](tools/dataset/) | Generator dataset sintetis + verifikator |
-| [`tools/db/`](tools/db/) | Pembangun & pemeriksa database SQLite |
+| [`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md) | 🚀 Mulai cepat per OS + peta perintah + pemecahan masalah |
+| [`docs/01-analisis-judul.md`](docs/01-analisis-judul.md) | 📌 Bedah judul, rumusan masalah, batasan, pemetaan bab |
+| [`docs/02-arsitektur-sistem.md`](docs/02-arsitektur-sistem.md) | 🏗️ Arsitektur, alur pipeline, keputusan teknis |
+| [`docs/03-model-data-dan-validasi.md`](docs/03-model-data-dan-validasi.md) | 🧮 Skema JSON PO, normalisasi, validasi V1–V8, confidence |
+| [`docs/04-panduan-implementasi-rust.md`](docs/04-panduan-implementasi-rust.md) | 🧩 Kerangka kode: crate, Axum SSR, Tesseract, LLM provider |
+| [`docs/05-rencana-kerja.md`](docs/05-rencana-kerja.md) | 🗓️ Timeline, milestone, risiko |
+| [`docs/06-pengujian-dan-evaluasi.md`](docs/06-pengujian-dan-evaluasi.md) | 🧪 Dataset, eksperimen, metrik, uji SUS |
+| [`docs/07-setup-dan-database.md`](docs/07-setup-dan-database.md) | 🗄️ Setup dari nol, struktur database, verifikasi |
+| [`docs/08-pipeline-ekstraksi.md`](docs/08-pipeline-ekstraksi.md) | ⚙️ Pipeline OCR→LLM→validasi, `extract`, `doctor`, `eval` |
+| [`docs/09-web-dan-ulasan.md`](docs/09-web-dan-ulasan.md) | 🖥️ Lapisan web, auth & RBAC, halaman review, batas keamanan |
+| [`docs/10-eksperimen-dan-pratinjau.md`](docs/10-eksperimen-dan-pratinjau.md) | 🔬 Harness E0–E6b, manifest, ketahanan berkas, pratinjau |
+| [`docs/12-panduan-demo-sidang.md`](docs/12-panduan-demo-sidang.md) | 🎤 Demo 10 menit + checklist uji coba terbatas (pilot) |
+| [`docs/14-deploy.md`](docs/14-deploy.md) | ☁️ Deploy VPS/Docker, reverse proxy, variabel lingkungan |
+| [`docs/15-qa-security-checkpoint.md`](docs/15-qa-security-checkpoint.md) | 🔐 QA & keamanan: temuan, perbaikan, pengecualian yang tercatat |
+| [`docs/16-keputusan-web-axum-ssr.md`](docs/16-keputusan-web-axum-ssr.md) | 🧭 Keputusan: SSR Axum + JSON API, Leptos ditunda |
+| [`docs/17-spike-leptos-wasm.md`](docs/17-spike-leptos-wasm.md) | 🧪 Spike WASM: cara jalan, lembar ukur, langkah promosi |
+| [`SECURITY.md`](SECURITY.md) | 🛡️ Model ancaman, kebijakan, dan batas pemakaian yang jelas |
+| [`docs/README.md`](docs/README.md) | 📚 Urutan membaca dokumen |
 
-## Mulai Cepat
+---
 
-Panduan per sistem operasi (Linux, macOS, Windows) beserta tabel perintah `make` ↔ perintah
-mentah: **[`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md)**.
+## Status pengerjaan
 
-```bash
-make setup && make setup-py && make dataset
-cargo build --workspace
-make db-reset && make migrate          # DB lewat migrasi Rust
-PO_PASSWORD='GantiIni123!' make user
-make serve                             # http://localhost:3000
-```
-
-Demo sidang tanpa internet: `make demo` (OCR/LLM mock, database terpisah `demo/demo.db`).
-
-## Rencana Teknologi
-
-| Lapisan | Pilihan |
+| Bagian | Status |
 |---|---|
-| Bahasa | Rust (edition 2021) |
-| Web | Axum 0.7 (SSR HTML + JSON API `/api/*`); **tanpa JS/WASM**. Leptos ditunda — keputusan & pemicu: [`docs/16`](docs/16-keputusan-web-axum-ssr.md) |
-| OCR | Tesseract via `leptess` (`ind+eng`) |
-| LLM | Cloud API melalui trait `LlmProvider` (OpenAI/Gemini/Groq + Mock) |
-| Database | SQLite (dev) / PostgreSQL (opsional) via `sqlx` |
-| Arsitektur | Cargo workspace: `po-core`, `po-db`, `po-auth`, `po-ocr`, `po-llm`, `po-app`, `eval` |
+| Dokumen 01–17 | ✅ lengkap |
+| `po-core` (uang, tanggal ID, NPWP, V1–V8, confidence) | ✅ + uji |
+| Database, migrasi 0001–0004, repository | ✅ terverifikasi |
+| Dataset sintetis 200 PO (150 normal / 50 mendesak) | ✅ terverifikasi |
+| Pipeline OCR→LLM→validasi→skor + antrean | ✅ |
+| Web: SSR, sesi, RBAC, CSRF, pembatas login, review HITL | ✅ uji e2e |
+| `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
+| Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
+| Antarmuka Leptos (WASM) | 🧪 spike baca-saja di `spike/leptos/` — belum dipromosikan ([`docs/16`](docs/16-keputusan-web-axum-ssr.md)) |
+| Uji coba pilot dengan pengguna nyata | ⬜ belum dijalankan ([`docs/12`](docs/12-panduan-demo-sidang.md) §9) |
 
-## Struktur Repo
+---
 
-```
-crates/
-├── po-core/     domain: uang, tanggal, NPWP, normalisasi, validasi, confidence  (tanpa I/O)
-├── po-db/       sqlx: model, repository, migrasi
-├── po-auth/     argon2id, sesi server-side, peran & hak akses
-├── po-ocr/      OcrEngine: Tesseract (opsional) + mock, ekstraksi text-layer PDF
-├── po-llm/      LlmProvider: OpenAI/Gemini/Groq + mock, loader prompt
-├── po-app/      binary: CLI (migrate/seed/extract/serve/create-user) + lapisan web
-└── eval/        biner evaluasi akurasi (+ metrik per field)
-db/              schema.sql (DDL baca-manusia), seed.sql, app.db (dibangun)
-migrations/      migrasi bernomor untuk sqlx
-data/
-├── synthetic/   dataset sintetis (dibangun; tidak di-commit)
-└── ground_truth/  dokumen asli dianonimkan (kosong, diisi manual)
-tools/
-├── dataset/     build.py (generator), verify.py (pemeriksa), render_po.py
-└── db/          init_sqlite.py (bangun + verifikasi DB)
-prompts/         prompt v1 & v2
-docs/            dokumen penjelasan & rencana
-```
+## Keamanan
 
-## Prasyarat (di laptop Anda, bukan di sandbox)
+- API key LLM hanya di server (environment), tidak pernah sampai ke browser.
+- Cookie sesi `HttpOnly` + `SameSite=Lax`; `Secure` diaktifkan lewat `COOKIE_SECURE=1` saat HTTPS.
+- CSP `script-src 'self'` — tidak ada JavaScript pihak ketiga, tidak ada `eval`.
+- CSRF dijaga lewat `Origin`/`Referer`/`Sec-Fetch-Site` untuk semua `POST`.
+- Pembatas percobaan login per (IP + akun) dan per IP.
+- Satu advisory RustSec yang tersisa bersifat *unmaintained* (bukan kerentanan), dicatat lengkap
+  dengan rencana keluar di [`audit.toml`](audit.toml).
 
-```bash
-# Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-cargo install sqlx-cli   # tanpa `--locked`: sqlx 0.9 tidak lagi menyertakan Cargo.lock
-# Tidak perlu target wasm32 / cargo-leptos / trunk: UI adalah HTML dari server (Axum),
-# Leptos ditunda — lihat docs/16-keputusan-web-axum-ssr.md
-
-# Tesseract + data bahasa Indonesia
-# Ubuntu/Debian:
-sudo apt install tesseract-ocr tesseract-ocr-ind libtesseract-dev libleptonica-dev clang
-# macOS:
-brew install tesseract tesseract-lang
-# Windows: gunakan WSL2 atau installer UB-Mannheim, lalu set TESSDATA_PREFIX
-```
+Laporkan masalah keamanan sesuai [`SECURITY.md`](SECURITY.md), bukan lewat issue publik.
 
 ## Lisensi
 
-MIT (dapat diubah sesuai ketentuan kampus).
+MIT — dapat disesuaikan dengan ketentuan kampus.

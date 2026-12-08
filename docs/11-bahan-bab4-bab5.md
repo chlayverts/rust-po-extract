@@ -44,7 +44,7 @@ Ini bukan kelemahan yang disembunyikan, melainkan syarat agar hasil dapat direpr
 tanpa API key. `docs/07` sudah menjelaskannya.
 
 ### 4.3 Perancangan basis data
-**Gambar g4-2** (8 tabel). Tabel ringkas: nama tabel, fungsi, jumlah kolom.
+**Gambar g4-2** (10 tabel). Tabel ringkas: nama tabel, fungsi, jumlah kolom.
 Sumber: `db/schema.sql` (dan `migrations/` yang dijaga identik oleh
 `tools/db/check_schema_parity.py` — sebutkan bahwa paritas itu diuji otomatis, ini nilai plus).
 
