@@ -857,3 +857,10 @@ bukan dengan melonggarkan kebijakan.
 | Cakupan `po-core` | setiap berkas ≥ 81,33 %; `money.rs`/`normalize.rs`/`npwp.rs`/`robustness.rs`/`supplier_match.rs` 100 % |
 | Cakupan workspace | 73,00 % baris · 74,15 % fungsi · 71,03 % region |
 | `cargo clippy` | exit 0, tetapi **73 baris peringatan** — klaim "bersih" dicabut dari dokumen |
+
+| `cargo fmt --check` | **48 dari 55 berkas** belum sesuai format (290 potongan) |
+| `cargo clippy` | exit 0, **73 baris peringatan** |
+
+Angka `fmt` itu menjelaskan mengapa job ini dulu "penasihat": bukan karena satu-dua berkas,
+tetapi karena hampir seluruh pohon. Menjadikannya memblokir tanpa membereskan format lebih
+dulu hanya akan memerahkan semua PR.
