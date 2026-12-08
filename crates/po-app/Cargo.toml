@@ -4,6 +4,7 @@ description = "Sistem administrasi pengadaan dengan ekstraksi Purchase Order (LL
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "po-app"

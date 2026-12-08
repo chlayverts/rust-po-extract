@@ -94,16 +94,6 @@ impl FieldStats {
         }
     }
 
-    /// Akurasi sederhana terhadap seluruh pengamatan (termasuk TN).
-    pub fn accuracy(&self) -> f64 {
-        let total = self.tp + self.fp + self.fn_ + self.tn;
-        if total == 0 {
-            0.0
-        } else {
-            self.tp as f64 / total as f64
-        }
-    }
-
     pub fn mean_confidence(&self) -> Option<f64> {
         if self.confidence_n == 0 {
             None

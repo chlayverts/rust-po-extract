@@ -50,7 +50,7 @@ pub async fn run(database_url: &str) -> anyhow::Result<bool> {
     checks.push(check_dataset());
 
     let mut any_fail = false;
-    println!("{:<46} {:<12} {}", "PEMERIKSAAN", "STATUS", "KETERANGAN");
+    println!("{:<46} {:<12} KETERANGAN", "PEMERIKSAAN", "STATUS");
     println!("{}", "-".repeat(100));
     for c in &checks {
         if c.status == Status::Fail {

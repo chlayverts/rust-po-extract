@@ -17,7 +17,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::money::Rupiah;
 use crate::schema::NormalizedPo;
 use crate::validate::{Finding, Severity};
 
@@ -364,6 +363,7 @@ pub fn is_critical_field(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::money::Rupiah;
 
     #[test]
     fn field_sempurna_auto_accept() {

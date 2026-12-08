@@ -43,7 +43,7 @@ pub fn layout(title: &str, session: Option<&SessionView>, active: &str, body: &s
     html.push_str("<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n");
     html.push_str("<meta charset=\"utf-8\">\n");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    let _ = write!(html, "<title>{} · PO Extractor</title>\n", esc(title));
+    let _ = writeln!(html, "<title>{} · PO Extractor</title>", esc(title));
     html.push_str("<link rel=\"stylesheet\" href=\"/static/app.css\">\n");
     html.push_str("</head>\n<body>\n");
 

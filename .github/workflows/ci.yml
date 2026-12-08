@@ -303,7 +303,7 @@ jobs:
           # Daftar lengkap "berkas:baris — pesan". Ini yang membuat perbaikan bisa
           # dikerjakan tanpa menebak: tanpa lokasi, yang tersisa hanya nama kategori.
           DAFTAR=$(printf '%s\n' "$BERSIH" \
-            | awk '/^warning: /{pesan=$0; sub(/^warning: /,"",pesan)} /^  --> /{loc=$2; gsub(/%/,"%25",pesan); printf "%s — %s%%0A", loc, pesan}' \
+            | awk '/^(warning|error): /{pesan=$0; sub(/^(warning|error): /,"",pesan)} /--> /{for(i=1;i<=NF;i++) if($i=="-->") loc=$(i+1); if(loc!=""){gsub(/%/,"%25",pesan); printf "%s — %s%%0A", loc, pesan; loc=""}}' \
             | head -c 20000)
           if [ "$status" -eq 0 ]; then
             echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
