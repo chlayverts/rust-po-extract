@@ -29,19 +29,9 @@ fn json_error(e: WebError) -> Response {
     (e.status(), Json(body)).into_response()
 }
 
-/// `GET /api/health`
+/// `GET /api/health` — isi sama dengan `/healthz` (satu sumber: `status_layanan`).
 pub async fn health(State(state): State<AppState>) -> Json<Value> {
-    let db_ok = sqlx::query_as::<_, (i64,)>("SELECT 1")
-        .fetch_one(&state.db)
-        .await
-        .is_ok();
-    Json(json!({
-        "status": if db_ok { "ok" } else { "degraded" },
-        "database": db_ok,
-        "ocr_engine": state.ocr_engine,
-        "llm_model": state.llm_model,
-        "version": env!("CARGO_PKG_VERSION"),
-    }))
+    Json(super::status_layanan(&state).await)
 }
 
 /// `GET /api/stats`

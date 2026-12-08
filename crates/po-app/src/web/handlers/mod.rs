@@ -15,6 +15,28 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use crate::web::templates::error_page;
+use crate::web::AppState;
+
+/// Isi status layanan — **satu** sumber untuk `/healthz` dan `/api/health`.
+///
+/// Sebelumnya kedua handler menyalin blok JSON yang sama, sehingga satu perbaikan bisa
+/// tertinggal di salah satunya (mis. menambah informasi versi). Uji e2e membandingkan
+/// kedua jawaban agar tidak bisa menyimpang lagi.
+pub async fn status_layanan(state: &AppState) -> serde_json::Value {
+    // Query ringan: health check tidak boleh bisa menggantung.
+    let db_ok = sqlx::query_as::<_, (i64,)>("SELECT 1")
+        .fetch_one(&state.db)
+        .await
+        .is_ok();
+
+    serde_json::json!({
+        "status": if db_ok { "ok" } else { "degraded" },
+        "database": db_ok,
+        "ocr_engine": state.ocr_engine,
+        "llm_model": state.llm_model,
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+}
 
 /// Galat yang bisa muncul di handler web.
 #[derive(Debug)]
