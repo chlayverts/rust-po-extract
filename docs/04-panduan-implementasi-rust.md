@@ -365,7 +365,7 @@ yang dipasang karena "sepertinya sudah".
 | Tidak ada API key di kode | `make deploy-verify` + `cargo run -p po-app -- doctor` memeriksa `env` | ✅ terverifikasi |
 | Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
 | `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
-| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas (M potongan) belum diformat` | ⚠️ **belum bersih** (2026-12-07): **48 dari 55 berkas `.rs`** punya potongan berbeda (290 potongan). Job penasihat, tidak memblokir |
+| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas (M potongan) belum diformat` | ⚠️ **belum bersih** (2026-12-07): **48 dari 55 berkas `.rs`** punya potongan berbeda (290 potongan). Perbaikannya lewat workflow `format` (`.github/workflows/format.yml`), bukan ketikan tangan |
 | `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
 | `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
 
