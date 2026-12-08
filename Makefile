@@ -152,7 +152,7 @@ deploy-verify:
 	python3 tools/ci/cek_docker.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate a11y-test pin sbom
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate a11y-test kontras pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -248,6 +248,11 @@ user:
 		--email "$${EMAIL:-admin@pengadaan.local}" \
 		--name "$${NAME:-Administrator}" \
 		--role "$${ROLE:-admin}"
+
+# Kontras warna teks vs latar (WCAG AA 4,5:1) tanpa peramban — cepat, jalan sebelum PR.
+.PHONY: kontras
+kontras:
+	python3 tools/ci/cek_kontras.py
 
 # Rantai pasok CI: seluruh `uses:` wajib menunjuk commit SHA (kecuali yang didokumentasikan).
 .PHONY: pin

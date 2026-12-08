@@ -19,6 +19,13 @@ mengubah cara pakai.
 - Job **SBOM (CycloneDX)** menghasilkan inventaris dependensi dari `Cargo.lock`
   (302 komponen, purl + checksum SHA-256) dan menyimpannya sebagai artefak 90 hari.
 
+### Fixed
+
+- **Kontras teks**: `.muted` dan `footer` memakai `#97a2b0`/`#8f9aa8` (2,59:1 dan 2,66:1) dan
+  badge peringatan `#a56a00` di atas `#fdf1da` (4,03:1) — ketiganya di bawah ambang WCAG AA
+  4,5:1 yang ditemukan axe-core pada keenam halaman. Diganti `#66727f` dan `#8a5900`
+  (4,58–5,35:1). `make kontras` menjaga pasangan warna lain tanpa memerlukan peramban.
+
 ### Added
 
 - **Kinerja terukur**: biner `perf` di `po-core` mengukur deserialisasi, normalisasi, validasi

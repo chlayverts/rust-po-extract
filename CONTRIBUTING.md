@@ -153,6 +153,8 @@ riwayat linear (tanpa force-push, tanpa penghapusan branch), dan **tujuh status 
 | `api/openapi.yaml` | kontrak `/api/*` | `make api-validate` (juga bagian `make verify-all`) |
 | semua `uses:` di `.github/workflows/` | dipin ke commit SHA + komentar versi | `make pin` (juga bagian `make verify-all`) |
 | `tools/ci/sbom.py` | SBOM CycloneDX 1.5 dari `Cargo.lock` | job `SBOM (CycloneDX)` di CI |
+| `tools/ci/cek_kontras.py` | kontras warna teks ≥ 4,5:1 (WCAG AA) | `make kontras` (juga bagian `make verify-all`) |
+| `tools/demo/aksesibilitas.py` | pelanggaran WCAG yang bisa dideteksi mesin | job `aksesibilitas (axe-core)` |
 | `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
 | `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |
 | `.github/dependabot.yml` | pembaruan dependensi mingguan, dikelompokkan | PR Dependabot melewati CI yang sama |

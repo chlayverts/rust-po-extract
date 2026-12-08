@@ -13,7 +13,7 @@
   --line: #e2e6ec;
   --accent: #1f5f8b;
   --ok: #16794a;
-  --warn: #a56a00;
+  --warn: #8a5900;
   --bad: #b02a2a;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(16, 32, 48, .06), 0 4px 14px rgba(16, 32, 48, .05);
@@ -71,7 +71,10 @@ main { padding: 26px 0 40px; }
 .head-actions { display: flex; gap: 8px; }
 .sub { color: var(--ink-soft); margin: 0; font-size: 13.5px; }
 .empty { color: var(--ink-soft); padding: 18px 0; margin: 0; }
-.muted { color: #97a2b0; }
+/* Kontras diukur dengan latar --bg (4,58:1) dan putih (4,91:1); ambang WCAG AA 4,5:1.
+   Nilai lama #97a2b0 hanya 2,59:1 — terbaca di monitor penulis, tidak terbaca oleh
+   orang lain, dan itulah yang ditemukan axe-core, bukan perkiraan. */
+.muted { color: #66727f; }
 .warn-text { color: var(--bad); }
 .hint { color: var(--ink-soft); font-size: 12.5px; margin: 10px 0 0; }
 
@@ -303,7 +306,7 @@ pre {
 pre code { color: inherit; }
 
 /* --- kaki --- */
-.foot { padding: 0 0 30px; color: #8f9aa8; font-size: 12.5px; }
+.foot { padding: 0 0 30px; color: #66727f; font-size: 12.5px; }
 
 /* --- tabel lebar di layar kecil ---
    Tabel daftar PO punya 9 kolom; di ponsel ia memaksa seluruh halaman melebar sehingga
