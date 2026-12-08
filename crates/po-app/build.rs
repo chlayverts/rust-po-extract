@@ -127,7 +127,10 @@ mod tests {
     #[test]
     fn komentar_di_baris_pertama_tidak_dianggap_pernyataan() {
         // Inilah yang memblokir CI: potongan setelah ';' diawali teks komentar.
-        assert!(check_schema(CONTOH).is_err(), "contoh hanya punya 2 tabel (< 8)");
+        assert!(
+            check_schema(CONTOH).is_err(),
+            "contoh hanya punya 2 tabel (< 8)"
+        );
         let pesan = check_schema(CONTOH).unwrap_err();
         assert!(
             !pesan.contains("pernyataan tidak dikenal"),
@@ -145,7 +148,10 @@ mod tests {
     fn tanda_minus_di_dalam_string_bukan_komentar() {
         // 'a--b' adalah nilai sah; tanpa menghormati string literal, sisanya ikut terhapus.
         let bersih = buang_komentar("INSERT INTO t VALUES ('a--b'); -- ekor");
-        assert!(bersih.contains("'a--b'"), "isi string tidak boleh hilang: {bersih}");
+        assert!(
+            bersih.contains("'a--b'"),
+            "isi string tidak boleh hilang: {bersih}"
+        );
         assert!(!bersih.contains("ekor"));
     }
 

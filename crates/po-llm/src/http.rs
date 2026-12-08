@@ -91,7 +91,9 @@ impl OpenAiProvider {
     fn user_prompt(&self, ocr_text: &str) -> String {
         match &self.prompt {
             Some(p) => p.render(ocr_text),
-            None => format!("TEKS OCR DOKUMEN PURCHASE ORDER:\n---\n{ocr_text}\n---\nKeluarkan JSON."),
+            None => {
+                format!("TEKS OCR DOKUMEN PURCHASE ORDER:\n---\n{ocr_text}\n---\nKeluarkan JSON.")
+            }
         }
     }
 
@@ -152,10 +154,17 @@ impl LlmProvider for OpenAiProvider {
     async fn extract_image(&self, image: &[u8], mime: &str) -> Result<ExtractionOutput, LlmError> {
         // MIME ditentukan dari **isi** berkas, bukan dari argumen/ekstensi: salah MIME
         // membuat penyedia menolak permintaan dengan pesan yang membingungkan.
-        let sniffed = crate::multimodal::validate_image(image)
-            .map_err(|e| LlmError::BadRequest { status: 0, message: e })?;
+        let sniffed =
+            crate::multimodal::validate_image(image).map_err(|e| LlmError::BadRequest {
+                status: 0,
+                message: e,
+            })?;
         if !mime.is_empty() && mime != sniffed {
-            tracing::warn!(mime, sniffed, "MIME dari pemanggil berbeda; memakai hasil deteksi isi");
+            tracing::warn!(
+                mime,
+                sniffed,
+                "MIME dari pemanggil berbeda; memakai hasil deteksi isi"
+            );
         }
         let uri = crate::multimodal::data_uri(sniffed, image);
         self.send(self.build_vision_body(&uri)).await
@@ -441,8 +450,10 @@ impl LlmProvider for GeminiProvider {
     }
 
     async fn extract_image(&self, image: &[u8], _mime: &str) -> Result<ExtractionOutput, LlmError> {
-        let mime = crate::multimodal::validate_image(image)
-            .map_err(|e| LlmError::BadRequest { status: 0, message: e })?;
+        let mime = crate::multimodal::validate_image(image).map_err(|e| LlmError::BadRequest {
+            status: 0,
+            message: e,
+        })?;
         let body = self.build_vision_body(mime, &crate::multimodal::base64_encode(image));
 
         let started = std::time::Instant::now();
@@ -508,7 +519,10 @@ mod tests {
         assert_eq!(body["temperature"], 0.0);
         assert_eq!(body["response_format"]["type"], "json_object");
         assert_eq!(body["model"], "gpt-4o-mini");
-        assert!(body["messages"][1]["content"].as_str().unwrap().contains("TEKS PO"));
+        assert!(body["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("TEKS PO"));
     }
 
     #[test]
@@ -521,7 +535,10 @@ mod tests {
         let p = provider().with_prompt(prompt);
         let body = p.build_body("PO/2026/1");
         assert_eq!(body["messages"][0]["content"], "SISTEM KHUSUS");
-        assert!(body["messages"][1]["content"].as_str().unwrap().contains("DATA:"));
+        assert!(body["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("DATA:"));
     }
 
     #[test]
@@ -563,7 +580,10 @@ mod tests {
             body["contents"][0]["parts"][1]["inline_data"]["mime_type"],
             "image/jpeg"
         );
-        assert_eq!(body["generationConfig"]["responseMimeType"], "application/json");
+        assert_eq!(
+            body["generationConfig"]["responseMimeType"],
+            "application/json"
+        );
     }
 
     #[test]
@@ -617,7 +637,10 @@ mod tests {
     fn endpoint_gemini_tidak_memuat_api_key_di_url() {
         let p = GeminiProvider::new("RAHASIA".into(), "gemini-2.0-flash", LlmOptions::default());
         let url = p.endpoint();
-        assert!(!url.contains("RAHASIA"), "API key tidak boleh ada di URL: {url}");
+        assert!(
+            !url.contains("RAHASIA"),
+            "API key tidak boleh ada di URL: {url}"
+        );
         assert!(url.contains("generateContent"));
     }
 
@@ -669,7 +692,8 @@ mod tests {
             max_retries: 0,
             ..LlmOptions::default()
         };
-        let hasil = send_with_retry(&client, &options, || client.post("http://127.0.0.1:1/uji")).await;
+        let hasil =
+            send_with_retry(&client, &options, || client.post("http://127.0.0.1:1/uji")).await;
         assert!(matches!(hasil, Err(LlmError::Network(_))));
     }
 

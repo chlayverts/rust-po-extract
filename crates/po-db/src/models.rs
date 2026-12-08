@@ -200,14 +200,17 @@ pub fn row_to_normalized(
             email: s.email.clone(),
             phone: s.phone.clone(),
         }),
-        buyer: po.buyer_name.as_ref().map(|name| po_core::NormalizedSupplier {
-            name: name.clone(),
-            name_norm: po_core::normalize::normalize_supplier_name(name),
-            npwp: po.buyer_npwp.clone(),
-            address: None,
-            email: None,
-            phone: None,
-        }),
+        buyer: po
+            .buyer_name
+            .as_ref()
+            .map(|name| po_core::NormalizedSupplier {
+                name: name.clone(),
+                name_norm: po_core::normalize::normalize_supplier_name(name),
+                npwp: po.buyer_npwp.clone(),
+                address: None,
+                email: None,
+                phone: None,
+            }),
         items: items
             .iter()
             .map(|i| po_core::NormalizedItem {

@@ -76,7 +76,11 @@ pub async fn text_from_file(
             let (img, skew) = maybe_preprocess(path, scratch, preprocess)?;
             Ok(OcrOutcome {
                 text: ocr_image(&img)?,
-                asal: if preprocess { "tesseract-pre" } else { "tesseract" },
+                asal: if preprocess {
+                    "tesseract-pre"
+                } else {
+                    "tesseract"
+                },
                 skew_deg: skew,
             })
         }
@@ -128,7 +132,11 @@ async fn text_from_pdf(
             }
             Ok(OcrOutcome {
                 text: teks,
-                asal: if preprocess { "tesseract-pre" } else { "tesseract" },
+                asal: if preprocess {
+                    "tesseract-pre"
+                } else {
+                    "tesseract"
+                },
                 skew_deg: last_skew,
             })
         }
@@ -153,7 +161,12 @@ fn ocr_image(path: &Path) -> anyhow::Result<String> {
         .arg(&out_base)
         .args(["-l", "ind+eng", "--psm", "6"])
         .output()
-        .map_err(|e| anyhow::anyhow!("biner `tesseract` tidak dapat dijalankan: {e}\n{}", OCR_HINT))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "biner `tesseract` tidak dapat dijalankan: {e}\n{}",
+                OCR_HINT
+            )
+        })?;
 
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
@@ -302,7 +315,10 @@ mod tests {
 
     #[test]
     fn cer_dibatasi_satu_untuk_keluaran_kacau() {
-        let c = cer("po", "teks yang sama sekali tidak berhubungan dan sangat panjang");
+        let c = cer(
+            "po",
+            "teks yang sama sekali tidak berhubungan dan sangat panjang",
+        );
         assert!(c <= 1.0, "CER harus ≤ 1, dapat {c}");
         assert_eq!(cer("", "ada isi"), 1.0);
         assert_eq!(cer("", ""), 0.0);
@@ -326,11 +342,7 @@ mod tests {
     // `text_from_file` async: test memakai runtime kecil (fitur `rt` + `macros`).
     #[test]
     fn berkas_tidak_ada_ditolak_dengan_jalur() {
-        let e = text_from_file(
-            Path::new("/tidak/ada/source.pdf"),
-            Path::new("/tmp"),
-            false,
-        );
+        let e = text_from_file(Path::new("/tidak/ada/source.pdf"), Path::new("/tmp"), false);
         // Pemanggilan async harus dijalankan di dalam runtime; tanpa ini test tidak sah.
         assert!(block_on(e).is_err());
     }
@@ -338,7 +350,12 @@ mod tests {
     #[test]
     fn format_tak_dikenal_ditolak() {
         // `source.docx` tidak ada, jadi yang diuji adalah jalur "berkas tidak ada".
-        assert!(block_on(text_from_file(Path::new("source.docx"), Path::new("/tmp"), false)).is_err());
+        assert!(block_on(text_from_file(
+            Path::new("source.docx"),
+            Path::new("/tmp"),
+            false
+        ))
+        .is_err());
     }
 
     #[test]

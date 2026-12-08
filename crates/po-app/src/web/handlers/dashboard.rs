@@ -29,7 +29,9 @@ pub async fn dashboard(
     let mut body = String::with_capacity(8192);
     body.push_str("<section class=\"pagehead\">");
     body.push_str("<h1>Dasbor pengadaan</h1>");
-    body.push_str("<p class=\"sub\">Ringkasan Purchase Order dan antrean yang menunggu tinjauan manusia.</p>");
+    body.push_str(
+        "<p class=\"sub\">Ringkasan Purchase Order dan antrean yang menunggu tinjauan manusia.</p>",
+    );
     body.push_str("</section>");
 
     // Kartu statistik
@@ -170,10 +172,5 @@ pub async fn dashboard(
     ));
     body.push_str("</p><p class=\"sub\">Nilai <code>mock</code> menandakan sistem berjalan tanpa layanan eksternal — hasil ekstraksi berasal dari baseline heuristik, bukan LLM sungguhan. Bandingkan keduanya sebelum menarik kesimpulan.</p></section>");
 
-    Ok(Html(layout(
-        "Dasbor",
-        view.as_ref(),
-        "dashboard",
-        &body,
-    )))
+    Ok(Html(layout("Dasbor", view.as_ref(), "dashboard", &body)))
 }

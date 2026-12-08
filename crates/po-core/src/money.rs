@@ -115,7 +115,10 @@ fn decimal_separator_pos(raw: &str) -> Option<usize> {
 }
 
 fn classify_single(raw: &str, pos: usize) -> Option<usize> {
-    let after_len = raw[pos + 1..].chars().filter(|c| c.is_ascii_digit()).count();
+    let after_len = raw[pos + 1..]
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .count();
     match after_len {
         0 => None,
         1 | 2 => Some(pos),
@@ -124,7 +127,10 @@ fn classify_single(raw: &str, pos: usize) -> Option<usize> {
 }
 
 fn is_negative_prefix(s: &str) -> bool {
-    let first_digit = s.char_indices().find(|(_, c)| c.is_ascii_digit()).map(|(i, _)| i);
+    let first_digit = s
+        .char_indices()
+        .find(|(_, c)| c.is_ascii_digit())
+        .map(|(i, _)| i);
     let prefix = match first_digit {
         Some(i) => &s[..i],
         None => return s.trim_start().starts_with('('),
@@ -160,7 +166,10 @@ pub fn parse_rupiah(input: &str) -> Option<Rupiah> {
     let value = match decimal_separator_pos(&raw) {
         Some(pos) => {
             let int_digits: String = raw[..pos].chars().filter(|c| c.is_ascii_digit()).collect();
-            let frac_digits: String = raw[pos + 1..].chars().filter(|c| c.is_ascii_digit()).collect();
+            let frac_digits: String = raw[pos + 1..]
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect();
             if frac_digits.is_empty() {
                 digits_only.parse::<i64>().ok()?
             } else {
@@ -231,7 +240,10 @@ pub fn parse_qty(input: &str) -> Option<f64> {
     let normalized = match dec {
         Some(pos) => {
             let int_part: String = raw[..pos].chars().filter(|c| c.is_ascii_digit()).collect();
-            let frac_part: String = raw[pos + 1..].chars().filter(|c| c.is_ascii_digit()).collect();
+            let frac_part: String = raw[pos + 1..]
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect();
             let int_part = if int_part.is_empty() {
                 "0".to_string()
             } else {
@@ -334,9 +346,7 @@ mod tests {
 
     #[test]
     fn penjumlahan_tidak_kehilangan_presisi() {
-        let total: Rupiah = vec![Rupiah(1_250_000), Rupiah(1_020_000)]
-            .into_iter()
-            .sum();
+        let total: Rupiah = vec![Rupiah(1_250_000), Rupiah(1_020_000)].into_iter().sum();
         assert_eq!(total, Rupiah(2_270_000));
         assert_eq!(total - Rupiah(270_000), Rupiah(2_000_000));
     }

@@ -194,11 +194,10 @@ fn check_tessdata() -> Check {
                 Check {
                     name: "Berkas bahasa Tesseract".into(),
                     status: Status::Fail,
-                    detail: format!(
-                        "tidak lengkap di {p} (ind: {ind}, eng: {eng})"
-                    ),
+                    detail: format!("tidak lengkap di {p} (ind: {ind}, eng: {eng})"),
                     fix: Some(
-                        "unduh ind.traineddata dari https://github.com/tesseract-ocr/tessdata".into(),
+                        "unduh ind.traineddata dari https://github.com/tesseract-ocr/tessdata"
+                            .into(),
                     ),
                 }
             }
@@ -251,7 +250,9 @@ fn check_api_key() -> Check {
             name: "API key LLM".into(),
             status: Status::Fail,
             detail: format!("LLM_PROVIDER={provider} tetapi {key_name} kosong"),
-            fix: Some(format!("isi {key_name} di .env, atau set LLM_PROVIDER=mock")),
+            fix: Some(format!(
+                "isi {key_name} di .env, atau set LLM_PROVIDER=mock"
+            )),
         }
     }
 }
@@ -328,7 +329,11 @@ fn check_dataset() -> Check {
         };
     }
     let n = std::fs::read_dir(dir)
-        .map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).count())
+        .map(|r| {
+            r.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .count()
+        })
         .unwrap_or(0);
     Check {
         name: "Dataset sintetis".into(),

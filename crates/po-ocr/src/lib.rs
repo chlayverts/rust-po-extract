@@ -210,7 +210,10 @@ mod tests {
         // sebaliknya. Teks di bawah ini menyerupai hasil OCR satu halaman PO utuh.
         let teks = "PURCHASE ORDER No. PO : PO/2026/00123\nSupplier: PT Sinar Abadi Teknik\n\
                     Total: Rp 1.110.000";
-        assert!(teks.chars().count() > MIN_USABLE_CHARS, "contoh harus di atas ambang");
+        assert!(
+            teks.chars().count() > MIN_USABLE_CHARS,
+            "contoh harus di atas ambang"
+        );
         let r = OcrResult::from_text(teks, None);
         assert!(r.is_usable());
     }

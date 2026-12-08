@@ -132,7 +132,8 @@ pub struct FieldScore {
 /// Hitung skor satu field.
 pub fn score_field(signals: FieldSignals, thresholds: Thresholds) -> FieldScore {
     let s = signals.clamp();
-    let total_weight = thresholds.w_ocr + thresholds.w_valid + thresholds.w_format + thresholds.w_agree;
+    let total_weight =
+        thresholds.w_ocr + thresholds.w_valid + thresholds.w_format + thresholds.w_agree;
     let weighted = s.ocr * thresholds.w_ocr
         + s.valid * thresholds.w_valid
         + s.format * thresholds.w_format
@@ -236,11 +237,26 @@ pub fn score_document_fields(
 
     let mut out: Vec<(String, FieldScore)> = Vec::new();
 
-    out.push(make("po_number".into(), po.po_number.is_some(), ocr, worst_for("po_number"), thresholds));
-    out.push(make("po_date".into(), po.po_date.is_some(), ocr, worst_for("po_date"), thresholds));
+    out.push(make(
+        "po_number".into(),
+        po.po_number.is_some(),
+        ocr,
+        worst_for("po_number"),
+        thresholds,
+    ));
+    out.push(make(
+        "po_date".into(),
+        po.po_date.is_some(),
+        ocr,
+        worst_for("po_date"),
+        thresholds,
+    ));
     out.push(make(
         "supplier.name".into(),
-        po.supplier.as_ref().map(|s| !s.name.is_empty()).unwrap_or(false),
+        po.supplier
+            .as_ref()
+            .map(|s| !s.name.is_empty())
+            .unwrap_or(false),
         ocr,
         worst_for("supplier"),
         thresholds,
@@ -252,8 +268,20 @@ pub fn score_document_fields(
         worst_for("supplier.npwp"),
         thresholds,
     ));
-    out.push(make("subtotal".into(), po.subtotal.is_some(), ocr, worst_for("subtotal"), thresholds));
-    out.push(make("tax_amount".into(), po.tax_amount.is_some(), ocr, worst_for("tax_amount"), thresholds));
+    out.push(make(
+        "subtotal".into(),
+        po.subtotal.is_some(),
+        ocr,
+        worst_for("subtotal"),
+        thresholds,
+    ));
+    out.push(make(
+        "tax_amount".into(),
+        po.tax_amount.is_some(),
+        ocr,
+        worst_for("tax_amount"),
+        thresholds,
+    ));
     out.push(make(
         "total_amount".into(),
         po.total_amount.is_some(),
@@ -395,11 +423,17 @@ mod tests {
             format: 1.0,
             agree: 1.0,
         };
-        let tidak = FieldSignals { agree: 0.0, ..setuju };
+        let tidak = FieldSignals {
+            agree: 0.0,
+            ..setuju
+        };
         let a = score_field(setuju, Thresholds::default()).score;
         let b = score_field(tidak, Thresholds::default()).score;
         assert!(b < a);
-        assert!((a - b - 0.10).abs() < 1e-9, "selisih harus sebesar bobot agree");
+        assert!(
+            (a - b - 0.10).abs() < 1e-9,
+            "selisih harus sebesar bobot agree"
+        );
     }
 
     #[test]
@@ -476,7 +510,10 @@ mod tests {
         let dengan = score_document_fields(&po, &[finding], Some(1.0), thresholds);
 
         let skor = |v: &[(String, FieldScore)], name: &str| {
-            v.iter().find(|(p, _)| p == name).map(|(_, s)| s.score).unwrap_or(0.0)
+            v.iter()
+                .find(|(p, _)| p == name)
+                .map(|(_, s)| s.score)
+                .unwrap_or(0.0)
         };
         assert!(skor(&dengan, "total_amount") < skor(&tanpa, "total_amount"));
         // Keputusan per field juga harus ikut turun, bukan hanya angkanya.
@@ -517,12 +554,8 @@ mod tests {
         );
 
         // total_amount kritis (bobot 3), notes tidak penting (bobot 1)
-        let mut d1 = document_score(&[
-            ("total_amount", rendah.clone()),
-            ("notes", tinggi.clone()),
-        ]);
-        let mut d2 =
-            document_score(&[("total_amount", tinggi.clone()), ("notes", rendah.clone())]);
+        let mut d1 = document_score(&[("total_amount", rendah.clone()), ("notes", tinggi.clone())]);
+        let mut d2 = document_score(&[("total_amount", tinggi.clone()), ("notes", rendah.clone())]);
         assert!(d2 > d1);
 
         // dua field sama-sama non-kritis: skor berada di antaranya

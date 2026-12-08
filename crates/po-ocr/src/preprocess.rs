@@ -327,10 +327,14 @@ fn inflate(data: &[u8], expected_len: usize) -> Result<Vec<u8>, OcrError> {
         return Err(OcrError::Unsupported("bukan aliran deflate".into()));
     }
     if (data[0] as u16 * 256 + data[1] as u16) % 31 != 0 {
-        return Err(OcrError::Unsupported("header zlib rusak (checksum header)".into()));
+        return Err(OcrError::Unsupported(
+            "header zlib rusak (checksum header)".into(),
+        ));
     }
     if data[1] & 0x20 != 0 {
-        return Err(OcrError::Unsupported("zlib dengan preset dictionary tidak didukung".into()));
+        return Err(OcrError::Unsupported(
+            "zlib dengan preset dictionary tidak didukung".into(),
+        ));
     }
 
     let mut br = BitReader::new(&data[2..]);
@@ -344,7 +348,9 @@ fn inflate(data: &[u8], expected_len: usize) -> Result<Vec<u8>, OcrError> {
                 let len = br.bits(16)? as usize;
                 let nlen = br.bits(16)? as usize;
                 if len != (!nlen & 0xFFFF) {
-                    return Err(OcrError::Unsupported("blok stored: panjang tidak konsisten".into()));
+                    return Err(OcrError::Unsupported(
+                        "blok stored: panjang tidak konsisten".into(),
+                    ));
                 }
                 for _ in 0..len {
                     out.push(br.bits(8)? as u8);
@@ -359,7 +365,11 @@ fn inflate(data: &[u8], expected_len: usize) -> Result<Vec<u8>, OcrError> {
                 let (lit, dist) = dynamic_tables(&mut br)?;
                 inflate_block(&mut br, &mut out, &lit, &dist, expected_len)?;
             }
-            _ => return Err(OcrError::Unsupported("tipe blok deflate 3 tidak sah".into())),
+            _ => {
+                return Err(OcrError::Unsupported(
+                    "tipe blok deflate 3 tidak sah".into(),
+                ))
+            }
         }
         if last {
             break;
@@ -392,7 +402,11 @@ struct BitReader<'a> {
 
 impl<'a> BitReader<'a> {
     fn new(data: &'a [u8]) -> Self {
-        BitReader { data, byte: 0, bit: 0 }
+        BitReader {
+            data,
+            byte: 0,
+            bit: 0,
+        }
     }
 
     fn bits(&mut self, n: u8) -> Result<u32, OcrError> {
@@ -482,8 +496,8 @@ impl Huffman {
 }
 
 const LEN_BASE: [u16; 29] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
-    131, 163, 195, 227, 258,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
 ];
 const LEN_EXTRA: [u8; 29] = [
     0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
@@ -493,8 +507,8 @@ const DIST_BASE: [u16; 30] = [
     2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
 ];
 const DIST_EXTRA: [u8; 30] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
-    13, 13,
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
 ];
 
 /// Tabel Huffman tetap (RFC 1951 §3.2.6).
@@ -537,9 +551,9 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman), OcrError
         match sym {
             0..=15 => lengths.push(sym as u8),
             16 => {
-                let prev = *lengths
-                    .last()
-                    .ok_or_else(|| OcrError::Unsupported("kode 16 tanpa panjang sebelumnya".into()))?;
+                let prev = *lengths.last().ok_or_else(|| {
+                    OcrError::Unsupported("kode 16 tanpa panjang sebelumnya".into())
+                })?;
                 let repeat = br.bits(2)? as usize + 3;
                 for _ in 0..repeat {
                     lengths.push(prev);
@@ -561,7 +575,9 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman), OcrError
         }
     }
     if lengths.len() > total {
-        return Err(OcrError::Unsupported("panjang kode melebihi jumlah simbol".into()));
+        return Err(OcrError::Unsupported(
+            "panjang kode melebihi jumlah simbol".into(),
+        ));
     }
 
     let lit = Huffman::from_lengths(&lengths[..hlit])?;
@@ -746,7 +762,11 @@ pub fn threshold(g: &Gray) -> Gray {
 pub fn estimate_skew(g: &Gray) -> f64 {
     let target_w = 400u32.min(g.width.max(1));
     let scale = target_w as f64 / g.width.max(1) as f64;
-    let small = resize(g, target_w, ((g.height as f64 * scale).round() as u32).max(1));
+    let small = resize(
+        g,
+        target_w,
+        ((g.height as f64 * scale).round() as u32).max(1),
+    );
 
     let mut best_angle = 0.0;
     let mut best_score = f64::MIN;
@@ -886,7 +906,10 @@ pub fn preprocess(g: &Gray) -> Gray {
 }
 
 /// Preprocess berkas PNG dan tulis hasilnya ke `out`. Mengembalikan sudut yang dipakai.
-pub fn preprocess_png_file(input: &std::path::Path, out: &std::path::Path) -> Result<f64, OcrError> {
+pub fn preprocess_png_file(
+    input: &std::path::Path,
+    out: &std::path::Path,
+) -> Result<f64, OcrError> {
     let bytes = std::fs::read(input)?;
     let gray = decode_png(&bytes)?;
     let stretched = stretch_contrast(&gray);
@@ -940,7 +963,10 @@ mod tests {
         let fixed: [u8; 12] = [
             0x78, 0xDA, 0x73, 0x74, 0x24, 0x0E, 0x00, 0x00, 0xD0, 0x5C, 0x0A, 0x29,
         ];
-        assert!(inflate(&fixed[..4], 40).is_err(), "data terpotong harus gagal");
+        assert!(
+            inflate(&fixed[..4], 40).is_err(),
+            "data terpotong harus gagal"
+        );
         // Header zlib tidak valid (CMF/FLG bukan kelipatan 31).
         assert!(inflate(&[0x78, 0x00, 0x03, 0x00], 10).is_err());
         // Batas ukuran: PNG 1x1 yang mengaku 2 byte tetapi mengembang jauh lebih besar.
@@ -990,8 +1016,14 @@ mod tests {
         px.extend(std::iter::repeat(200u8).take(100));
         let g = Gray::new(200, 1, px).unwrap();
         let t = otsu_threshold(&g);
-        assert!((10..200).contains(&t), "ambang {t} harus di antara dua puncak");
-        assert_eq!(otsu_threshold(&Gray::new(10, 1, vec![128; 10]).unwrap()), 127);
+        assert!(
+            (10..200).contains(&t),
+            "ambang {t} harus di antara dua puncak"
+        );
+        assert_eq!(
+            otsu_threshold(&Gray::new(10, 1, vec![128; 10]).unwrap()),
+            127
+        );
     }
 
     #[test]

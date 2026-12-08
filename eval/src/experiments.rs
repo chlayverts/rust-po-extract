@@ -349,8 +349,12 @@ pub fn comparison_table(rows: &[RunResult]) -> String {
             out.push_str(&format!(
                 " {} | {} | {} |",
                 r.ocr_source.as_deref().unwrap_or("—"),
-                r.mean_cer.map(|c| format!("{c:.3}")).unwrap_or_else(|| "—".into()),
-                r.mean_wer.map(|w| format!("{w:.3}")).unwrap_or_else(|| "—".into())
+                r.mean_cer
+                    .map(|c| format!("{c:.3}"))
+                    .unwrap_or_else(|| "—".into()),
+                r.mean_wer
+                    .map(|w| format!("{w:.3}"))
+                    .unwrap_or_else(|| "—".into())
             ));
         }
         if ada_e5 {
@@ -427,7 +431,12 @@ pub fn interpret(rows: &[RunResult]) -> Vec<String> {
 
     let dilewati: Vec<&RunResult> = rows
         .iter()
-        .filter(|r| r.config.as_ref().map(|c| c.mode == "skipped").unwrap_or(false))
+        .filter(|r| {
+            r.config
+                .as_ref()
+                .map(|c| c.mode == "skipped")
+                .unwrap_or(false)
+        })
         .collect();
     if !dilewati.is_empty() {
         notes.push(format!(
@@ -453,7 +462,12 @@ pub fn interpret(rows: &[RunResult]) -> Vec<String> {
     // Baris yang dilewati tidak boleh ikut perbandingan "semua F1 identik".
     let f1s: Vec<f64> = rows
         .iter()
-        .filter(|r| r.config.as_ref().map(|c| c.mode != "skipped").unwrap_or(true))
+        .filter(|r| {
+            r.config
+                .as_ref()
+                .map(|c| c.mode != "skipped")
+                .unwrap_or(true)
+        })
         .map(|r| r.f1_micro)
         .collect();
     if f1s.len() >= 2 && f1s.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9) {
@@ -489,7 +503,10 @@ pub fn interpret(rows: &[RunResult]) -> Vec<String> {
         );
     }
 
-    if rows.iter().any(|r| r.auto_accept_total > 0 && r.auto_accept_wrong > 0) {
+    if rows
+        .iter()
+        .any(|r| r.auto_accept_total > 0 && r.auto_accept_wrong > 0)
+    {
         notes.push(
             "Ada PO yang diterima otomatis padahal field kritisnya salah. Ini temuan terpenting \
              untuk E5: naikkan ambang `auto_accept` atau perbaiki aturan validasi."
@@ -506,11 +523,7 @@ pub fn run_dir(base: &Path, config: &RunConfig) -> PathBuf {
 }
 
 /// Tulis manifest + laporan perbandingan.
-pub fn write_outputs(
-    dir: &Path,
-    manifest: &Manifest,
-    rows: &[RunResult],
-) -> std::io::Result<()> {
+pub fn write_outputs(dir: &Path, manifest: &Manifest, rows: &[RunResult]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
 
     let json = serde_json::to_string_pretty(manifest)
@@ -518,7 +531,10 @@ pub fn write_outputs(
     std::fs::write(dir.join("manifest.json"), json)?;
 
     let mut md = String::new();
-    md.push_str(&format!("# Percobaan {} — {}\n\n", manifest.code, manifest.label));
+    md.push_str(&format!(
+        "# Percobaan {} — {}\n\n",
+        manifest.code, manifest.label
+    ));
     md.push_str(&format!(
         "Dijalankan: {} → {}\n\n",
         manifest.started_at, manifest.finished_at
@@ -759,7 +775,10 @@ mod tests {
         // informasi; kolom yang muncul tanpa header akan menggeser semua sel.
         let tanpa = hasil("a", 0.9, 5, 0);
         let md = comparison_table(&[tanpa.clone()]);
-        assert!(!md.contains("mendesak"), "kolom prioritas tidak relevan: {md}");
+        assert!(
+            !md.contains("mendesak"),
+            "kolom prioritas tidak relevan: {md}"
+        );
 
         let mut dengan = hasil("b", 0.9, 5, 0);
         dengan.urgent_truth = 4;
@@ -775,7 +794,10 @@ mod tests {
     #[test]
     fn tidak_ada_tafsir_palsu_saat_semua_baik() {
         let notes = interpret(&[hasil("a", 0.87, 10, 0)]);
-        assert!(notes.is_empty(), "jangan menakut-nakuti tanpa alasan: {notes:?}");
+        assert!(
+            notes.is_empty(),
+            "jangan menakut-nakuti tanpa alasan: {notes:?}"
+        );
     }
 
     #[test]

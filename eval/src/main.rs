@@ -25,12 +25,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use chrono::{Local, NaiveDate};
 use clap::Parser;
+use experiments::{Environment, Manifest, RunConfig, RunResult};
 use metrics::{compare, generalize_field_path, Outcome, Report, Value};
 use po_core::confidence::Decision;
 use po_core::schema::{NormalizedPo, RawExtraction};
 use po_core::validate::{validate, ValidationContext, ValidationSummary};
-use experiments::{Environment, Manifest, RunConfig, RunResult};
-use po_llm::{mock::MockProvider, LlmProvider, LlmOptions};
+use po_llm::{mock::MockProvider, LlmOptions, LlmProvider};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -42,7 +42,6 @@ use po_llm::{mock::MockProvider, LlmProvider, LlmOptions};
                   Semua opsi induk dapat ditulis sebelum maupun sesudah subperintah."
 )]
 struct Cli {
-
     /// Folder berisi dokumen (`PO-0001/expected.json`, ...).
     #[arg(long, default_value = "data/synthetic/documents", global = true)]
     dataset: PathBuf,
@@ -182,9 +181,7 @@ async fn main() -> Result<()> {
     cli.check_input()?;
 
     match &cli.command {
-        Some(Command::Calibrate { thresholds }) => {
-            return cmd_calibrate(&cli, thresholds).await
-        }
+        Some(Command::Calibrate { thresholds }) => return cmd_calibrate(&cli, thresholds).await,
         Some(Command::Robustness) => return cmd_robustness(&cli),
         Some(Command::Experiments) => return cmd_experiments(&cli),
         Some(Command::Compare {
@@ -213,7 +210,11 @@ async fn main() -> Result<()> {
         model: provider.model().to_string(),
         prompt: cli.prompt.clone(),
         ocr: cli.ocr.clone(),
-        mode: if cli.fixture { "fixture".into() } else { "real".into() },
+        mode: if cli.fixture {
+            "fixture".into()
+        } else {
+            "real".into()
+        },
     };
     let env = Environment::detect(&cli.prompt).await;
     let started = Local::now();
@@ -339,21 +340,22 @@ async fn cmd_compare(
         for model in &model_list {
             for ocr in &ocr_list {
                 for validate_mode in &validate_list {
-                for input_mode in &input_list {
-                if ocr == "tesseract" || ocr == "on" || ocr == "tesseract-pre" {
-                    let ok = std::process::Command::new("tesseract")
-                        .arg("--version")
-                        .output()
-                        .map(|o| o.status.success())
-                        .unwrap_or(false);
-                    if !ok {
-                        println!(
-                            "⊘ teks={ocr}: Tesseract tidak tersedia — percobaan dilewati.\
-                             \n   {}", okr::OCR_HINT
-                        );
-                        // Dicatat sebagai baris eksplisit di tabel perbandingan, bukan
-                        // dihilangkan diam-diam: pembaca harus tahu ada sel yang kosong.
-                        rows.push(RunResult {
+                    for input_mode in &input_list {
+                        if ocr == "tesseract" || ocr == "on" || ocr == "tesseract-pre" {
+                            let ok = std::process::Command::new("tesseract")
+                                .arg("--version")
+                                .output()
+                                .map(|o| o.status.success())
+                                .unwrap_or(false);
+                            if !ok {
+                                println!(
+                                    "⊘ teks={ocr}: Tesseract tidak tersedia — percobaan dilewati.\
+                             \n   {}",
+                                    okr::OCR_HINT
+                                );
+                                // Dicatat sebagai baris eksplisit di tabel perbandingan, bukan
+                                // dihilangkan diam-diam: pembaca harus tahu ada sel yang kosong.
+                                rows.push(RunResult {
                             config: Some(RunConfig {
                                 code: kode.to_string(),
                                 label: format!("prompt={prompt}, teks={ocr} (dilewati: tanpa Tesseract)"),
@@ -366,39 +368,43 @@ async fn cmd_compare(
                             }),
                             ..Default::default()
                         });
-                        continue;
-                    }
-                }
+                                continue;
+                            }
+                        }
 
-                // `--texts` yang salah eja harus berhenti di sini, bukan menghasilkan
-                // "seluruh dokumen dilewati" yang tampak seperti masalah dataset.
-                if ocr != "default" {
-                    cek_mode_teks(ocr)?;
-                }
+                        // `--texts` yang salah eja harus berhenti di sini, bukan menghasilkan
+                        // "seluruh dokumen dilewati" yang tampak seperti masalah dataset.
+                        if ocr != "default" {
+                            cek_mode_teks(ocr)?;
+                        }
 
-                let mut c = cli_salinan(cli);
-                c.model = if model.is_empty() { None } else { Some(model.clone()) };
-                c.prompt = prompt.clone();
-                // `--ocr default` berarti "biarkan seperti yang diminta pengguna"; nilai lain
-                // menjadi mode teks masukan untuk percobaan ini (E4).
-                if ocr != "default" {
-                    c.ocr = ocr.clone();
-                }
-                // E5: `off` = kondisi kontrol tanpa validasi.
-                c.no_validate = validate_mode == "off";
-                // E4: `gambar` = kirim berkas asli ke model vision, tanpa OCR sama sekali.
-                c.input = input_mode.clone();
-                c.check_input()?;
+                        let mut c = cli_salinan(cli);
+                        c.model = if model.is_empty() {
+                            None
+                        } else {
+                            Some(model.clone())
+                        };
+                        c.prompt = prompt.clone();
+                        // `--ocr default` berarti "biarkan seperti yang diminta pengguna"; nilai lain
+                        // menjadi mode teks masukan untuk percobaan ini (E4).
+                        if ocr != "default" {
+                            c.ocr = ocr.clone();
+                        }
+                        // E5: `off` = kondisi kontrol tanpa validasi.
+                        c.no_validate = validate_mode == "off";
+                        // E4: `gambar` = kirim berkas asli ke model vision, tanpa OCR sama sekali.
+                        c.input = input_mode.clone();
+                        c.check_input()?;
 
-                let provider = build_provider(&c)?;
-                println!(
+                        let provider = build_provider(&c)?;
+                        println!(
                     "▶ prompt={prompt} model={} teks={ocr} validasi={validate_mode} masukan={input_mode}",
                     provider.model()
                 );
-                let (report, _details, usage) =
-                    run_all(&c, &docs, provider.as_ref(), &today, c.thresholds()).await?;
+                        let (report, _details, usage) =
+                            run_all(&c, &docs, provider.as_ref(), &today, c.thresholds()).await?;
 
-                let cfg = RunConfig {
+                        let cfg = RunConfig {
                     code: kode.to_string(),
                     label: format!(
                         "prompt={prompt}, model={}, masukan={input_mode}, teks={ocr}, validasi={validate_mode}",
@@ -411,15 +417,15 @@ async fn cmd_compare(
                     mode: if c.fixture { "fixture".into() } else { "real".into() },
                 };
 
-                let mut r = summarize(&report, &cfg);
-                r.tokens_used = usage.tokens;
-                r.mean_latency_ms = usage.mean_latency_ms(docs.len());
-                rows.push(r);
+                        let mut r = summarize(&report, &cfg);
+                        r.tokens_used = usage.tokens;
+                        r.mean_latency_ms = usage.mean_latency_ms(docs.len());
+                        rows.push(r);
 
-                if first_manifest_env.is_none() {
-                    first_manifest_env = Some(Environment::detect(prompt).await);
-                }
-                }
+                        if first_manifest_env.is_none() {
+                            first_manifest_env = Some(Environment::detect(prompt).await);
+                        }
+                    }
                 }
             }
         }
@@ -491,7 +497,9 @@ async fn cmd_compare(
          dokumen_tepat_persen,auto_accept_benar,auto_accept_total\n",
     );
     for r in &rows {
-        let Some(cfg) = r.config.as_ref() else { continue };
+        let Some(cfg) = r.config.as_ref() else {
+            continue;
+        };
         csv.push_str(&format!(
             "{},{},{},{},{},{},{},{},{:.4},{:.1},{},{}\n",
             csv_cell(&cfg.label),
@@ -580,7 +588,10 @@ fn daya_pisah(data: &[DokumenKalibrasi]) -> Option<DayaPisah> {
 /// itu tetap hanya punya dua baris bermakna. Karena itu jumlah nilai unik ikut dilaporkan
 /// dan dipakai memutuskan peringatan.
 fn jumlah_skor_unik(data: &[DokumenKalibrasi]) -> usize {
-    let mut v: Vec<i64> = data.iter().map(|d| (d.skor * 1000.0).round() as i64).collect();
+    let mut v: Vec<i64> = data
+        .iter()
+        .map(|d| (d.skor * 1000.0).round() as i64)
+        .collect();
     v.sort_unstable();
     v.dedup();
     v.len()
@@ -795,11 +806,9 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     let provider = build_provider(cli)?;
 
     // Sapuan default 0.70–0.95 langkah 0.05.
-    let kandidat: Vec<f64> = kandidat.clone().unwrap_or_else(|| {
-        (0..=5)
-            .map(|i| 0.70 + 0.05 * i as f64)
-            .collect()
-    });
+    let kandidat: Vec<f64> = kandidat
+        .clone()
+        .unwrap_or_else(|| (0..=5).map(|i| 0.70 + 0.05 * i as f64).collect());
 
     println!("provider : {}", provider.name());
     println!("model    : {}", provider.model());
@@ -817,8 +826,12 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
     for doc in &docs {
         let gt_text = std::fs::read_to_string(&doc.expected_path)
             .with_context(|| format!("gagal membaca {}", doc.expected_path.display()))?;
-        let gt_raw: RawExtraction = serde_json::from_str(&gt_text)
-            .with_context(|| format!("ground truth bukan JSON sah: {}", doc.expected_path.display()))?;
+        let gt_raw: RawExtraction = serde_json::from_str(&gt_text).with_context(|| {
+            format!(
+                "ground truth bukan JSON sah: {}",
+                doc.expected_path.display()
+            )
+        })?;
         let gt = gt_raw.normalize();
 
         let input_text = input_text_for(doc, &gt, &cli.ocr, &scratch).await?;
@@ -862,14 +875,13 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
 
         let findings = validate(&predicted, &ValidationContext::new(today));
         let thresholds = cli.thresholds();
-        let scores = po_core::confidence::score_document_fields(
-            &predicted,
-            &findings,
-            None,
-            thresholds,
-        );
+        let scores =
+            po_core::confidence::score_document_fields(&predicted, &findings, None, thresholds);
         let overall = po_core::confidence::document_score(
-            &scores.iter().map(|(p, s)| (p.as_str(), s.clone())).collect::<Vec<_>>(),
+            &scores
+                .iter()
+                .map(|(p, s)| (p.as_str(), s.clone()))
+                .collect::<Vec<_>>(),
         );
 
         // `benar` = keputusan auto-accept pada ambang ini menghasilkan PO yang *nilainya*
@@ -1004,7 +1016,11 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
         model: provider.model().to_string(),
         prompt: cli.prompt.clone(),
         ocr: cli.ocr.clone(),
-        mode: if cli.fixture { "fixture".into() } else { "calibrate".into() },
+        mode: if cli.fixture {
+            "fixture".into()
+        } else {
+            "calibrate".into()
+        },
     };
     let manifest = Manifest {
         code: cfg.code.clone(),
@@ -1048,11 +1064,9 @@ async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
             w
         },
     };
-    if let Err(e) = experiments::write_outputs(
-        &dir,
-        &manifest,
-        std::slice::from_ref(&manifest.result),
-    ) {
+    if let Err(e) =
+        experiments::write_outputs(&dir, &manifest, std::slice::from_ref(&manifest.result))
+    {
         eprintln!("⚠ gagal menulis manifest kalibrasi: {e}");
     }
 
@@ -1174,13 +1188,41 @@ fn cmd_robustness(cli: &Cli) -> Result<()> {
     terenkripsi.extend_from_slice(b"/Encrypt 4 0 R\n%%EOF");
 
     let kasus = vec![
-        Kasus { nama: "pdf normal 200 KB", data: pdf(200 * 1024), harap: "accepted" },
-        Kasus { nama: "png 300 KB", data: png(300 * 1024), harap: "accepted" },
-        Kasus { nama: "jpeg 150 KB", data: jpeg(150 * 1024), harap: "accepted" },
-        Kasus { nama: "berkas kosong", data: Vec::new(), harap: "rejected" },
-        Kasus { nama: "berkas 25 MB", data: vec![0u8; MAX_FILE_BYTES + 1024], harap: "rejected" },
-        Kasus { nama: "docx (bukan gambar)", data: b"PK\x03\x04".to_vec(), harap: "rejected" },
-        Kasus { nama: "pdf terenkripsi", data: terenkripsi, harap: "rejected" },
+        Kasus {
+            nama: "pdf normal 200 KB",
+            data: pdf(200 * 1024),
+            harap: "accepted",
+        },
+        Kasus {
+            nama: "png 300 KB",
+            data: png(300 * 1024),
+            harap: "accepted",
+        },
+        Kasus {
+            nama: "jpeg 150 KB",
+            data: jpeg(150 * 1024),
+            harap: "accepted",
+        },
+        Kasus {
+            nama: "berkas kosong",
+            data: Vec::new(),
+            harap: "rejected",
+        },
+        Kasus {
+            nama: "berkas 25 MB",
+            data: vec![0u8; MAX_FILE_BYTES + 1024],
+            harap: "rejected",
+        },
+        Kasus {
+            nama: "docx (bukan gambar)",
+            data: b"PK\x03\x04".to_vec(),
+            harap: "rejected",
+        },
+        Kasus {
+            nama: "pdf terenkripsi",
+            data: terenkripsi,
+            harap: "rejected",
+        },
     ];
 
     println!("# Uji ketahanan berkas (E6b)\n");
@@ -1188,7 +1230,8 @@ fn cmd_robustness(cli: &Cli) -> Result<()> {
     println!("|---|---|---|---|");
 
     let mut gagal = 0usize;
-    let mut baris_md = String::from("| Kasus | Kode | Pesan/peringatan | Sesuai harapan |\n|---|---|---|---|\n");
+    let mut baris_md =
+        String::from("| Kasus | Kode | Pesan/peringatan | Sesuai harapan |\n|---|---|---|---|\n");
 
     for k in &kasus {
         let r = precheck_bytes(k.nama, &k.data);
@@ -1209,7 +1252,11 @@ fn cmd_robustness(cli: &Cli) -> Result<()> {
             "| {} | `{}` | {} | {} |\n",
             k.nama,
             r.code(),
-            if pesan.is_empty() { "—".into() } else { pesan },
+            if pesan.is_empty() {
+                "—".into()
+            } else {
+                pesan
+            },
             if sesuai { "✔" } else { "✘" }
         ));
     }
@@ -1254,13 +1301,17 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
         "Dihasilkan oleh `eval experiments` dari manifest di folder ini. Setiap baris dapat \
          dilacak kembali ke `manifest.json` di subfoldernya.\n\n",
     );
-    md.push_str("| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept | Dokumen |\n");
+    md.push_str(
+        "| Percobaan | Kode | F1 mikro | Dokumen tepat | Presisi auto-accept | Dokumen |\n",
+    );
     md.push_str("|---|---|---|---|---|---:|\n");
 
     let mut jumlah_baris = 0usize;
     for e in entries {
         let path = e.join("manifest.json");
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         let Ok(m) = serde_json::from_str::<Manifest>(&text) else {
             eprintln!("⚠ manifest tidak terbaca: {}", path.display());
             continue;
@@ -1270,12 +1321,20 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
         // Manifest E6 (kalibrasi) hanya merekam konfigurasi — satu percobaan menghasilkan
         // banyak baris, satu per ambang. Mencetak F1 0.000 untuk baris itu akan terbaca
         // sebagai "model gagal total", padahal angkanya ada di report.md E6.
-        let mode = m.result.config.as_ref().map(|c| c.mode.as_str()).unwrap_or("");
+        let mode = m
+            .result
+            .config
+            .as_ref()
+            .map(|c| c.mode.as_str())
+            .unwrap_or("");
         let baris = if m.code == "E6" || mode == "calibrate" {
             format!("| {} | {} | — | — | — | {} |", m.label, m.code, m.documents)
         } else if mode == "skipped" {
             // Percobaan yang dilewati (mis. tanpa Tesseract) juga bukan F1 0.000.
-            format!("| {} | {} | dilewati | — | — | {} |", m.label, m.code, m.documents)
+            format!(
+                "| {} | {} | dilewati | — | — | {} |",
+                m.label, m.code, m.documents
+            )
         } else {
             format!(
                 "| {} | {} | {:.3} | {:.1}% | {} | {} |",
@@ -1303,8 +1362,12 @@ fn cmd_experiments(cli: &Cli) -> Result<()> {
     let mut unik: Vec<String> = Vec::new();
     for e in std::fs::read_dir(&dir)?.flatten() {
         let path = e.path().join("manifest.json");
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let Ok(m) = serde_json::from_str::<Manifest>(&text) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(m) = serde_json::from_str::<Manifest>(&text) else {
+            continue;
+        };
         for w in m.warnings {
             if !unik.contains(&w) {
                 unik.push(w);
@@ -1413,11 +1476,7 @@ fn cli_salinan(cli: &Cli) -> Cli {
 /// Ringkas `Report` menjadi `RunResult` (bentuk yang dibandingkan & disimpan).
 fn summarize(report: &Report, cfg: &RunConfig) -> RunResult {
     let fields_correct: u64 = report.fields.values().map(|f| f.tp).sum();
-    let fields_total: u64 = report
-        .fields
-        .values()
-        .map(|f| f.tp + f.fp + f.fn_)
-        .sum();
+    let fields_total: u64 = report.fields.values().map(|f| f.tp + f.fp + f.fn_).sum();
     RunResult {
         config: Some(cfg.clone()),
         documents: report.documents as usize,
@@ -1474,11 +1533,17 @@ fn print_summary(report: &Report) {
     println!();
     println!("mikro F1         : {:.3}", report.micro_f1());
     println!("makro F1         : {:.3}", report.macro_f1());
-    println!("dokumen tepat    : {:.1}%", report.document_success_rate() * 100.0);
+    println!(
+        "dokumen tepat    : {:.1}%",
+        report.document_success_rate() * 100.0
+    );
     if report.skipped > 0 {
         println!("dokumen dilewati : {}", report.skipped);
     }
-    println!("presisi auto-acc : {:.1}%", report.auto_accept_precision() * 100.0);
+    println!(
+        "presisi auto-acc : {:.1}%",
+        report.auto_accept_precision() * 100.0
+    );
     match report.urgent_recall() {
         Some(r) => println!(
             "prioritas (E7)   : recall {:.1}% ({}/{}) · presisi {}",
@@ -1545,7 +1610,10 @@ async fn run_all(
         let gt_text = std::fs::read_to_string(&doc.expected_path)
             .with_context(|| format!("gagal membaca {}", doc.expected_path.display()))?;
         let gt_raw: RawExtraction = serde_json::from_str(&gt_text).with_context(|| {
-            format!("ground truth bukan JSON sah: {}", doc.expected_path.display())
+            format!(
+                "ground truth bukan JSON sah: {}",
+                doc.expected_path.display()
+            )
         })?;
         let gt = gt_raw.normalize();
 
@@ -1694,12 +1762,8 @@ async fn run_all(
             }
         }
 
-        let field_scores = po_core::confidence::score_document_fields(
-            &predicted,
-            &findings,
-            None,
-            thresholds,
-        );
+        let field_scores =
+            po_core::confidence::score_document_fields(&predicted, &findings, None, thresholds);
         let overall = po_core::confidence::document_score(
             &field_scores
                 .iter()
@@ -1793,7 +1857,11 @@ async fn run_all(
             doc.id,
             doc.category,
             report.fields.len(),
-            if doc_all_correct { "tepat" } else { "ada selisih" }
+            if doc_all_correct {
+                "tepat"
+            } else {
+                "ada selisih"
+            }
         );
     }
 
@@ -1823,9 +1891,15 @@ pub struct PricePerMillion {
 
 impl PricePerMillion {
     /// Perkiraan kasar untuk model kelas `gpt-4o-mini`. Input diasumsikan 3/4 dari token.
-    pub const GPT_4O_MINI: PricePerMillion = PricePerMillion { input: 0.15, output: 0.60 };
+    pub const GPT_4O_MINI: PricePerMillion = PricePerMillion {
+        input: 0.15,
+        output: 0.60,
+    };
     /// Perkiraan kasar untuk model kelas `gpt-4o`.
-    pub const GPT_4O: PricePerMillion = PricePerMillion { input: 2.50, output: 10.00 };
+    pub const GPT_4O: PricePerMillion = PricePerMillion {
+        input: 2.50,
+        output: 10.00,
+    };
 }
 
 impl Usage {
@@ -1925,7 +1999,10 @@ fn cek_mode_teks(mode: &str) -> Result<()> {
     if TEXTS.contains(&mode) {
         Ok(())
     } else {
-        anyhow::bail!("--texts '{mode}' tidak dikenal (pilihan: {})", TEXTS.join(" | "))
+        anyhow::bail!(
+            "--texts '{mode}' tidak dikenal (pilihan: {})",
+            TEXTS.join(" | ")
+        )
     }
 }
 
@@ -1987,9 +2064,9 @@ async fn input_for(
                 .await
                 .with_context(|| format!("{}: OCR berkas asli gagal", doc.id))
         }
-        other => anyhow::bail!(
-            "--ocr '{other}' tidak dikenal (auto|synthetic|tesseract|tesseract-pre)"
-        ),
+        other => {
+            anyhow::bail!("--ocr '{other}' tidak dikenal (auto|synthetic|tesseract|tesseract-pre)")
+        }
     }
 }
 
@@ -2113,17 +2190,8 @@ fn compare_documents(
     );
     push(
         "supplier.npwp",
-        Value::text(
-            pred.supplier
-                .as_ref()
-                .and_then(|s| s.npwp.as_deref()),
-        ),
-        Value::text(
-            truth
-                .supplier
-                .as_ref()
-                .and_then(|s| s.npwp.as_deref()),
-        ),
+        Value::text(pred.supplier.as_ref().and_then(|s| s.npwp.as_deref())),
+        Value::text(truth.supplier.as_ref().and_then(|s| s.npwp.as_deref())),
     );
     push(
         "subtotal",
@@ -2377,9 +2445,13 @@ fn render_markdown(cli: &Cli, report: &Report, _n: usize, ocr_note: Option<&str>
     match report.urgent_recall() {
         Some(r) => s.push_str(&format!(
             "| Recall dokumen mendesak | {:.1}% ({}/{}) |\n",
-            r * 100.0, report.urgent_detected, report.urgent_truth
+            r * 100.0,
+            report.urgent_detected,
+            report.urgent_truth
         )),
-        None => s.push_str("| Recall dokumen mendesak | — (tidak ada dokumen mendesak di dataset) |\n"),
+        None => {
+            s.push_str("| Recall dokumen mendesak | — (tidak ada dokumen mendesak di dataset) |\n")
+        }
     }
     match report.urgent_precision() {
         Some(p) => s.push_str(&format!("| Presisi | {:.1}% |\n", p * 100.0)),
@@ -2539,7 +2611,10 @@ mod tests {
         po.shipping = Some(po_core::Rupiah(167_000));
         po.discount = Some(po_core::Rupiah(100_000));
         let t = synthesize_ocr_text(&po);
-        assert!(t.contains("Ongkos Kirim"), "teks harus memuat label ongkir:\n{t}");
+        assert!(
+            t.contains("Ongkos Kirim"),
+            "teks harus memuat label ongkir:\n{t}"
+        );
         assert!(t.contains("167.000"), "nominal ongkir harus tertulis:\n{t}");
         assert!(t.contains("Diskon"), "teks harus memuat label diskon:\n{t}");
         assert!(t.contains("100.000"), "nominal diskon harus tertulis:\n{t}");
@@ -2547,7 +2622,10 @@ mod tests {
         // Dokumen yang tidak punya ongkir/diskon tidak boleh mendapat baris kosong
         // "Ongkos Kirim 0" — itu akan mengajari model bahwa nol adalah nilai.
         let bersih = synthesize_ocr_text(&po_minimal());
-        assert!(!bersih.contains("Ongkos Kirim"), "jangan menulis nol:\n{bersih}");
+        assert!(
+            !bersih.contains("Ongkos Kirim"),
+            "jangan menulis nol:\n{bersih}"
+        );
         assert!(!bersih.contains("Diskon"), "jangan menulis nol:\n{bersih}");
     }
 
@@ -2607,10 +2685,12 @@ mod tests {
         let findings = validate(&po, &ValidationContext::new(today));
         let summary = po_core::validate::ValidationSummary::from_findings(&findings);
         let thresholds = po_core::Thresholds::default();
-        let scores =
-            po_core::confidence::score_document_fields(&po, &findings, None, thresholds);
+        let scores = po_core::confidence::score_document_fields(&po, &findings, None, thresholds);
         let overall = po_core::confidence::document_score(
-            &scores.iter().map(|(p, s)| (p.as_str(), s.clone())).collect::<Vec<_>>(),
+            &scores
+                .iter()
+                .map(|(p, s)| (p.as_str(), s.clone()))
+                .collect::<Vec<_>>(),
         );
 
         let decision = if summary.is_blocking() {
@@ -2638,7 +2718,10 @@ mod tests {
     fn ambang_terbalik_dinormalkan_bukan_membuat_semua_ditolak() {
         let mut cli = Cli::parse_from(["eval", "--auto-accept", "0.5", "--reject", "0.9"]);
         let t = cli.thresholds();
-        assert!(t.reject <= t.auto_accept, "reject tidak boleh melebihi auto_accept");
+        assert!(
+            t.reject <= t.auto_accept,
+            "reject tidak boleh melebihi auto_accept"
+        );
         cli.reject = 0.4;
         cli.auto_accept = 0.6;
         let t2 = cli.thresholds();
@@ -2697,13 +2780,19 @@ mod tests {
         for salah in ["", "Synthetic", "ocr", "tesseract_pre"] {
             let e = cek_mode_teks(salah).unwrap_err().to_string();
             assert!(e.contains("--texts"), "pesan harus menyebut opsi: {e}");
-            assert!(e.contains("tesseract-pre"), "pesan harus menyebut pilihan: {e}");
+            assert!(
+                e.contains("tesseract-pre"),
+                "pesan harus menyebut pilihan: {e}"
+            );
         }
     }
 
     #[test]
     fn biaya_dan_latensi_dihitung_dari_token() {
-        let u = Usage { tokens: 1_000_000, latency_ms: 2_000 };
+        let u = Usage {
+            tokens: 1_000_000,
+            latency_ms: 2_000,
+        };
         let biaya = u.cost_usd(PricePerMillion::GPT_4O_MINI).unwrap();
         // 750k token input * 0.15 + 250k * 0.60 = 0.1125 + 0.15 = 0.2625
         assert!((biaya - 0.2625).abs() < 1e-6, "dapat {biaya}");
@@ -2734,9 +2823,16 @@ mod tests {
             kalibrasi(0.97, false, true),
         ];
         let titik = sapu_ambang(&data, 0.95);
-        assert_eq!(titik.auto_accept, 2, "yang ditolak validasi tidak ikut dihitung");
+        assert_eq!(
+            titik.auto_accept, 2,
+            "yang ditolak validasi tidak ikut dihitung"
+        );
         assert_eq!(titik.ditolak, 1);
-        assert!((titik.presisi() - 1.0).abs() < 1e-9, "dapat {}", titik.presisi());
+        assert!(
+            (titik.presisi() - 1.0).abs() < 1e-9,
+            "dapat {}",
+            titik.presisi()
+        );
     }
 
     #[test]
@@ -2749,7 +2845,11 @@ mod tests {
             kalibrasi(0.72, false, false),
         ];
         let titik = ambang_terbaik(&data, &[0.70, 0.90]).unwrap();
-        assert!((titik.ambang - 0.90).abs() < 1e-9, "dapat ambang {}", titik.ambang);
+        assert!(
+            (titik.ambang - 0.90).abs() < 1e-9,
+            "dapat ambang {}",
+            titik.ambang
+        );
         assert_eq!(titik.auto_accept, 2);
 
         // Ambang tanpa satu pun auto-accept bukan titik operasi: kalau semua kandidat
@@ -2813,7 +2913,10 @@ mod tests {
         let kandidat = [0.70, 0.85, 0.90];
         let p = peringatan_daya_pisah(&rapat, &kandidat, false).expect("harus diperingatkan");
         assert!(p.contains("5 nilai berbeda"), "dapat: {p}");
-        assert!(p.contains("--fixture"), "data bersih disarankan lewat fixture");
+        assert!(
+            p.contains("--fixture"),
+            "data bersih disarankan lewat fixture"
+        );
         assert!(
             !p.contains("sudah** memakai `--fixture`"),
             "jangan menyalahkan fixture bila tidak dipakai"
@@ -2871,8 +2974,14 @@ mod tests {
         // Tanpa kutip ganda, satu baris comparison.csv akan bergeser tiga kolom dan
         // grafik perbandingan membaca angka dari kolom yang salah.
         let sel = csv_cell("baseline provider=mock, prompt=v2");
-        assert!(sel.starts_with('"') && sel.ends_with('"'), "harus dikutip: {sel}");
-        assert!(sel.contains(", prompt=v2"), "koma harus tetap di dalam kutip: {sel}");
+        assert!(
+            sel.starts_with('"') && sel.ends_with('"'),
+            "harus dikutip: {sel}"
+        );
+        assert!(
+            sel.contains(", prompt=v2"),
+            "koma harus tetap di dalam kutip: {sel}"
+        );
 
         // Kutip ganda di dalam nilai digandakan (aturan CSV RFC 4180).
         assert_eq!(csv_cell("a\"b"), "\"a\"\"b\"");

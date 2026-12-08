@@ -156,7 +156,11 @@ async fn run_extract_queue(
             att.id,
             att.file_name.as_str(),
             att.size_bytes / 1024,
-            if full.exists() { "" } else { "(hilang dari disk)" }
+            if full.exists() {
+                ""
+            } else {
+                "(hilang dari disk)"
+            }
         );
         if full.exists() {
             files.push(full);
@@ -350,7 +354,8 @@ async fn run_extract(
 
         if dump_text {
             let out = file.with_extension("ocr.txt");
-            std::fs::write(&out, &text).with_context(|| format!("gagal menulis {}", out.display()))?;
+            std::fs::write(&out, &text)
+                .with_context(|| format!("gagal menulis {}", out.display()))?;
             println!("  teks OCR → {}", out.display());
         }
 
@@ -369,7 +374,17 @@ async fn run_extract(
             .map_err(|e| anyhow::anyhow!("{e}"))?;
             print_analysis(&analysis, print_json);
         } else if let Some(pool) = &pool {
-            match pipeline::run_job(pool, file, ocr.as_ref(), llm.as_ref(), thresholds, today, &prompt.version).await {
+            match pipeline::run_job(
+                pool,
+                file,
+                ocr.as_ref(),
+                llm.as_ref(),
+                thresholds,
+                today,
+                &prompt.version,
+            )
+            .await
+            {
                 Ok(outcome) => {
                     println!(
                         "  job #{} → {} · skor {:.2} · {} kritis, {} peringatan · {} field · {} ms",
@@ -439,12 +454,7 @@ fn print_analysis(analysis: &pipeline::Analysis, print_json: bool) {
     if !analysis.findings.is_empty() {
         println!("  temuan validasi:");
         for f in &analysis.findings {
-            println!(
-                "    [{}] {} — {}",
-                f.code,
-                f.field,
-                f.message
-            );
+            println!("    [{}] {} — {}", f.code, f.field, f.message);
         }
     }
 

@@ -89,7 +89,10 @@ pub async fn extract_text(path: &Path, page: Option<u32>) -> Result<String, PdfE
     let mut cmd = Command::new("pdftotext");
     cmd.arg("-layout").arg("-enc").arg("UTF-8");
     if let Some(p) = page {
-        cmd.arg("-f").arg(p.to_string()).arg("-l").arg(p.to_string());
+        cmd.arg("-f")
+            .arg(p.to_string())
+            .arg("-l")
+            .arg(p.to_string());
     }
     cmd.arg(path).arg("-"); // "-" = tulis ke stdout
     cmd.stdin(Stdio::null()).stderr(Stdio::piped());
@@ -117,11 +120,7 @@ pub async fn count_pages(path: &Path) -> Option<u32> {
 /// Mengembalikan daftar berkas gambar yang dibuat, terurut. 300 dpi dipakai karena
 /// pengujian awal menunjukkan angka kecil (mis. `1`, `l`) mulai terbaca benar pada
 /// resolusi itu; 150 dpi masih sering salah pada tabel berukuran kecil.
-pub async fn rasterize(
-    path: &Path,
-    out_dir: &Path,
-    dpi: u32,
-) -> Result<Vec<PathBuf>, PdfError> {
+pub async fn rasterize(path: &Path, out_dir: &Path, dpi: u32) -> Result<Vec<PathBuf>, PdfError> {
     std::fs::create_dir_all(out_dir)?;
     let prefix = out_dir.join("page");
 
@@ -195,7 +194,9 @@ mod tests {
 
     #[tokio::test]
     async fn berkas_tidak_ada_ditolak() {
-        let err = inspect(Path::new("/tmp/tidak-ada-9999.pdf")).await.unwrap_err();
+        let err = inspect(Path::new("/tmp/tidak-ada-9999.pdf"))
+            .await
+            .unwrap_err();
         assert!(matches!(err, PdfError::NotFound(_)));
     }
 

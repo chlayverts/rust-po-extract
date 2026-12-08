@@ -15,9 +15,9 @@ use super::{router, AppState};
 
 /// Jalankan server sampai menerima Ctrl+C.
 pub async fn serve(state: AppState, bind_addr: &str) -> Result<()> {
-    let addr: SocketAddr = bind_addr
-        .parse()
-        .with_context(|| format!("BIND_ADDR '{bind_addr}' bukan alamat yang valid (contoh 0.0.0.0:3000)"))?;
+    let addr: SocketAddr = bind_addr.parse().with_context(|| {
+        format!("BIND_ADDR '{bind_addr}' bukan alamat yang valid (contoh 0.0.0.0:3000)")
+    })?;
 
     let app = router(state);
 
@@ -40,8 +40,8 @@ pub async fn serve(state: AppState, bind_addr: &str) -> Result<()> {
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server berhenti dengan galat")?;
+    .await
+    .context("server berhenti dengan galat")?;
 
     println!("Server dihentikan.");
     Ok(())

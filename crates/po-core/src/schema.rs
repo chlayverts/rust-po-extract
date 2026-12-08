@@ -418,9 +418,8 @@ impl RawExtraction {
             Some(NormalizedSupplier {
                 name_norm: normalize_supplier_name(&name),
                 name,
-                npwp: non_empty(&b.npwp).and_then(|n| {
-                    normalize_npwp(&n).as_storable().map(str::to_string)
-                }),
+                npwp: non_empty(&b.npwp)
+                    .and_then(|n| normalize_npwp(&n).as_storable().map(str::to_string)),
                 address: None,
                 email: None,
                 phone: None,

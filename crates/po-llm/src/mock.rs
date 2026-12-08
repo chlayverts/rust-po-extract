@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-use crate::{ExtractionOutput, LlmError, LlmProvider, LlmOptions};
+use crate::{ExtractionOutput, LlmError, LlmOptions, LlmProvider};
 
 /// Tingkat kerusakan hasil mock (hanya berpengaruh pada mode fixture).
 ///
@@ -208,8 +208,7 @@ fn split_label_value(line: &str) -> Option<(String, String)> {
     let mut value_tokens: Vec<&str> = Vec::new();
     let mut in_value = false;
     for tok in line.split_whitespace() {
-        if !in_value
-            && (tok.chars().any(|c| c.is_ascii_digit()) || tok.eq_ignore_ascii_case("rp"))
+        if !in_value && (tok.chars().any(|c| c.is_ascii_digit()) || tok.eq_ignore_ascii_case("rp"))
         {
             in_value = true;
         }
@@ -245,10 +244,7 @@ fn label_matches_exact(label: &str, aliases: &[&str]) -> bool {
 /// Dua lintasan: **cocok persis** lebih dulu, baru **awalan**. Tanpa ini, label `total`
 /// akan menangkap baris `Subtotal 1.000.000` (bug yang tertangkap oleh pratinjau evaluasi).
 fn labeled_text(ocr_text: &str, aliases: &[&str]) -> Option<String> {
-    let parsed: Vec<(String, String)> = ocr_text
-        .lines()
-        .filter_map(split_label_value)
-        .collect();
+    let parsed: Vec<(String, String)> = ocr_text.lines().filter_map(split_label_value).collect();
 
     for want_exact in [true, false] {
         for (label, value) in &parsed {
@@ -303,8 +299,20 @@ pub fn heuristic_extract(ocr_text: &str) -> Value {
 
     let subtotal = labeled_amount(ocr_text, &["subtotal", "sub total", "dpp"]);
     let tax_amount = labeled_amount(ocr_text, &["ppn", "vat", "pajak"]);
-    let shipping = labeled_amount(ocr_text, &["ongkos kirim", "ongkos", "ongkir", "shipping", "biaya kirim"]);
-    let discount = labeled_amount(ocr_text, &["diskon", "potongan", "discount", "potongan harga"]);
+    let shipping = labeled_amount(
+        ocr_text,
+        &[
+            "ongkos kirim",
+            "ongkos",
+            "ongkir",
+            "shipping",
+            "biaya kirim",
+        ],
+    );
+    let discount = labeled_amount(
+        ocr_text,
+        &["diskon", "potongan", "discount", "potongan harga"],
+    );
     // "total" dicocokkan persis lebih dulu sehingga `Subtotal` tidak tertangkap.
     let total_amount = labeled_amount(ocr_text, &["total", "total pembayaran", "grand total"]);
 
@@ -498,7 +506,13 @@ fn perturb(gt: Value, p: Perturbation, doc_dir: &Path) -> Value {
     let mut rng = SimpleRng::new(seed);
     let mut out = gt;
 
-    let fields = ["po_number", "po_date", "subtotal", "tax_amount", "total_amount"];
+    let fields = [
+        "po_number",
+        "po_date",
+        "subtotal",
+        "tax_amount",
+        "total_amount",
+    ];
     for f in fields {
         if rng.chance(p.drop_field) {
             if let Some(obj) = out.as_object_mut() {
@@ -736,7 +750,10 @@ No Deskripsi Qty Satuan Harga Satuan Jumlah
     fn label_total_tidak_menangkap_subtotal() {
         // Bug yang tertangkap pratinjau evaluasi: `"total"` cocok dengan `"Subtotal"`.
         let text = "Subtotal 2.270.000\nPPN 11% 249.700\nTOTAL Rp 2.519.700";
-        assert_eq!(labeled_amount(text, &["total", "grand total"]), Some(2_519_700));
+        assert_eq!(
+            labeled_amount(text, &["total", "grand total"]),
+            Some(2_519_700)
+        );
         assert_eq!(labeled_amount(text, &["subtotal"]), Some(2_270_000));
     }
 

@@ -167,8 +167,8 @@ pub fn provider_from_config_with_prompt(
             }))
         }
         "groq" => {
-            let key =
-                std::env::var("GROQ_API_KEY").map_err(|_| LlmError::MissingApiKey("groq".into()))?;
+            let key = std::env::var("GROQ_API_KEY")
+                .map_err(|_| LlmError::MissingApiKey("groq".into()))?;
             if key.trim().is_empty() {
                 return Err(LlmError::MissingApiKey("groq".into()));
             }
@@ -221,8 +221,8 @@ pub fn provider_from_config(
         }
         "groq" => {
             // Groq memakai API yang kompatibel dengan OpenAI, hanya base URL berbeda.
-            let key =
-                std::env::var("GROQ_API_KEY").map_err(|_| LlmError::MissingApiKey("groq".into()))?;
+            let key = std::env::var("GROQ_API_KEY")
+                .map_err(|_| LlmError::MissingApiKey("groq".into()))?;
             if key.trim().is_empty() {
                 return Err(LlmError::MissingApiKey("groq".into()));
             }
@@ -323,7 +323,10 @@ mod tests {
     fn provider_tidak_dikenal() {
         match provider_from_config("wat", None, LlmOptions::default()) {
             Err(LlmError::UnknownProvider(s)) => assert_eq!(s, "wat"),
-            other => panic!("harus UnknownProvider, dapat {:?}", other.map(|p| p.name().to_string())),
+            other => panic!(
+                "harus UnknownProvider, dapat {:?}",
+                other.map(|p| p.name().to_string())
+            ),
         }
     }
 

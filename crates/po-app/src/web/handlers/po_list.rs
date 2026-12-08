@@ -36,7 +36,10 @@ pub async fn po_list(
         .filter(|p| *p >= 1)
         .unwrap_or(1);
 
-    let status_raw = params.get("status").map(|s| s.trim().to_string()).unwrap_or_default();
+    let status_raw = params
+        .get("status")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let status = if STATUSES.contains(&status_raw.as_str()) {
         Some(status_raw.clone())
     } else {
@@ -49,7 +52,10 @@ pub async fn po_list(
 
     // Filter prioritas: hanya dua nilai sah. Nilai lain (termasuk "semua") diabaikan,
     // sehingga URL aneh tidak menghasilkan daftar kosong yang membingungkan.
-    let priority_raw = params.get("priority").map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    let priority_raw = params
+        .get("priority")
+        .map(|s| s.trim().to_lowercase())
+        .unwrap_or_default();
     let priority = po_core::Priority::parse(&priority_raw);
 
     let mut filter = po_db::repo::PoFilter::page(page, PER_PAGE);
@@ -59,7 +65,11 @@ pub async fn po_list(
 
     let total = po_db::repo::count_pos(&state.db, &filter).await?;
     let rows = po_db::repo::list_pos(&state.db, &filter).await?;
-    let pages = if total == 0 { 1 } else { (total + PER_PAGE - 1) / PER_PAGE };
+    let pages = if total == 0 {
+        1
+    } else {
+        (total + PER_PAGE - 1) / PER_PAGE
+    };
 
     let mut body = String::with_capacity(8192);
     body.push_str("<section class=\"pagehead\"><h1>Purchase Order</h1>");
@@ -78,7 +88,11 @@ pub async fn po_list(
     body.push_str("</div><div class=\"field\"><label for=\"status\">Status</label>");
     body.push_str("<select id=\"status\" name=\"status\"><option value=\"\">Semua status</option>");
     for s in STATUSES {
-        let sel = if status.as_deref() == Some(s) { " selected" } else { "" };
+        let sel = if status.as_deref() == Some(s) {
+            " selected"
+        } else {
+            ""
+        };
         body.push_str(&format!(
             "<option value=\"{}\"{}>{}</option>",
             s,
@@ -88,19 +102,21 @@ pub async fn po_list(
     }
     body.push_str("</select></div>");
     body.push_str("<div class=\"field\"><label for=\"priority\">Prioritas</label>");
-    body.push_str("<select id=\"priority\" name=\"priority\"><option value=\"\">Semua prioritas</option>");
+    body.push_str(
+        "<select id=\"priority\" name=\"priority\"><option value=\"\">Semua prioritas</option>",
+    );
     for (val, label) in [("urgent", "Mendesak saja"), ("normal", "Normal saja")] {
         let sel = if priority.map(|p| p.as_str()) == Some(val) {
             " selected"
         } else {
             ""
         };
-        body.push_str(&format!(
-            "<option value=\"{val}\"{sel}>{label}</option>"
-        ));
+        body.push_str(&format!("<option value=\"{val}\"{sel}>{label}</option>"));
     }
     body.push_str("</select></div>");
-    body.push_str("<div class=\"field actions\"><button class=\"btn\" type=\"submit\">Terapkan</button>");
+    body.push_str(
+        "<div class=\"field actions\"><button class=\"btn\" type=\"submit\">Terapkan</button>",
+    );
     body.push_str("<a class=\"btn ghost\" href=\"/po\">Reset</a></div>");
     body.push_str("</form>");
 
@@ -109,7 +125,9 @@ pub async fn po_list(
     } else {
         body.push_str("<section class=\"card\"><table class=\"tbl\"><thead><tr>");
         body.push_str("<th>Nomor PO</th><th>Prioritas</th><th>Tanggal</th><th>Pemasok</th>");
-        body.push_str("<th class=\"num\">Subtotal</th><th class=\"num\">PPN</th><th class=\"num\">Total</th>");
+        body.push_str(
+            "<th class=\"num\">Subtotal</th><th class=\"num\">PPN</th><th class=\"num\">Total</th>",
+        );
         body.push_str("<th>Status</th><th></th></tr></thead><tbody>");
         for entry in &rows {
             let po = &entry.po;

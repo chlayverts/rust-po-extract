@@ -193,7 +193,10 @@ pub async fn review_form(
 
     // Apakah dokumen sumber tersedia? Bila tidak, panel pratinjau diganti keterangan —
     // menampilkan `<iframe>` berisi halaman galat hanya membingungkan operator.
-    let has_doc = matches!(super::document::source_file(&state, po_id).await, Ok(Some(_)));
+    let has_doc = matches!(
+        super::document::source_file(&state, po_id).await,
+        Ok(Some(_))
+    );
 
     // --- Tata letak dua kolom: dokumen di kiri, form di kanan ---
     //
@@ -235,7 +238,9 @@ pub async fn review_form(
             "payment_terms" => po.payment_terms.clone().unwrap_or_default(),
             _ => po.notes.clone().unwrap_or_default(),
         };
-        body.push_str(&field_row(&fields, name, label, "text", &current, read_only));
+        body.push_str(&field_row(
+            &fields, name, label, "text", &current, read_only,
+        ));
     }
     body.push_str("</div>");
     // Prioritas memakai `<select>`, bukan kolom teks: nilainya hanya dua, dan salah ketik
@@ -251,8 +256,16 @@ pub async fn review_form(
          </select></div>",
         esc(priority_basis(po.priority_source.as_deref())),
         if read_only { " disabled" } else { "" },
-        sel_normal = if po.priority == "normal" { " selected" } else { "" },
-        sel_urgent = if po.priority == "urgent" { " selected" } else { "" },
+        sel_normal = if po.priority == "normal" {
+            " selected"
+        } else {
+            ""
+        },
+        sel_urgent = if po.priority == "urgent" {
+            " selected"
+        } else {
+            ""
+        },
     ));
     body.push_str("</section>");
 
@@ -359,10 +372,7 @@ fn field_row(
     let machine = fields.iter().find(|f| f.field_path == name);
     let mut out = String::with_capacity(512);
     out.push_str("<div class=\"row\">");
-    out.push_str(&format!(
-        "<label for=\"f_{name}\">{}</label>",
-        esc(label)
-    ));
+    out.push_str(&format!("<label for=\"f_{name}\">{}</label>", esc(label)));
 
     // Kolom "nilai mesin" — hanya bila ada hasil ekstraksi untuk field ini.
     out.push_str("<div class=\"machine\">");
@@ -384,7 +394,9 @@ fn field_row(
             }
             // Tandai bila nilai mesin berbeda dari nilai final (sudah pernah dikoreksi).
             if normalized.map(|n| n != current).unwrap_or(false) {
-                out.push_str("<span class=\"edited\" title=\"sudah dikoreksi operator\">dikoreksi</span>");
+                out.push_str(
+                    "<span class=\"edited\" title=\"sudah dikoreksi operator\">dikoreksi</span>",
+                );
             }
         }
         None => out.push_str("<span class=\"muted\">tidak ada nilai mesin</span>"),
@@ -419,7 +431,10 @@ fn item_form(items: &[PoItemRow], read_only: bool) -> String {
         let dis = if read_only { " disabled" } else { "" };
         out.push_str("<div class=\"irow\">");
         out.push_str(&format!("<span class=\"ln\">{}</span>", it.line_no));
-        out.push_str(&format!("<span class=\"desc\">{}</span>", esc(&it.description)));
+        out.push_str(&format!(
+            "<span class=\"desc\">{}</span>",
+            esc(&it.description)
+        ));
         // Label terlihat untuk setiap input. Di layar lebar label ini disembunyikan CSS
         // (judul kolom di `.ihead` yang mengambil alih), tetapi di ponsel `.ihead` hilang
         // dan tiga kotak angka tampil tanpa keterangan apa pun — pengguna tidak tahu mana
@@ -532,13 +547,19 @@ fn build_patch(
 ) -> Result<po_db::repo::PoPatch, WebError> {
     let mut patch = po_db::repo::PoPatch::default();
 
-    let text = |key: &str| form.get(key).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let text = |key: &str| {
+        form.get(key)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
 
     // --- teks ---
     if let Some(v) = text("po_number") {
         if v != po.po_number {
             if v.chars().count() > 64 {
-                return Err(WebError::BadRequest("Nomor PO terlalu panjang (maks 64)".into()));
+                return Err(WebError::BadRequest(
+                    "Nomor PO terlalu panjang (maks 64)".into(),
+                ));
             }
             patch.po_number = Some(v);
         }
@@ -590,7 +611,9 @@ fn build_patch(
 
     // --- nominal ---
     let money = |key: &str, current: i64, label: &str| -> Result<Option<i64>, WebError> {
-        let Some(raw) = form.get(key) else { return Ok(None) };
+        let Some(raw) = form.get(key) else {
+            return Ok(None);
+        };
         let raw = raw.trim();
         if raw.is_empty() {
             return Ok(None);
@@ -630,9 +653,15 @@ fn build_patch(
 
     for (key, value) in form {
         // Pola: item_<id>_<kolom>
-        let Some(rest) = key.strip_prefix("item_") else { continue };
-        let Some((id_str, column)) = rest.split_once('_') else { continue };
-        let Ok(item_id) = id_str.parse::<i64>() else { continue };
+        let Some(rest) = key.strip_prefix("item_") else {
+            continue;
+        };
+        let Some((id_str, column)) = rest.split_once('_') else {
+            continue;
+        };
+        let Ok(item_id) = id_str.parse::<i64>() else {
+            continue;
+        };
 
         let Some(item) = owned.get(&item_id) else {
             return Err(WebError::BadRequest(
@@ -694,7 +723,9 @@ fn build_patch(
                     })?
                     .as_i64();
                 if v < 0 {
-                    return Err(WebError::BadRequest("Harga satuan tidak boleh negatif".into()));
+                    return Err(WebError::BadRequest(
+                        "Harga satuan tidak boleh negatif".into(),
+                    ));
                 }
                 if v > MAX_NOMINAL {
                     return Err(WebError::BadRequest(format!(
@@ -717,7 +748,9 @@ fn build_patch(
                     })?
                     .as_i64();
                 if v < 0 {
-                    return Err(WebError::BadRequest("Jumlah item tidak boleh negatif".into()));
+                    return Err(WebError::BadRequest(
+                        "Jumlah item tidak boleh negatif".into(),
+                    ));
                 }
                 if v > MAX_NOMINAL {
                     return Err(WebError::BadRequest(format!(
@@ -834,12 +867,11 @@ async fn latest_job(
 }
 
 async fn audit_count(state: &AppState, po_id: i64) -> Result<i64, WebError> {
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1")
-            .bind(po_id)
-            .fetch_one(&state.db)
-            .await
-            .map_err(|e| WebError::Internal(e.to_string()))?;
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1")
+        .bind(po_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| WebError::Internal(e.to_string()))?;
     Ok(n)
 }
 
@@ -923,7 +955,10 @@ mod tests {
         let patch = build_patch(&po, &items, &form).unwrap();
         assert!(patch.po_number.is_none());
         assert!(patch.subtotal.is_none());
-        assert!(patch.items.is_empty(), "qty sama tidak boleh jadi perubahan");
+        assert!(
+            patch.items.is_empty(),
+            "qty sama tidak boleh jadi perubahan"
+        );
     }
 
     #[test]
@@ -936,7 +971,11 @@ mod tests {
 
         let patch = build_patch(&po, &items, &form).unwrap();
         assert_eq!(patch.payment_terms.as_deref(), Some("NET 45"));
-        assert_eq!(patch.subtotal, Some(1_250_000), "titik ribuan harus dimengerti");
+        assert_eq!(
+            patch.subtotal,
+            Some(1_250_000),
+            "titik ribuan harus dimengerti"
+        );
     }
 
     #[test]

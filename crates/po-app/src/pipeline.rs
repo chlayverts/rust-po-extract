@@ -222,7 +222,9 @@ pub enum PipelineError {
     #[error("OCR gagal: {0}")]
     Ocr(String),
 
-    #[error("teks OCR terlalu pendek ({chars} karakter); kemungkinan dokumen buram atau terpotong")]
+    #[error(
+        "teks OCR terlalu pendek ({chars} karakter); kemungkinan dokumen buram atau terpotong"
+    )]
     OcrTooShort { chars: usize },
 
     #[error("LLM gagal: {0}")]
@@ -290,11 +292,14 @@ pub async fn run_job(
     }
 
     // 1. Baca berkas + hash (deteksi duplikat di kemudian hari)
-    let bytes = std::fs::read(file).map_err(|e| PipelineError::Read(format!("{}: {e}", file.display())))?;
+    let bytes =
+        std::fs::read(file).map_err(|e| PipelineError::Read(format!("{}: {e}", file.display())))?;
     let sha = sha256_hex(&bytes);
     let job_id = po_db::repo::create_job(
         pool,
-        file.file_name().and_then(|n| n.to_str()).unwrap_or("berkas"),
+        file.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("berkas"),
         &file.display().to_string(),
         &sha,
         bytes.len() as i64,
@@ -413,13 +418,7 @@ pub async fn run_job(
                 .filter(|f| f.field == *path)
                 .map(|f| f.code.to_string())
                 .collect();
-            (
-                path.clone(),
-                None,
-                None,
-                score.score,
-                flags,
-            )
+            (path.clone(), None, None, score.score, flags)
         })
         .collect();
     po_db::repo::insert_fields(pool, job_id, &rows).await?;
@@ -521,7 +520,12 @@ fn catatan_dengan_pemasok(analysis: &Analysis) -> Option<String> {
         .map(|s| s.name.trim())
         .filter(|n| !n.is_empty() && *n != "—");
 
-    let catatan = analysis.po.notes.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let catatan = analysis
+        .po
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
 
     match (catatan, nama) {
         (Some(c), Some(n)) => Some(format!("{c}\nPemasok terbaca: {n}")),
@@ -640,10 +644,7 @@ fn unique_temp_dir(prefix: &str) -> std::path::PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    std::env::temp_dir().join(format!(
-        "{prefix}-{}-{n}-{nanos}",
-        std::process::id()
-    ))
+    std::env::temp_dir().join(format!("{prefix}-{}-{n}-{nanos}", std::process::id()))
 }
 
 /// Pengaman yang menghapus direktori sementara saat keluar dari scope (termasuk
@@ -720,9 +721,7 @@ pub async fn run_ocr(
             }
             Err(po_ocr::pdf::PdfError::ToolMissing { .. }) => {
                 // Poppler tidak ada: beri pesan yang jelas, jangan mengarang teks.
-                return Err(PipelineError::Ocr(
-                    po_ocr::pdf::POPPLER_HINT.to_string(),
-                ));
+                return Err(PipelineError::Ocr(po_ocr::pdf::POPPLER_HINT.to_string()));
             }
             Err(e) => return Err(PipelineError::Ocr(e.to_string())),
         }
@@ -840,7 +839,13 @@ TOTAL Rp 2.519.700";
         .unwrap();
 
         assert_eq!(a.po.po_number.as_deref(), Some("PO/2026/00123"));
-        assert_eq!(a.findings.iter().filter(|f| f.severity.is_critical()).count(), 0);
+        assert_eq!(
+            a.findings
+                .iter()
+                .filter(|f| f.severity.is_critical())
+                .count(),
+            0
+        );
         assert!(a.overall_score > 0.8, "skor: {}", a.overall_score);
         assert_eq!(a.status(), "auto_accepted");
         assert!(a.is_auto_accepted());
@@ -869,8 +874,8 @@ TOTAL Rp 2.519.700";
     #[tokio::test]
     async fn duplikat_nomor_po_terdeteksi_v8() {
         let provider = MockProvider::deterministic();
-        let ctx = ValidationContext::new(today())
-            .with_existing_po_number(Some("PO/2026/00123".into()));
+        let ctx =
+            ValidationContext::new(today()).with_existing_po_number(Some("PO/2026/00123".into()));
         let a = analyze(SAMPLE, &provider, Thresholds::default(), &ctx, Some(0.95))
             .await
             .unwrap();
@@ -881,9 +886,15 @@ TOTAL Rp 2.519.700";
     #[tokio::test]
     async fn field_scores_mencakup_field_kritis_dan_item() {
         let provider = MockProvider::deterministic();
-        let a = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), None)
-            .await
-            .unwrap();
+        let a = analyze(
+            SAMPLE,
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            None,
+        )
+        .await
+        .unwrap();
         let paths: Vec<&str> = a.field_scores.iter().map(|(p, _)| p.as_str()).collect();
         for wajib in [
             "po_number",
@@ -902,12 +913,24 @@ TOTAL Rp 2.519.700";
     #[tokio::test]
     async fn ocr_buruk_menurunkan_skor_tapi_tidak_selalu_gagal() {
         let provider = MockProvider::deterministic();
-        let baik = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), Some(0.99))
-            .await
-            .unwrap();
-        let buruk = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), Some(0.3))
-            .await
-            .unwrap();
+        let baik = analyze(
+            SAMPLE,
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            Some(0.99),
+        )
+        .await
+        .unwrap();
+        let buruk = analyze(
+            SAMPLE,
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            Some(0.3),
+        )
+        .await
+        .unwrap();
         assert!(buruk.overall_score < baik.overall_score);
     }
 
@@ -921,8 +944,13 @@ TOTAL Rp 2.519.700";
             latency_ms: 1,
             finish_reason: None,
         };
-        let err = analyze_output(&output, None, Thresholds::default(), &ValidationContext::new(today()))
-            .unwrap_err();
+        let err = analyze_output(
+            &output,
+            None,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+        )
+        .unwrap_err();
         assert!(matches!(err, PipelineError::InvalidJson { .. }));
         assert!(err.to_string().contains("bukan JSON"));
     }
@@ -937,8 +965,13 @@ TOTAL Rp 2.519.700";
             latency_ms: 1,
             finish_reason: None,
         };
-        let a = analyze_output(&output, None, Thresholds::default(), &ValidationContext::new(today()))
-            .unwrap();
+        let a = analyze_output(
+            &output,
+            None,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+        )
+        .unwrap();
         // banyak field kosong → temuan kritis → needs_review, bukan panic
         assert_eq!(a.status(), "needs_review");
         assert!(a.summary.critical > 0);
@@ -947,9 +980,15 @@ TOTAL Rp 2.519.700";
     #[tokio::test]
     async fn konversi_ke_new_po() {
         let provider = MockProvider::deterministic();
-        let a = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), Some(0.95))
-            .await
-            .unwrap();
+        let a = analyze(
+            SAMPLE,
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            Some(0.95),
+        )
+        .await
+        .unwrap();
         let new_po = analysis_to_new_po(&a, Some(1), Some(2)).expect("harus bisa dikonversi");
         assert_eq!(new_po.po_number, "PO/2026/00123");
         assert_eq!(new_po.subtotal, 2_270_000);
@@ -997,12 +1036,21 @@ TOTAL Rp 2.519.700";
         // SAMPLE tidak memuat baris Prioritas. Yang benar: normal, dan **bukan** dari
         // dokumen (tidak ada bukti tertulis) — supaya presisi deteksi tidak menggelembung.
         let provider = MockProvider::deterministic();
-        let a = analyze(SAMPLE, &provider, Thresholds::default(), &ValidationContext::new(today()), None)
-            .await
-            .unwrap();
+        let a = analyze(
+            SAMPLE,
+            &provider,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(a.priority(), po_core::Priority::Normal);
         let new_po = analysis_to_new_po(&a, None, None).expect("bisa dikonversi");
-        assert_eq!(new_po.priority_source, po_core::PrioritySource::TidakDiketahui);
+        assert_eq!(
+            new_po.priority_source,
+            po_core::PrioritySource::TidakDiketahui
+        );
     }
 
     #[tokio::test]
@@ -1046,8 +1094,13 @@ TOTAL Rp 2.519.700";
             latency_ms: 1,
             finish_reason: None,
         };
-        let a = analyze_output(&output, None, Thresholds::default(), &ValidationContext::new(today()))
-            .unwrap();
+        let a = analyze_output(
+            &output,
+            None,
+            Thresholds::default(),
+            &ValidationContext::new(today()),
+        )
+        .unwrap();
         assert!(analysis_to_new_po(&a, None, None).is_none());
     }
 
@@ -1067,7 +1120,13 @@ TOTAL Rp 2.519.700";
         assert!(tolak_bila_terlalu_banyak_halaman(MAX_PAGES).is_ok());
         let err = tolak_bila_terlalu_banyak_halaman(MAX_PAGES + 1).unwrap_err();
         assert!(
-            matches!(err, PipelineError::Rejected { code: "E6-TOO-MANY-PAGES", .. }),
+            matches!(
+                err,
+                PipelineError::Rejected {
+                    code: "E6-TOO-MANY-PAGES",
+                    ..
+                }
+            ),
             "halaman berlebih harus ditolak dengan kode E6, dapat {err:?}"
         );
     }

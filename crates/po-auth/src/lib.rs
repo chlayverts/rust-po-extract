@@ -21,7 +21,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::{
+    rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
+};
 use argon2::Argon2;
 
 pub use po_db::models::UserRow;
@@ -181,12 +183,11 @@ pub async fn login(
     password: &str,
     session_ttl: Duration,
 ) -> Result<LoginOutcome, AuthError> {
-    let user: Option<UserRow> = sqlx::query_as::<_, UserRow>(
-        "SELECT * FROM users WHERE lower(email) = lower(?1)",
-    )
-    .bind(email.trim())
-    .fetch_optional(pool)
-    .await?;
+    let user: Option<UserRow> =
+        sqlx::query_as::<_, UserRow>("SELECT * FROM users WHERE lower(email) = lower(?1)")
+            .bind(email.trim())
+            .fetch_optional(pool)
+            .await?;
 
     let Some(user) = user else {
         // Tetap jalankan verifikasi tiruan agar waktu respons tidak membocorkan
@@ -261,10 +262,7 @@ impl Session {
 }
 
 /// Validasi token sesi dari cookie. Token dibandingkan lewat hash-nya.
-pub async fn verify_session(
-    pool: &sqlx::SqlitePool,
-    token: &str,
-) -> Result<Session, AuthError> {
+pub async fn verify_session(pool: &sqlx::SqlitePool, token: &str) -> Result<Session, AuthError> {
     if token.trim().is_empty() {
         return Err(AuthError::SessionExpired);
     }
@@ -292,7 +290,8 @@ pub async fn verify_session(
         return Err(AuthError::SessionExpired);
     }
 
-    let role = Role::parse(&role).ok_or_else(|| AuthError::Internal("peran tidak dikenal".into()))?;
+    let role =
+        Role::parse(&role).ok_or_else(|| AuthError::Internal("peran tidak dikenal".into()))?;
 
     Ok(Session {
         user_id,
@@ -332,21 +331,20 @@ pub async fn create_user(
     role: Role,
 ) -> Result<i64, AuthError> {
     let hash = hash_password(password)?;
-    let rec = sqlx::query(
-        "INSERT INTO users (email, name, password_hash, role) VALUES (?1, ?2, ?3, ?4)",
-    )
-    .bind(email.trim().to_lowercase())
-    .bind(name)
-    .bind(hash)
-    .bind(role.as_str())
-    .execute(pool)
-    .await
-    .map_err(|e| match e {
-        sqlx::Error::Database(db) if db.message().contains("UNIQUE") => {
-            AuthError::Internal(format!("email {email} sudah terdaftar"))
-        }
-        other => AuthError::Db(po_db::DbError::Sqlx(other)),
-    })?;
+    let rec =
+        sqlx::query("INSERT INTO users (email, name, password_hash, role) VALUES (?1, ?2, ?3, ?4)")
+            .bind(email.trim().to_lowercase())
+            .bind(name)
+            .bind(hash)
+            .bind(role.as_str())
+            .execute(pool)
+            .await
+            .map_err(|e| match e {
+                sqlx::Error::Database(db) if db.message().contains("UNIQUE") => {
+                    AuthError::Internal(format!("email {email} sudah terdaftar"))
+                }
+                other => AuthError::Db(po_db::DbError::Sqlx(other)),
+            })?;
     Ok(rec.last_insert_rowid())
 }
 
@@ -356,7 +354,8 @@ pub async fn create_user(
 
 /// Hash kata sandi tiruan untuk menyamakan waktu respons saat akun tidak ada.
 /// Nilainya tidak pernah cocok dengan kata sandi apa pun yang wajar.
-const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$RdescudvJCsgt3ub+b+dWRWJTmaaJObG";
+const DUMMY_HASH: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$RdescudvJCsgt3ub+b+dWRWJTmaaJObG";
 
 /// Buat token sesi acak 256-bit (hex) beserta hash SHA-256-nya untuk disimpan.
 pub fn new_session_token() -> (String, String) {

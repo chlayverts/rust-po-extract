@@ -93,9 +93,7 @@ impl WebError {
     pub fn public_detail(&self) -> String {
         match self {
             WebError::Unauthorized => "Silakan masuk lebih dulu untuk membuka halaman ini.".into(),
-            WebError::Forbidden => {
-                "Peran Anda hanya dapat melihat data, tidak mengubahnya.".into()
-            }
+            WebError::Forbidden => "Peran Anda hanya dapat melihat data, tidak mengubahnya.".into(),
             WebError::Conflict(msg) => msg.clone(),
             WebError::TooManyRequests(msg) => msg.clone(),
             WebError::NotFound(what) => format!("{what} tidak ditemukan."),
@@ -159,7 +157,12 @@ impl IntoResponse for WebError {
             return Redirect::to("/login").into_response();
         }
         // Halaman galat tidak menampilkan identitas: cukup judul, sebab, dan jalan kembali.
-        let body = error_page(self.status().as_u16(), self.title(), &self.public_detail(), None);
+        let body = error_page(
+            self.status().as_u16(),
+            self.title(),
+            &self.public_detail(),
+            None,
+        );
         (self.status(), Html(body)).into_response()
     }
 }
