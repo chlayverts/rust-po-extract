@@ -11,6 +11,15 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+### Changed
+
+- Dependensi internal kini menyertakan `version` bersama `path` (mis.
+  `po-core = { path = "crates/po-core", version = "0.1.0" }`). Tanpa versi, dependensi itu
+  adalah *wildcard* yang ditolak `cargo-deny`, dan ketidakcocokan versi antar crate tidak
+  pernah terdeteksi.
+- Job CI baru: `cakupan uji (cargo-llvm-cov)` (73,0 % baris saat pertama diukur) dan
+  `lisensi & sumber dependensi (cargo-deny)`.
+
 ### Ditambahkan
 - `CONTRIBUTING.md`, template Issue/PR, dan `dependabot.yml` — aturan kontribusi yang eksplisit.
 - `LICENSE` (MIT) yang sebelumnya hanya disebut di metadata tanpa berkasnya.

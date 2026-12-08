@@ -440,7 +440,7 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
 | Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
 | Kebijakan lisensi dependensi (`cargo-deny`) + kontrak API (`openapi.yaml`) | ✅ tertaut ke CI |
-| Cakupan uji terukur (`cargo-llvm-cov`) | ✅ angka dilaporkan CI, ambang belum ditetapkan |
+| Cakupan uji (`cargo-llvm-cov`, seluruh workspace) | 📊 **73,0 % baris** · 74,2 % fungsi · 71,0 % region — diukur CI, ambang minimum belum ditetapkan |
 | Antarmuka Leptos (WASM) | 🧪 spike baca-saja di `spike/leptos/` — belum dipromosikan ([`docs/16`](docs/16-keputusan-web-axum-ssr.md)) |
 | Uji coba pilot dengan pengguna nyata | ⬜ belum dijalankan ([`docs/12`](docs/12-panduan-demo-sidang.md) §9) |
 

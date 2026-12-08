@@ -827,3 +827,16 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
 - Dependensi Python bertambah: `pyyaml`, `openapi-spec-validator` (hanya untuk validasi kontrak).
 - Verifikasi lokal: `python3 tools/ci/cek_api.py -v` → 5 path cocok, spesifikasi sah;
   `make verify-all` lulus; `ci.yml` di-parse sebagai YAML (10 job).
+
+### Hasil pengukuran pertama (CI, bukan perkiraan)
+
+| Metrik | Angka |
+|---|---|
+| Baris tercakup | 12 459 / 17 068 → **73,0 %** |
+| Fungsi tercakup | 1 228 / 1 656 → **74,2 %** |
+| Region tercakup | 10 051 / 14 150 → **71,0 %** |
+
+Dua kegagalan awal job cakupan diperbaiki dengan menambahkan Poppler (prasyarat yang sama
+dengan job `build + test`) — bukan dengan menurunkan cakupan yang diukur. Job cargo-deny juga
+menemukan 6 *wildcard* pada dependensi internal; diperbaiki di sumbernya (`Cargo.toml`),
+bukan dengan melonggarkan kebijakan.
