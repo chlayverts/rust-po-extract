@@ -10,7 +10,7 @@ tetap **Axum SSR + JSON API**, dan Leptos ditunda **sampai ada bukti**. Spike di
 
 | Hal | Keadaan |
 |---|---|
-| Kode spike | ✅ ada: `spike/leptos/` (Leptos **0.6** CSR + `gloo-net`, ±330 baris termasuk uji) |
+| Kode spike | ✅ ada: `spike/leptos/` (CSR + `gloo-net`, ±330 baris termasuk uji) — **ditulis untuk API Leptos 0.6**, sedangkan `Cargo.toml` kini meminta 0.8 (lihat §3) |
 | Skrip penjalan | ✅ `tools/spike/leptos.sh` (`--cek`, `--pasang`) |
 | Compile & jalankan | ⚠️ **belum** dijalankan di sandbox ini: tidak ada `cargo`, `rustup`, maupun `trunk`, dan sandbox tidak bisa mengakses crates.io |
 | Pengaruh ke aplikasi | **nol**: crate ini punya workspace sendiri dan dikecualikan di `Cargo.toml` akar, jadi `cargo build --workspace` (dan seluruh CI) tidak menyentuhnya |
@@ -24,7 +24,7 @@ pengukurannya menjadi dasar keputusan apakah lapisan reaktif dipromosikan."*
 
 | Berkas | Isi |
 |---|---|
-| `spike/leptos/Cargo.toml` | `leptos 0.6 (csr)`, `gloo-net`, `serde`, `console_error_panic_hook`; `[workspace]` kosong → workspace sendiri |
+| `spike/leptos/Cargo.toml` | `leptos 0.8 (csr)` (dinaikkan Dependabot, PR #6), `gloo-net`, `serde`, `console_error_panic_hook`; `[workspace]` kosong → workspace sendiri |
 | `spike/leptos/src/main.rs` | `App`, `Tabel`, `ambil_daftar` (fetch `/api/pos`), formatter `rupiah()` dari `i64`, 2 uji unit |
 | `spike/leptos/index.html` | kerangka Trunk (`data-trunk rel="rust"`), `<noscript>` yang mengarahkan ke halaman SSR |
 | `spike/leptos/Trunk.toml` | dev server :8080 + `[[proxy]]` ke :3000 |
@@ -38,9 +38,16 @@ pengukurannya menjadi dasar keputusan apakah lapisan reaktif dipromosikan."*
    `review.rs` (1.020 baris) — itu pekerjaan yang justru ingin dihindari sampai terbukti perlu.
 2. **Baca-saja.** Tanpa tombol setujui/koreksi, tidak ada jalan pintas yang bisa melewati
    `human-in-the-loop`. Menulis tetap hanya di halaman SSR yang sudah diuji e2e.
-3. **Leptos 0.6 sengaja dipatok.** API 0.7/0.8 berubah (signal, `IntoView`, ekstraktor) dan
-   spike ini tidak bisa dikompilasi di sandbox — memakai versi yang paling banyak contohnya
-   lebih mudah diperbaiki di laptop. Naikkan versi hanya bersama penyesuaian kodenya.
+3. **Versi Leptos: 0.8 dipatok, kode masih 0.6 — dan ini tercatat, bukan disembunyikan.**
+   Awalnya `Cargo.toml` mematok 0.6. Dependabot menaikkannya ke 0.8 (PR #6) sementara
+   `src/main.rs` ditulis untuk API 0.6 (signal, `IntoView`, ekstraktor berbeda). Karena spike
+   berada di luar workspace dan tidak pernah dikompilasi CI, badge hijau pada PR itu tidak
+   membuktikan apa pun.
+
+   Konsekuensi praktis: **spike belum tentu bisa dikompilasi**. Bila kelak dikerjakan, pilih
+   salah satu — turunkan pin ke 0.6 (paling kecil risikonya), atau migrasikan kode ke 0.8
+   beserta ujinya dalam satu commit. Jangan menaikkan versi tanpa menyesuaikan kode: itu
+   membuat berkas ini menjadi klaim palsu.
 4. **Uang tetap `i64`.** `rupiah()` menyisipkan titik ribuan pada bilangan bulat — tidak ada
    `f64` di jalur nominal, konsisten dengan aturan repo.
 5. **Proxy satu-asal, bukan CORS.** Permintaan dari :8080 diteruskan Trunk ke :3000 sehingga

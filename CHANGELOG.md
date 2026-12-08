@@ -11,6 +11,18 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- `docs/04` §7 kini tabel **bukti**, bukan checklist kosong: setiap butir menyebut alat yang
+  membuktikannya dan status sebenarnya (`✅ terverifikasi` / `⏳ diukur CI`).
+- `manifest.json` merekam **versi library** (`pillow`, `pypdf`, `reportlab`, Python) saat
+  dataset dibangun — sebelumnya tidak ada jawaban untuk "dataset ini dibuat dengan versi apa?".
+- Job `lint` dan `cakupan` mengirim **angka** lewat anotasi (fmt, jumlah peringatan clippy,
+  cakupan per crate), bukan hanya ringkasan yang tidak terbaca dari API.
+- `docs/04` §7.1 menjelaskan apa adanya bahwa dataset reproducible **secara isi, bukan byte**
+  (89/602 berkas berbeda walau dibangun dua kali dengan lingkungan sama), beserta jalur
+  perbaikannya bila kelak dibutuhkan.
+
 ### Changed
 
 - Dependensi internal kini menyertakan `version` bersama `path` (mis.

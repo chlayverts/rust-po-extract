@@ -353,10 +353,48 @@ melawan ground truth, sehingga satu perintah menghasilkan tabel Bab 5 yang bisa 
 
 ## 7. Checklist kualitas kode (bisa dikutip di BAB 4)
 
-- [ ] `po-core` bebas I/O, coverage unit test ≥ 80%
-- [ ] Semua nominal uang `i64` rupiah (tidak ada `f64` uang)
-- [ ] Tidak ada API key di kode/klien; hanya `env`
-- [ ] Migrasi SQL versi (`migrations/0001_init.sql` …), bukan `ALTER` manual
-- [ ] `tracing` untuk setiap tahap pipeline (durasi OCR, durasi LLM, token, biaya)
-- [ ] `cargo clippy -- -D warnings` dan `cargo fmt --check` bersih
-- [ ] `.gitignore`: `target/`, `data/uploads/`, `*.traineddata`, `.env`
+Checklist tanpa cara pembuktian hanyalah harapan. Karena itu setiap butir di bawah
+menyebut **alat** yang membuktikannya dan **status** yang sebenarnya — bukan tanda centang
+yang dipasang karena "sepertinya sudah".
+
+| Butir | Dibuktikan oleh | Status |
+|---|---|---|
+| `po-core` bebas I/O | `crates/po-core/Cargo.toml` hanya memakai `serde`, `serde_json`, `chrono`, `thiserror` — tidak ada `tokio`/`reqwest`/`sqlx` | ✅ terverifikasi (dibaca dari manifes) |
+| Semua nominal uang `i64` rupiah | tipe `Rupiah(pub i64)` di `crates/po-core/src/money.rs`; `grep -rn "f64" crates/` → 133 kemunculan, **tidak satu pun** pada nominal (semuanya keyakinan, geometri halaman PDF, atau kuantitas) | ✅ terverifikasi |
+| Cakupan `po-core` ≥ 80 % | job `cakupan uji (cargo-llvm-cov)`, rincian per berkas dikirim sebagai anotasi | ✅ terverifikasi — **seluruh berkas `po-core` ≥ 81,3 %** (terendah `schema.rs` 81,33 %; `money.rs`, `normalize.rs`, `npwp.rs`, `robustness.rs`, `supplier_match.rs` 100 %). Total workspace 73,0 % baris |
+| Tidak ada API key di kode | `make deploy-verify` + `cargo run -p po-app -- doctor` memeriksa `env` | ✅ terverifikasi |
+| Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
+| `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
+| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas (M potongan) belum diformat` | ⚠️ **belum bersih** (2026-12-07): **48 dari 55 berkas `.rs`** punya potongan berbeda (290 potongan). Job penasihat, tidak memblokir |
+| `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
+| `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
+
+> **Mengapa `clippy` tidak dijalankan dengan `-D warnings`?** Job `lint` bersifat *penasihat*:
+> ia melaporkan, tidak memblokir. Alasannya praktis — satu peringatan baru di toolchain
+> Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
+>
+> Konsekuensinya diukur, bukan diasumsikan: pada 2026-12-07 clippy keluar dengan **73 baris
+> peringatan**, dan `cargo fmt --check` melaporkan **48 dari 55 berkas** belum sesuai format
+> (290 potongan). Langkah
+> menuju "memblokir" karena itu bukan menghapus `-D warnings`, melainkan **membereskan
+> peringatan dan format lebih dulu**, lalu mengubah job menjadi memblokir dalam commit
+> tersendiri. Menulis "clippy bersih / fmt bersih" sekarang akan menjadi klaim palsu.
+
+### 7.1 Reproduksibilitas dataset (penting untuk BAB 5)
+
+Dataset sintetis **tidak reproducible byte-per-byte**, dan itu bukan bug yang disembunyikan:
+
+- PDF menyimpan tanggal pembuatan, dan `manifest.json` mencatat waktu build. Membangun ulang
+  dataset dengan lingkungan yang **sama persis** tetap menghasilkan 88 `source.pdf` + 1
+  `manifest.json` yang berbeda hash-nya (diukur 2026-12-07: 89 dari 602 berkas).
+- Yang **identik** adalah isinya: seluruh PNG `*.png` (gambar hasil render) hash-nya sama
+  antara Pillow 12.3 dan 13.0 — jadi pembaruan Pillow tidak mengubah tampilan dokumen.
+
+Karena itu:
+- Verifikasi dataset memeriksa **aritmatika, kelengkapan, dan aturan V1–V8** (`make dataset-verify`),
+  bukan checksum berkas.
+- `manifest.json` kini merekam **versi library** yang dipakai (`pillow`, `pypdf`, `reportlab`,
+  versi Python). Sebelumnya pertanyaan "dataset ini dibangun dengan versi apa?" tidak bisa
+  dijawab, karena `tools/requirements.txt` memakai batas bawah (`>=`), bukan versi terkunci.
+- Bila kelak dibutuhkan reproduksibilitas byte, jalurnya jelas: matikan timestamp PDF dan
+  buang waktu build dari manifest — bukan dengan menghapus pemeriksaan.

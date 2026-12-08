@@ -840,3 +840,27 @@ Dua kegagalan awal job cakupan diperbaiki dengan menambahkan Poppler (prasyarat 
 dengan job `build + test`) — bukan dengan menurunkan cakupan yang diukur. Job cargo-deny juga
 menemukan 6 *wildcard* pada dependensi internal; diperbaiki di sumbernya (`Cargo.toml`),
 bukan dengan melonggarkan kebijakan.
+
+### P2 — klaim menjadi bukti (2026-12-07)
+
+- Uji reproduksibilitas dataset dijalankan dua kali dengan lingkungan **identik**: 89 dari 602
+  berkas berbeda (88 `source.pdf` + `manifest.json`) — bukti bahwa penyebabnya timestamp, bukan
+  versi library. Antara Pillow 12.3 dan 13.0: **nol** PNG berubah.
+- `manifest.json` sekarang merekam versi library; `docs/04` §7 menjadi tabel bukti.
+- Anotasi CI ditambahkan untuk `fmt`, jumlah peringatan `clippy`, dan cakupan per crate —
+  supaya "bersih" dan "≥80 %" bisa diperiksa, bukan diasumsikan.
+
+### Angka nyata dari anotasi CI (PR #14)
+
+| Butir | Angka terukur |
+|---|---|
+| Cakupan `po-core` | setiap berkas ≥ 81,33 %; `money.rs`/`normalize.rs`/`npwp.rs`/`robustness.rs`/`supplier_match.rs` 100 % |
+| Cakupan workspace | 73,00 % baris · 74,15 % fungsi · 71,03 % region |
+| `cargo clippy` | exit 0, tetapi **73 baris peringatan** — klaim "bersih" dicabut dari dokumen |
+
+| `cargo fmt --check` | **48 dari 55 berkas** belum sesuai format (290 potongan) |
+| `cargo clippy` | exit 0, **73 baris peringatan** |
+
+Angka `fmt` itu menjelaskan mengapa job ini dulu "penasihat": bukan karena satu-dua berkas,
+tetapi karena hampir seluruh pohon. Menjadikannya memblokir tanpa membereskan format lebih
+dulu hanya akan memerahkan semua PR.

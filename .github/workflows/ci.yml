@@ -252,13 +252,20 @@ jobs:
       # di job summary tanpa anotasi palsu.
       - name: cargo fmt --check
         run: |
-          if cargo fmt --all -- --check; then
+          if cargo fmt --all -- --check > /tmp/fmt.log 2>&1; then
             echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::cargo fmt: bersih (0 berkas perlu diformat)"
           else
+            # rustfmt mencetak satu baris "Diff in <path>:<baris>" per **potongan**, bukan
+            # per berkas. Menghitung baris saja menyesatkan (jumlahnya bisa melebihi jumlah
+            # berkas .rs), jadi keduanya dilaporkan.
+            POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
+            BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
+            echo "::warning::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat (tidak memblokir)"
             {
               echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
               echo '```'
-              cargo fmt --all -- --check 2>&1 | head -n 60
+              head -n 60 /tmp/fmt.log
               echo '```'
               echo "Jalankan \`cargo fmt --all\`."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -272,9 +279,14 @@ jobs:
           cargo clippy --workspace --all-targets --color never > /tmp/clippy.log 2>&1
           status=$?
           set -e
+          # Anotasi = satu-satunya kanal yang terbaca lewat API (log mentah job tidak
+          # selalu dapat diunduh). Tanpa angka ini, "clippy bersih" tetap asumsi.
+          PERINGATAN=$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | grep -cE "^(warning|error)")
           if [ "$status" -eq 0 ]; then
             echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::cargo clippy: exit 0, ${PERINGATAN} baris warning/error"
           else
+            echo "::warning::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error (tidak memblokir)"
             {
               echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
               echo '```'
@@ -730,6 +742,12 @@ jobs:
           cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
           TOTAL=$(grep -E "^TOTAL" /tmp/cakupan.txt || true)
           echo "::notice::cakupan baris: ${TOTAL:-tidak terbaca}"
+          # Rincian per crate ikut dianotasi: klaim "po-core ≥80%" di `docs/04` hanya bisa
+          # diperiksa kalau angkanya per crate, bukan total workspace yang mencampur
+          # lapisan web dengan aturan bisnis.
+          RINCIAN=$(grep -vE "^(Filename|TOTAL)|^-+$" /tmp/cakupan.txt \
+            | awk 'NF>=7 {printf "%s=%s ", $1, $7}')
+          echo "::notice::cakupan per crate (baris): ${RINCIAN:-tidak terbaca}"
           {
             echo "### Cakupan uji (baris)"
             echo '```'
