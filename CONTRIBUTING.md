@@ -96,6 +96,14 @@ Semua job CI yang wajib hijau:
 - **HTML selalu lewat `esc()`** untuk nilai dinamis (`crates/po-app/src/web/templates.rs`).
 - **SQL selalu parameter terikat** (`?1`, `?2`). SQL dinamis harus dibungkus `sqlx::AssertSqlSafe` dengan komentar alasan.
 - Jalankan `cargo fmt` sebelum commit; jangan menambahkan format manual yang dilawan `rustfmt`.
+- **Tidak ada Rust di mesin Anda?** Jangan menyerah pada format. Jalankan workflow
+  **`format`** (Actions → *format* → *Run workflow*) dengan `terapkan: true`. Ia menjalankan
+  `cargo fmt --all` di runner, membuktikan hasilnya bersih dengan `cargo fmt --all -- --check`,
+  lalu membuka PR `chore/rustfmt-otomatis` — bukan mendorong langsung ke `main`.
+- Job `fmt + clippy` di CI masih **penasihat** (melapor, tidak memblokir) karena 48 dari 55
+  berkas belum sesuai format pada 2026-12-07. Setelah PR format digabung, angka itu turun ke
+  nol dan job tersebut dapat diubah menjadi memblokir — perubahan statusnya harus disertai
+  angka, bukan sekadar niat.
 
 ## 8. Review PR
 

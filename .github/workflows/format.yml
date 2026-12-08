@@ -1,0 +1,112 @@
+name: format
+
+# Satu-satunya cara yang aman membereskan format di mesin tanpa Rust:
+# job ini menjalankan `cargo fmt --all` di runner, lalu membuka PR — bukan mendorong
+# langsung ke `main`. Diff-nya besar (48 dari 55 berkas) tetapi **murni mekanis**;
+# memisahkannya dalam PR sendiri membuat peninjau bisa memastikan tidak ada logika
+# yang ikut berubah.
+#
+# Kenapa tidak dijadikan langkah otomatis di `ci.yml`? Karena `cargo fmt` adalah
+# penulisan, bukan pemeriksaan. Pemeriksaan tetap di job `lint` (penasihat); job ini
+# hanya dipakai ketika memang diputuskan membereskan format.
+#
+# Catatan: `workflow_dispatch` hanya bisa dipicu setelah berkas ini ada di cabang
+# default (`main`).
+on:
+  workflow_dispatch:
+    inputs:
+      terapkan:
+        description: "Tulis hasil format & buka PR (false = hanya melapor)"
+        type: boolean
+        default: false
+      cabang:
+        description: "Cabang sumber yang diformat (tujuan PR)"
+        type: string
+        default: "main"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  rustfmt:
+    name: cargo fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.cabang }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      # Keadaan sebelum: dicatat sebagai anotasi supaya bisa dibaca lewat API,
+      # bukan hanya di log yang tidak selalu dapat diunduh.
+      - name: Ukur keadaan sebelum
+        run: |
+          set +e
+          cargo fmt --all -- --check > /tmp/fmt.log 2>&1
+          kode=$?
+          set -e
+          POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
+          BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
+          echo "::notice::sebelum: ${BERKAS} berkas, ${POTONGAN} potongan (exit ${kode})"
+          {
+            echo "### cargo fmt — keadaan sebelum"
+            echo '```'
+            echo "berkas : ${BERKAS}"
+            echo "potongan: ${POTONGAN}"
+            echo "exit   : ${kode}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terapkan format
+        if: ${{ inputs.terapkan }}
+        run: |
+          cargo fmt --all
+          if ! cargo fmt --all -- --check; then
+            echo "::error::fmt masih tidak bersih setelah diterapkan — jangan buka PR"
+            exit 1
+          fi
+          echo "::notice::setelah diterapkan: berkas terformat bersih (0 diff)"
+
+          git config user.name "ci-rustfmt"
+          git config user.email "ci@users.noreply.github.com"
+          git checkout -B chore/rustfmt-otomatis
+          git add -A
+          if git diff --cached --quiet; then
+            echo "::notice::tidak ada yang perlu diformat"
+            exit 0
+          fi
+          git commit -m "style: terapkan cargo fmt --all (mekanis, tanpa perubahan perilaku)"
+          git push --force-with-lease origin chore/rustfmt-otomatis
+
+      - name: Buka / perbarui PR
+        if: ${{ inputs.terapkan }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if gh pr view chore/rustfmt-otomatis --json number > /dev/null 2>&1; then
+            echo "::notice::PR chore/rustfmt-otomatis sudah ada — cabangnya didorong ulang"
+            exit 0
+          fi
+          # Badan PR disusun baris demi baris (bukan here-doc) supaya indentasinya tidak
+          # ikut masuk ke Markdown: badan yang menjorok akan tampil sebagai blok kode.
+          BADAN=$(printf '%s\n' \
+            "Diff mekanis hasil \`cargo fmt --all\` dari workflow \`format\`. Tidak ada perubahan perilaku:" \
+            "yang berubah hanya spasi, pemenggalan baris, dan argumen yang dipindahkan rustfmt." \
+            "" \
+            "**Bukti bahwa ini murni format**" \
+            "" \
+            "1. Setelah menerapkan, workflow menjalankan \`cargo fmt --all -- --check\` dan mengharuskan bersih." \
+            "2. Sepuluh job CI tetap berjalan di PR ini (\`build + test\`, \`e2e\`, \`cargo-deny\`, \`cakupan\`, \`verify-all\`)." \
+            "" \
+            "Setelah PR ini digabung, job \`lint\` dapat diubah menjadi **memblokir** untuk fmt —" \
+            "itulah gunanya: aturan yang sama bisa ditegakkan, bukan hanya dilaporkan.")
+          gh pr create \
+            --base "${{ inputs.cabang }}" \
+            --head chore/rustfmt-otomatis \
+            --title "style: terapkan cargo fmt --all" \
+            --body "$BADAN"
