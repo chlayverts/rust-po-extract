@@ -1,0 +1,14 @@
+# Trunk: dev server untuk spike WASM. `trunk serve` meneruskan /api/* ke server Axum
+# yang sudah berjalan di port 3000, sehingga permintaan tetap satu asal (same-origin)
+# dan cookie sesi ikut terkirim.
+
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+address = "127.0.0.1"
+port = 8080
+
+[[proxy]]
+backend = "http://127.0.0.1:3000"

@@ -1,0 +1,23 @@
+# SPIKE — bukan bagian workspace utama.
+#
+# `[workspace]` kosong di bawah ini membuat crate ini menjadi workspace sendiri, sehingga
+# `cargo build --workspace` di akar repo **tidak** menyentuh Leptos/WASM sama sekali.
+# Dengan begitu CI tetap hijau walaupun spike ini belum dipromosikan menjadi bagian aplikasi.
+[package]
+name = "po-spike-leptos"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+leptos = { version = "0.6", features = ["csr"] }
+gloo-net = { version = "0.6", features = ["http"] }
+serde = { version = "1", features = ["derive"] }
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true

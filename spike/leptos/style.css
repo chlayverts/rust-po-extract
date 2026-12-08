@@ -1,0 +1,20 @@
+/* Disengaja kecil: spike ini menguji alur data, bukan desain. */
+:root { --bg:#f7f7f5; --fg:#1b1b1b; --line:#d8d8d2; --ok:#1a7f37; --warn:#9a6700; --danger:#b42318; }
+body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+main { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size:1.35rem; margin:0 0 .25rem; }
+.sub { color:#5a5a55; margin:.25rem 0 1rem; }
+.filter { display:flex; gap:.5rem; align-items:center; margin-bottom:1rem; flex-wrap:wrap; }
+select, button { font:inherit; padding:.35rem .6rem; border:1px solid var(--line); background:#fff; border-radius:6px; }
+button:disabled { opacity:.5; }
+table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+th, td { text-align:left; padding:.5rem .6rem; border-bottom:1px solid var(--line); }
+th { font-size:.8rem; text-transform:uppercase; letter-spacing:.02em; color:#5a5a55; }
+tr:last-child td { border-bottom:none; }
+.num { text-align:right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.9em; }
+.badge { display:inline-block; padding:.05rem .45rem; border-radius:999px; border:1px solid var(--line); font-size:.8rem; }
+.badge.ok { color:var(--ok); border-color:var(--ok); }
+.badge.warn { color:var(--warn); border-color:var(--warn); }
+.badge.danger { color:var(--danger); border-color:var(--danger); }
+.galat { background:#fff4f2; border:1px solid #f5c2c0; color:var(--danger); padding:.6rem .8rem; border-radius:6px; }

@@ -773,3 +773,37 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
   halaman tanpa sesi → 303 ke `/login`; `/api/pos` tanpa sesi → **JSON 401** (bukan HTML);
   POST keputusan tanpa sesi tidak pernah 5xx; rute tak dikenal → 404 **HTML**; isi
   `/healthz` identik dengan `/api/health`.
+
+## 2026-12-07 — Spike Leptos/WASM dibuat (di luar aplikasi)
+
+- Atas permintaan: bukan hanya "ditunda", tetapi **dikerjakan sebagai spike terukur**.
+  `spike/leptos/` — Leptos 0.6 (CSR) + `gloo-net`, pratinjau **baca-saja** daftar PO di atas
+  `/api/pos` yang sudah ada (`App`, `Tabel`, `ambil_daftar`, `rupiah(i64)`, 2 uji unit),
+  kerangka Trunk + `[[proxy]]` ke :3000, gaya minimal, README dengan tabel masalah-umum.
+- `tools/spike/leptos.sh`: memeriksa `cargo`, target `wasm32-unknown-unknown`, `trunk`, dan
+  server :3000; `--pasang` memasang prasyarat; `--cek` hanya memeriksa (dipakai di sandbox).
+- **Tidak menyentuh aplikasi maupun CI**: crate punya `[workspace]` sendiri dan
+  `exclude = ["spike/leptos"]` di `Cargo.toml` akar, jadi `cargo build --workspace` tidak
+  pernah membutuhkan toolchain wasm32.
+- **Jujur soal batas**: sandbox ini tanpa `cargo`/`rustup`/`trunk` dan tanpa akses crates.io,
+  jadi spike **belum dikompilasi**. Lembar ukur (`docs/17` §5) sengaja kosong — diisi setelah
+  dijalankan di laptop, bukan dikira-kira.
+- Selanjutnya: jalankan `bash tools/spike/leptos.sh --pasang` lalu isi §5; keputusan promosi
+  (CSP `wasm-unsafe-eval` untuk rute itu, langkah build WASM di CI + demo offline, e2e
+  Playwright) baru diambil setelah angkanya ada.
+
+## 2026-12-07 — README ditulis ulang untuk pemula (per OS + Docker + arsitektur)
+
+- `README.md` disusun ulang: badge status CI, tiga jalur masuk (Docker / native per OS / demo
+  sidang), arsitektur (2 diagram Mermaid: alur sistem & ketergantungan crate), tabel alur satu
+  dokumen, pohon repo berikon, peta `make` ↔ perintah mentah, tabel verifikasi, dan 9 gejala
+  masalah umum.
+- Jalur **Docker** kini dijelaskan lengkap: `.env` (`COOKIE_SECURE=0`, `TRUST_PROXY=0` untuk
+  HTTP lokal), `docker compose up -d --build`, `create-user` di dalam container, `extract-queue`,
+  cadangan (`docker compose cp`), dan peringatan agar port tidak dibuka ke internet.
+- Jalur **native** dirinci per OS (Ubuntu/Debian, Fedora, Arch, macOS, Windows/WSL 2) beserta
+  jebakan yang benar-benar ada: lokasi `tessdata` berbeda di macOS, repo harus di `~/` WSL,
+  dan `.env` **tidak** dibaca otomatis (`set -a; source .env; set +a`).
+- Dua ketidaktepatan dokumen ikut dikoreksi: jumlah tabel `8 → 10` (termasuk `app_settings`
+  dan `sessions`) di `docs/07`, `docs/11`, dan lampiran gambar.
+- Angka uji dikutip dari CI: 58 + 114 + 12 + 49 + 29 + 9 + 118 = **389** uji unit/integrasi.

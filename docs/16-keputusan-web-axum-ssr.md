@@ -98,6 +98,9 @@ Bila salah satu terpenuhi, urutannya:
 
 1. **Spike satu halaman** (`/po` sebagai daftar) dalam Leptos SSR; ukur baris kode, waktu build
    CI, dan ukuran HTML sebelum/sesudah. Keputusan naik/tidak berdasarkan angka itu.
+   **Sudah tersedia:** `spike/leptos/` (Leptos 0.6 CSR, baca-saja) beserta lembar ukur di
+   [`docs/17`](17-spike-leptos-wasm.md). Spike itu berjalan di luar workspace utama, jadi
+   aplikasi dan CI tidak berubah sampai angkanya diputuskan.
 2. Bila lanjut ke WASM: tambahkan `wasm-unsafe-eval` **hanya** untuk rute yang memakai WASM,
    pindahkan uji e2e alur utama ke Playwright, dan tambahkan langkah pra-build WASM di CI
    **serta** di `tools/demo/sidang.sh`.
@@ -111,3 +114,4 @@ Bila salah satu terpenuhi, urutannya:
 | Awal proyek | `docs/02`/`docs/04` merancang Leptos 0.6 (SSR + hydrate) sebagai frontend |
 | Implementasi | Yang dibangun adalah Axum + HTML server-rendered; Leptos tidak pernah masuk `Cargo.toml` |
 | 7 Des 2026 | Keputusan dicatat di sini; `docs/02`, `docs/04`, `README.md` diselaraskan agar tidak ada klaim ganda |
+| 7 Des 2026 | Spike WASM dibuat (`spike/leptos/`, `docs/17`) — masih di luar aplikasi; keputusan tetap **ditunda** sampai lembar ukur terisi |
