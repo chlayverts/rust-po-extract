@@ -395,6 +395,15 @@ jobs:
             echo "> Diperiksa mesin saja. Alur yang masuk akal dan urutan fokus nyata tetap butuh manusia."
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # Anotasi = kanal yang terbaca lewat API; ringkasan langkah dan log mentah tidak.
+          if [ -f /tmp/a11y/log.txt ]; then
+            RINGKAS=$(grep -E "^  [a-z0-9-]+ +(critical|serious|moderate|minor)|halaman ·" /tmp/a11y/log.txt \
+              | sed 's/%/%25/g' | awk 'NF{printf "%s%%0A", $0}' | head -c 3000)
+            echo "::notice::aksesibilitis axe-core — aturan dilanggar per halaman:%0A${RINGKAS:-tidak ada pelanggaran tercatat}"
+          else
+            echo "::warning::log aksesibilitas tidak dihasilkan"
+          fi
+
       - name: Unggah laporan aksesibilitas
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -445,6 +454,16 @@ jobs:
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # Artefak hanya bisa diunduh lewat penyimpanan objek yang tidak selalu terjangkau;
+          # anotasi selalu terbaca lewat API. Tanpa ini, angka kinerja hanya hidup di ringkasan
+          # langkah — tempat yang tidak bisa dikutip dari luar.
+          if [ -f /tmp/perf.txt ]; then
+            ANGKA=$(sed 's/%/%25/g' /tmp/perf.txt | awk 'NF{printf "%s%%0A", $0}')
+            echo "::notice::kinerja inti domain (p50/p95/p99):%0A${ANGKA}"
+          else
+            echo "::warning::angka kinerja tidak dihasilkan — periksa langkah sebelumnya"
+          fi
 
       - name: Unggah angka kinerja
         if: always()
