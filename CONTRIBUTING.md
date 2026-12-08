@@ -114,8 +114,9 @@ riwayat yang sudah direview) kecuali diminta sebaliknya.
 
 ### Proteksi `main` (pengaturan repo, bukan berkas)
 
-`main` dilindungi oleh **ruleset** di *Settings → Rules → Rulesets*: wajib PR, **1 persetujuan**,
-riwayat linear (tanpa force-push, tanpa penghapusan branch), dan **tujuh status check wajib**:
+`main` dilindungi oleh **ruleset** bernama `proteksi-main` di *Settings → Rules → Rulesets*:
+wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan branch), dan
+**tujuh status check wajib**:
 
 | # | Nama check |
 |---|---|
@@ -137,6 +138,36 @@ riwayat linear (tanpa force-push, tanpa penghapusan branch), dan **tujuh status 
 > Bila nama job di `ci.yml` berubah, daftar di ruleset **harus diperbarui**. Kalau tidak, PR
 > akan menunggu check yang tidak pernah muncul — kegagalan yang membingungkan karena tidak
 > ada yang merah, hanya tidak ada yang selesai.
+
+#### Kenapa 0 persetujuan, bukan 1
+
+Bukan karena peninjauan tidak penting, tetapi karena **GitHub tidak mengizinkan siapa pun
+menyetujui pull request miliknya sendiri** (`Can not approve your own pull request`). Di repo
+satu orang, syarat "1 persetujuan" membuat setiap PR **tidak mungkin** digabung — aturan yang
+tidak bisa dipatuhi, dan yang pasti berakhir dengan `--admin` atau mematikan aturan.
+
+Yang tetap berlaku dengan 0: PR tetap wajib (tidak ada push langsung), tujuh check tetap wajib,
+riwayat tetap tidak bisa di-force-push atau dihapus. **Naikkan ke 1 (atau 2) begitu ada peninjau
+kedua** — saat itu angkanya baru bermakna.
+
+Dua jebakan yang sudah memakan waktu, ditulis supaya tidak terulang:
+
+1. **Classic branch protection tidak punya pilihan 0.** Di *Settings → Branches*, "Required
+   number of approvals" hanya 1–6. Untuk 0, harus memakai **ruleset**, dan rule klasik untuk
+   `main` harus dihapus — dua mekanisme ini terpisah, menghapus yang satu tidak menghapus yang
+   lain.
+2. **Ruleset tanpa target branch tidak melindungi apa pun.** `branches/main.protected` bisa
+   bernilai `true` sementara tidak ada satu aturan pun yang berlaku.
+
+Cara memastikan aturannya benar-benar hidup (bukan sekadar tersimpan):
+
+```bash
+# harus berisi 4 aturan: deletion, non_fast_forward, pull_request, required_status_checks
+gh api repos/<owner>/<repo>/rules/branches/main --jq '.[].type'
+
+# harus memuat "~DEFAULT_BRANCH" atau "main", bukan daftar kosong
+gh api repos/<owner>/<repo>/rulesets --jq '.[0] | .conditions.ref_name.include'
+```
 
 ## 9. Melaporkan bug & keamanan
 
