@@ -38,6 +38,10 @@ allow = [
 # Satu crate tanpa berkas lisensi yang terbaca akan ditolak — lebih baik gagal di CI
 # daripada dipakai tanpa dasar hukum.
 confidence-threshold = 0.9
+# Daftar izin adalah **kebijakan**: entri yang belum dipakai dependensi saat ini bukan
+# pelanggaran (mis. lisensi muncul setelah dependensi baru ditambahkan). Tanpa ini,
+# setiap entri yang "belum kebetulan terpakai" membuat job merah tanpa sebab nyata.
+unused-allowed-license = "allow"
 
 [bans]
 # Duplikat versi dilaporkan sebagai peringatan (bukan kegagalan): beberapa crate memang

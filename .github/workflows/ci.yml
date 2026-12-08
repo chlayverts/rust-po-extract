@@ -728,6 +728,8 @@ jobs:
           tail -n 15 /tmp/cov.log
           cargo llvm-cov report --lcov --output-path lcov.info
           cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
+          TOTAL=$(grep -E "^TOTAL" /tmp/cakupan.txt || true)
+          echo "::notice::cakupan baris: ${TOTAL:-tidak terbaca}"
           {
             echo "### Cakupan uji (baris)"
             echo '```'
@@ -763,6 +765,8 @@ jobs:
       - uses: taiki-e/install-action@cargo-deny
 
       - name: Periksa lisensi, duplikasi, dan sumber crate
+        env:
+          NO_COLOR: "1"
         run: |
           set -o pipefail
           if cargo deny check licenses bans sources > /tmp/deny.log 2>&1; then
@@ -781,9 +785,9 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             # Semua baris galat dianotasi apa adanya: mencoba menebak pola tertentu membuat
             # kegagalan pertama tidak terbaca sama sekali (job ini pernah gagal tanpa pesan).
-            ANOTASI=$(sed 's/\r$//' /tmp/deny.log \
-              | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}' \
-              | head -c 6000)
-            echo "::error::cargo-deny gagal (awal keluaran):%0A${ANOTASI}"
+            RINGKAS=$(grep -aoE "(error|warning)\[[a-z-]+\]" /tmp/deny.log | sort | uniq -c | tr '\n' ' ')
+            AWAL=$(sed 's/\r$//' /tmp/deny.log | head -n 25 \
+              | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error::cargo-deny gagal. Diagnostik: ${RINGKAS}%0A${AWAL}"
             exit 1
           fi
