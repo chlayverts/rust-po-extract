@@ -37,7 +37,7 @@ clap        = { version = "4", features = ["derive"] }
 # Web
 axum        = { version = "0.7", features = ["multipart"] }
 tower       = { version = "0.5", features = ["util"] }
-tower-http  = { version = "0.6", features = ["fs", "trace"] }
+tower-http  = { version = "0.7", features = ["fs", "trace"] }
 
 # Observability
 tracing     = "0.1"
