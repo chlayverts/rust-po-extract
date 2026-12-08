@@ -12,7 +12,7 @@ reportlab>=4.2
 pypdf>=7.2.0
 # Digambar `tools/bab5/grafik.py` untuk g5-1, g5-2, g5-5. Hanya dipakai saat membuat
 # gambar BAB 5; `make verify-all` tidak membutuhkannya (self-test-nya tanpa matplotlib).
-matplotlib>=3.9
+matplotlib>=3.11.2
 # Dibaca `tools/ci/cek_api.py` untuk memvalidasi kontrak `api/openapi.yaml` terhadap rute
 # yang benar-benar terpasang di `crates/po-app/src/web/mod.rs`. Tanpa ini, "kontrak stabil"
 # hanya klaim: rute bisa berubah tanpa ada yang gagal.
