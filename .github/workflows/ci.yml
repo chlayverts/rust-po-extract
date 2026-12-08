@@ -397,8 +397,10 @@ jobs:
 
           # Anotasi = kanal yang terbaca lewat API; ringkasan langkah dan log mentah tidak.
           if [ -f /tmp/a11y/log.txt ]; then
-            RINGKAS=$(grep -E "^  [a-z0-9-]+ +(critical|serious|moderate|minor)|halaman ·" /tmp/a11y/log.txt \
-              | sed 's/%/%25/g' | awk 'NF{printf "%s%%0A", $0}' | head -c 3000)
+            # Baris aturan **dan** baris `↳ <selector>` ikut disertakan: tanpa selector, perbaikan
+            # hanya bisa ditebak (mis. "kontras kurang" — di mana?).
+            RINGKAS=$(grep -E "^/|^  |halaman ·" /tmp/a11y/log.txt \
+              | sed 's/%/%25/g' | awk 'NF{printf "%s%%0A", $0}' | head -c 3200)
             echo "::notice::aksesibilitis axe-core — aturan dilanggar per halaman:%0A${RINGKAS:-tidak ada pelanggaran tercatat}"
           else
             echo "::warning::log aksesibilitas tidak dihasilkan"
