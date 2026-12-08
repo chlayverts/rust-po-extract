@@ -307,7 +307,7 @@ jobs:
             | awk '/^(warning|error): /{pesan=$0; sub(/^(warning|error): /,"",pesan)} /--> /{for(i=1;i<=NF;i++) if($i=="-->") loc=$(i+1); if(loc!=""){gsub(/%/,"%25",pesan); printf "%s — %s%%0A", loc, pesan; loc=""}}' \
             | head -c 20000)
           if [ "$status" -eq 0 ]; then
-            echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
+            echo "✔ cargo clippy: bersih (exit 0, -D warnings)" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo clippy: exit 0, ${PERINGATAN} baris warning/error"
             echo "::notice::jenis lint: ${JENIS:-tidak terbaca}"
             echo "::notice::pesan berulang:%0A${PESAN:-tidak terbaca}"
@@ -320,13 +320,13 @@ jobs:
             echo "::warning::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
             echo "::warning::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
             {
-              echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
+              echo "### ✘ cargo clippy — exit $status (memblokir)"
               echo '```'
               sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | head -n 80
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
-          exit 1
 
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
   # fmt & clippy sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
