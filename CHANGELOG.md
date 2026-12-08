@@ -28,6 +28,12 @@ mengubah cara pakai.
 
 ### Added
 
+- **Lembar kerja pilot** (`docs/19-lembar-kerja-pilot.md`): urutan kerja, anonimisasi, aturan
+  *ground truth*, cara mengukur waktu tanpa bias belajar, interpretasi SUS, dan daftar
+  keterbatasan yang wajib ditulis di naskah.
+- **`make d4-cek`** (`tools/eval/cek_d4.py`): memeriksa `sus.csv`/`waktu.csv` **sebelum** dihitung
+  — sel kosong, nilai di luar skala 1–5, responden kembar, PO yang hanya diukur pada satu
+  skenario (yang membuat Wilcoxon berpasangan diam-diam membuang data).
 - **Kinerja terukur**: biner `perf` di `po-core` mengukur deserialisasi, normalisasi, validasi
   V1–V8, dan skoring dengan p50/p95/p99 (`make perf`), dan menolak berjalan bila p95 melewati
   anggaran. Job CI `kinerja p50/p95 (inti domain)` menyimpan angkanya sebagai artefak.

@@ -909,3 +909,11 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   disimpan sebagai artefak. `make a11y-test` (self-test tanpa peramban) masuk `verify-all`.
 - Keduanya menutup celah yang sama: selama ini semua uji menjawab "benarkah hasilnya?",
   tidak ada yang menjawab "berapa lama?" dan "bisakah dipakai?".
+
+## 2026-12-08 — Lembar kerja pilot + pemeriksa CSV D4
+
+- `docs/19-lembar-kerja-pilot.md`: prosedur 7 langkah (izin → anonimisasi → ground truth →
+  waktu → SUS → hitung → tempel), termasuk hal yang harus ditulis apa adanya di naskah.
+- `make d4-cek` (`tools/eval/cek_d4.py`): memeriksa bentuk `sus.csv` dan `waktu.csv` sebelum
+  dihitung; khusus menolak PO yang hanya punya satu kondisi, karena uji berpasangan akan
+  membuangnya tanpa pemberitahuan. `d4-cek-test` masuk `make verify-all`.
