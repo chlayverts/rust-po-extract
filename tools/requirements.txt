@@ -5,7 +5,7 @@
 #
 # Tidak ada dependensi AI di sini: generator ini murni membuat dokumen
 # dan ground truth deterministik (seeded), bukan memanggil model apa pun.
-Pillow>=11.0
+Pillow>=13.0.0
 reportlab>=4.2
 # Dibaca `tools/eval/preview.py` (pratinjau evaluasi + bahan BAB 5). Tanpa pypdf,
 # pratinjau tidak dapat membuka text layer PDF dan `make bab5` kehilangan bahan latihan.
