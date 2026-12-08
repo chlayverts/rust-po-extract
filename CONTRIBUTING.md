@@ -100,10 +100,10 @@ Semua job CI yang wajib hijau:
   **`format`** (Actions → *format* → *Run workflow*) dengan `terapkan: true`. Ia menjalankan
   `cargo fmt --all` di runner, membuktikan hasilnya bersih dengan `cargo fmt --all -- --check`,
   lalu membuka PR `chore/rustfmt-otomatis` — bukan mendorong langsung ke `main`.
-- Job `fmt + clippy` di CI masih **penasihat** (melapor, tidak memblokir) karena 48 dari 55
-  berkas belum sesuai format pada 2026-12-07. Setelah PR format digabung, angka itu turun ke
-  nol dan job tersebut dapat diubah menjadi memblokir — perubahan statusnya harus disertai
-  angka, bukan sekadar niat.
+- Job `lint` menegakkan dua hal dengan bobot berbeda: **`fmt` memblokir** (sejak pohon
+  bersih pada 2026-12-08), **`clippy` masih penasihat** (73 peringatan per 2026-12-08).
+  Mengubah clippy menjadi memblokir adalah pekerjaan tersendiri: bereskan peringatannya
+  lebih dulu, lalu ubah statusnya — bukan sebaliknya.
 
 ## 8. Review PR
 

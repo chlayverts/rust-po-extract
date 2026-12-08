@@ -11,6 +11,15 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+### Changed
+
+- `cargo fmt --check` kini **memblokir** di CI (job `lint`), setelah pohon diformat bersih
+  lewat workflow `format` (48 berkas, murni mekanis). `clippy` tetap penasihat sampai
+  73 peringatannya dibereskan.
+- Workflow **`format`** (`.github/workflows/format.yml`): menjalankan `cargo fmt --all` di
+  runner, membuktikan hasilnya dengan `--check`, lalu membuka PR — untuk kontributor yang
+  tidak punya toolchain Rust.
+
 ### Ditambahkan
 
 - `docs/04` §7 kini tabel **bukti**, bukan checklist kosong: setiap butir menyebut alat yang

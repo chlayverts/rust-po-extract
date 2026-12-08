@@ -230,10 +230,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Format & lint bersifat *penasihat* sampai seluruh kode bersih: kegagalan di sini
-  # tidak memblokir, tetapi hasilnya tetap tampil agar bisa diperbaiki bertahap.
+  # `fmt` **memblokir** sejak 2026-12-08, setelah pohon benar-benar bersih (48 berkas
+  # diformat lewat workflow `format`; anotasi CI membuktikan "0 berkas perlu diformat").
+  # Urutan ini penting: aturan ditegakkan setelah keadaannya bersih, bukan sebelum —
+  # menjadikannya memblokir saat 48 berkas masih menyimpang hanya akan memerahkan semua PR.
+  #
+  # `clippy` tetap *penasihat* sampai 73 peringatannya dibereskan. Setelah itu ia dapat
+  # memblokir dengan cara yang sama: bukan dengan menambah `-D warnings` lebih dulu.
   lint:
-    name: fmt + clippy (penasihat)
+    name: fmt (wajib) + clippy (penasihat)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -250,7 +255,7 @@ jobs:
       # sintetis) sehingga "hijau" tampak seperti merah saat anotasi diperiksa.
       # Dengan `|| true` + langkah ringkasan, hasil fmt/clippy tetap terlihat lengkap
       # di job summary tanpa anotasi palsu.
-      - name: cargo fmt --check
+      - name: cargo fmt --check (memblokir)
         run: |
           if cargo fmt --all -- --check > /tmp/fmt.log 2>&1; then
             echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
@@ -261,14 +266,15 @@ jobs:
             # berkas .rs), jadi keduanya dilaporkan.
             POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
             BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
-            echo "::warning::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat (tidak memblokir)"
+            echo "::error::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat — jalankan 'cargo fmt --all' atau workflow 'format'"
             {
-              echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
+              echo "### ✘ cargo fmt — ada berkas belum diformat (memblokir)"
               echo '```'
               head -n 60 /tmp/fmt.log
               echo '```'
-              echo "Jalankan \`cargo fmt --all\`."
+              echo "Jalankan \`cargo fmt --all\`, atau workflow **format** bila tanpa Rust."
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
 
       # `-D warnings` sengaja tidak dipakai (lihat catatan di blok `env:`); peringatan
@@ -297,7 +303,7 @@ jobs:
           exit 0
 
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
-  # fmt/clippy tetap penasihat (lihat job `lint`), tetapi advisory RUSTSEC tidak:
+  # clippy tetap penasihat dan `fmt` sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
   # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
   # sendiri rapi. Tanpa job ini, `Cargo.lock` hanya diperiksa secara manual sesekali,
   # dan "tidak ada advisory" menjadi klaim yang tidak diverifikasi.
