@@ -26,6 +26,13 @@ mengubah cara pakai.
   4,5:1 yang ditemukan axe-core pada keenam halaman. Diganti `#66727f` dan `#8a5900`
   (4,58–5,35:1). `make kontras` menjaga pasangan warna lain tanpa memerlukan peramban.
 
+### Changed
+
+- Proteksi `main` kini memakai ruleset **`proteksi-main`** dengan **0 persetujuan** (sebelumnya
+  1). Di repo satu orang, GitHub melarang menyetujui PR sendiri, sehingga syarat 1 persetujuan
+  membuat setiap PR mustahil digabung. PR wajib, tujuh check wajib, larangan force-push, dan
+  larangan hapus branch tetap berlaku. Alasan lengkapnya di `CONTRIBUTING.md` §8.
+
 ### Added
 
 - **Lembar kerja pilot** (`docs/19-lembar-kerja-pilot.md`): urutan kerja, anonimisasi, aturan
