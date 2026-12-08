@@ -1,0 +1,10 @@
+# Pustaka untuk pemeriksaan aksesibilitas (job CI `aksesibilitas (axe-core)`).
+#
+# Dipisahkan dari `tools/requirements.txt` supaya pengguna yang hanya ingin membangun
+# dataset atau pratinjau tidak memasang Chromium (~150 MB) tanpa perlu.
+#
+# Versi dikunci persis: `playwright` mengikat versi peramban yang diunduh
+# (`python3 -m playwright install chromium`), dan angka aksesibilitas yang berubah hanya
+# karena pustaka berganti versi tidak bisa dibandingkan antar-rilis.
+axe-playwright-python==0.1.10
+playwright==1.65.3

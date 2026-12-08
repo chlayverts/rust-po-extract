@@ -329,6 +329,127 @@ jobs:
           fi
 
   # ---------------------------------------------------------------------------
+  # Aksesibilitas (axe-core, WCAG 2.0/2.1 A & AA) pada halaman yang benar-benar dirender.
+  #
+  # Uji lain menjawab "benarkah datanya"; job ini menjawab "bisakah halaman ini dipakai oleh
+  # orang yang memakai pembaca layar atau hanya papan tunas". Yang dicek mesin: teks alternatif,
+  # label formulir, kontras, peran ARIA, urutan judul, bahasa halaman. Yang tidak bisa dicek
+  # mesin: apakah alurnya masuk akal — batas itu ditulis di laporan supaya hasil hijau tidak
+  # dibaca sebagai "sudah aksesibel sepenuhnya".
+  #
+  # Yang memblokir hanya dampak `serious` dan `critical`; `moderate`/`minor` dilaporkan tanpa
+  # menggagalkan karena keduanya sering berupa saran struktural, bukan halangan.
+  # ---------------------------------------------------------------------------
+  aksesibilitas:
+    name: aksesibilitas (axe-core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Chromium headless + axe-core
+        run: |
+          python3 -m pip install --quiet -r tools/requirements-a11y.txt
+          python3 -m playwright install --with-deps chromium
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      - name: Periksa aksesibilitas
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/a11y/app.db
+          UPLOAD_DIR: /tmp/a11y/uploads
+          BIND_ADDR: 127.0.0.1:3212
+          PO_PASSWORD: aksesibilitas-123
+        run: |
+          mkdir -p /tmp/a11y
+          python3 tools/demo/aksesibilitas.py --keluar /tmp/a11y/laporan.json 2>&1 | tee /tmp/a11y/log.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Aksesibilitas (axe-core, WCAG 2.0/2.1 A & AA)"
+            echo '```'
+            grep -E "^/|^  |^✔|^✘|halaman ·" /tmp/a11y/log.txt 2>/dev/null | head -n 80 || echo "(log tidak tersedia)"
+            echo '```'
+            echo ""
+            echo "> Diperiksa mesin saja. Alur yang masuk akal dan urutan fokus nyata tetap butuh manusia."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah laporan aksesibilitas
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: aksesibilitas
+          path: /tmp/a11y/laporan.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
+  # Kinerja inti domain — p50/p95/p99.
+  #
+  # Job ini tidak menjawab "benarkah hasilnya" (itu tugas 389 tes) melainkan "berapa lama, dan
+  # apakah angkanya memburuk". Yang diukur hanya bagian milik kita: deserialisasi JSON,
+  # normalisasi, validasi V1–V8, dan skoring. LLM, Tesseract, dan SQLite sengaja di luar
+  # lingkup: angkanya milik pihak ketiga dan tidak bisa diperbaiki dari repo ini.
+  #
+  # Ambangnya sengaja longgar (p95 ≤ 25 ms untuk 40 item, terukur biasanya di bawah 1 ms).
+  # Tujuannya menangkap kemunduran besar, bukan membedakan 0,2 ms vs 0,3 ms di runner yang
+  # sedang sibuk — uji kinerja yang gagal acak lebih buruk daripada tidak ada uji kinerja.
+  # ---------------------------------------------------------------------------
+  kinerja:
+    name: kinerja p50/p95 (inti domain)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Ukur kinerja
+        run: |
+          cargo run --quiet --release -p po-core --bin perf -- \
+            --iterasi 2000 --item 40 --json /tmp/perf.json 2>&1 | tee /tmp/perf.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Kinerja inti domain (p50/p95/p99)"
+            echo '```'
+            cat /tmp/perf.txt 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+            if [ -f /tmp/perf.json ]; then
+              echo '```json'
+              cat /tmp/perf.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah angka kinerja
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-kinerja
+          path: /tmp/perf.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
   # SBOM (CycloneDX) — inventaris dependensi yang bisa diarsipkan.
   #
   # `cargo audit` menjawab "ada kerentanan?", `cargo deny` menjawab "lisensi sesuai kebijakan?",

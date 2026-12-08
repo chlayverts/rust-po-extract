@@ -897,3 +897,15 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   dan tanpa jaringan. `tools/ci/cek_sbom.py` memeriksa bentuknya sebelum diunggah; artefak
   disimpan 90 hari. Perannya dijelaskan di `SECURITY.md`: audit menjawab *kerentanan*,
   deny menjawab *kebijakan*, SBOM menjawab *isi*.
+
+## 2026-12-08 — Tier 3 lanjutan: kinerja & aksesibilitas
+
+- **`make perf`** — biner `crates/po-core/src/bin/perf.rs`: p50/p95/p99 per tahap
+  (deserialisasi, normalisasi, validasi V1–V8, skoring) pada dokumen 40 item, plus anggaran
+  p95 yang membuat kemunduran besar langsung gagal. Job CI `kinerja p50/p95 (inti domain)`.
+- **`make a11y`** — `tools/demo/aksesibilitas.py`: axe-core (WCAG 2.0/2.1 A & AA) pada
+  `/login`, `/`, `/upload`, `/po`, `/po/:id`, `/po/:id/review`, memakai Chromium headless yang
+  sudah dipakai job tangkapan layar. Hanya `serious`/`critical` yang memblokir; laporan JSON
+  disimpan sebagai artefak. `make a11y-test` (self-test tanpa peramban) masuk `verify-all`.
+- Keduanya menutup celah yang sama: selama ini semua uji menjawab "benarkah hasilnya?",
+  tidak ada yang menjawab "berapa lama?" dan "bisakah dipakai?".

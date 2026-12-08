@@ -60,6 +60,16 @@ Wilcoxon berpasangan). Kolom "Percobaan" pada tabel `comparison.md` juga dapat d
 grafik dengan `make d4-grafik` — grafik dibuat **dari** laporan Rust, bukan dihitung ulang,
 supaya gambar dan tabel di naskah tidak mungkin berbeda.
 
+### 2b. Dua pengukuran yang bukan akurasi
+
+| Alat | Menjawab | Batas yang harus disebut di naskah |
+|---|---|---|
+| `make perf` (biner `perf` di `po-core`) | berapa lama bagian **milik kita**: deserialisasi JSON, normalisasi, validasi V1–V8, skoring — p50/p95/p99 | LLM, Tesseract, dan SQLite sengaja di luar lingkup; angkanya milik pihak ketiga |
+| `make a11y` (`tools/demo/aksesibilitas.py`) | pelanggaran WCAG 2.0/2.1 A & AA yang **bisa dideteksi mesin** (axe-core): teks alternatif, label formulir, kontras, peran ARIA, bahasa halaman | bukan bukti "sudah aksesibel"; alur yang masuk akal dan urutan fokus nyata tetap butuh manusia |
+
+Keduanya dijalankan pada setiap push (`kinerja p50/p95` dan `aksesibilitas (axe-core)` di CI),
+sehingga angkanya punya tanggal dan commit — bukan hasil satu kali ukur yang tidak bisa diulang.
+
 ## 3. Metrik
 
 Per field (bukan hanya per dokumen):

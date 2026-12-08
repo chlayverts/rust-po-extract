@@ -152,7 +152,7 @@ deploy-verify:
 	python3 tools/ci/cek_docker.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate pin sbom
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate a11y-test pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -253,6 +253,11 @@ user:
 .PHONY: pin
 pin:
 	python3 tools/ci/cek_pin.py -v
+
+# Kinerja inti domain: p50/p95/p99 per tahap; gagal bila p95 melewati anggaran.
+.PHONY: perf
+perf:
+	cargo run --release -p po-core --bin perf -- --iterasi 2000 --json /tmp/perf-kinerja.json
 
 # SBOM CycloneDX dari Cargo.lock (tanpa Rust, tanpa jaringan).
 .PHONY: sbom
@@ -401,6 +406,14 @@ bab5-gambar:
 # Pengambilan gambar sungguhan butuh Chromium, jadi hanya dijalankan di CI.
 demo-test:
 	python3 tools/demo/tangkapan_layar.py --self-test
+
+# Aksesibilitas (axe-core). `a11y-test` tidak butuh peramban; `a11y` menyatakan server sendiri.
+.PHONY: a11y a11y-test
+a11y:
+	python3 tools/demo/aksesibilitas.py
+
+a11y-test:
+	python3 tools/demo/aksesibilitas.py --self-test
 
 .PHONY: eval-summary
 eval-summary:

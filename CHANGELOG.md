@@ -19,6 +19,15 @@ mengubah cara pakai.
 - Job **SBOM (CycloneDX)** menghasilkan inventaris dependensi dari `Cargo.lock`
   (302 komponen, purl + checksum SHA-256) dan menyimpannya sebagai artefak 90 hari.
 
+### Added
+
+- **Kinerja terukur**: biner `perf` di `po-core` mengukur deserialisasi, normalisasi, validasi
+  V1–V8, dan skoring dengan p50/p95/p99 (`make perf`), dan menolak berjalan bila p95 melewati
+  anggaran. Job CI `kinerja p50/p95 (inti domain)` menyimpan angkanya sebagai artefak.
+- **Aksesibilitas terukur**: `make a11y` menjalankan axe-core (WCAG 2.0/2.1 A & AA) pada halaman
+  yang benar-benar dirender; hanya dampak `serious`/`critical` yang memblokir. Laporan JSON
+  disimpan sebagai artefak, dan batas pemeriksaan otomatis ditulis apa adanya di `docs/06`.
+
 ### Changed
 
 - `cargo fmt --check` dan `cargo clippy -- -D warnings` kini **memblokir** di CI (job
