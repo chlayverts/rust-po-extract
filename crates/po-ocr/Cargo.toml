@@ -4,19 +4,22 @@ description = "Lapisan OCR: Tesseract (opsional) + mesin mock deterministik untu
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [features]
 default = []
 # Aktifkan dengan `cargo build --features tesseract` bila libtesseract tersedia.
 # Sengaja opsional: `cargo test` dan demo luring harus tetap jalan tanpa Tesseract.
-tesseract = ["dep:leptess"]
+tesseract = ["dep:leptess", "dep:tracing"]
 
 [dependencies]
 po-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
+# `tracing` hanya dipakai `tesseract.rs`, yang berada di balik fitur `tesseract`.
+# Tanpa `optional`, cargo melaporkan dependensi tak terpakai pada build bawaan.
+tracing = { workspace = true, optional = true }
 async-trait = "0.1"
 tokio = { version = "1", features = ["process", "fs", "rt", "time"] }
 leptess = { version = "0.14", optional = true }

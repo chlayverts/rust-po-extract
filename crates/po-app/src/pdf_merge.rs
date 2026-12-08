@@ -382,7 +382,6 @@ mod tests {
             .expect("startxref ada");
         let sesudah = String::from_utf8_lossy(&pdf[xref_pos + 9..]);
         let offset_xref: usize = sesudah
-            .trim_start()
             .split_whitespace()
             .next()
             .and_then(|s| s.parse().ok())

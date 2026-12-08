@@ -408,7 +408,7 @@ pub async fn run_job(
     };
 
     // 5. Simpan skor per field
-    let rows: Vec<(String, Option<String>, Option<String>, f64, Vec<String>)> = analysis
+    let rows: Vec<po_db::repo::FieldScoreRow> = analysis
         .field_scores
         .iter()
         .map(|(path, score)| {
@@ -820,9 +820,9 @@ TOTAL Rp 2.519.700";
     fn sha256_berbeda_untuk_input_berbeda() {
         assert_ne!(sha256_hex(b"a"), sha256_hex(b"b"));
         // panjang 55 dan 64 menguji padding (batas blok)
-        assert_eq!(sha256_hex(&vec![b'x'; 55]).len(), 64);
-        assert_eq!(sha256_hex(&vec![b'x'; 64]).len(), 64);
-        assert_ne!(sha256_hex(&vec![b'x'; 55]), sha256_hex(&vec![b'x'; 64]));
+        assert_eq!(sha256_hex(&[b'x'; 55]).len(), 64);
+        assert_eq!(sha256_hex(&[b'x'; 64]).len(), 64);
+        assert_ne!(sha256_hex(&[b'x'; 55]), sha256_hex(&[b'x'; 64]));
     }
 
     #[tokio::test]

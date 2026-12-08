@@ -235,10 +235,11 @@ jobs:
   # Urutan ini penting: aturan ditegakkan setelah keadaannya bersih, bukan sebelum —
   # menjadikannya memblokir saat 48 berkas masih menyimpang hanya akan memerahkan semua PR.
   #
-  # `clippy` tetap *penasihat* sampai 73 peringatannya dibereskan. Setelah itu ia dapat
-  # memblokir dengan cara yang sama: bukan dengan menambah `-D warnings` lebih dulu.
+  # `clippy` juga **memblokir** sejak 2026-12-08, setelah 73 peringatannya dibereskan sampai
+  # nol (anotasi CI: "0 baris warning/error"). Urutannya sama seperti fmt: bereskan dulu,
+  # tegakkan kemudian. `-D warnings` baru masuk akal ketika memang tidak ada peringatan.
   lint:
-    name: fmt (wajib) + clippy (penasihat)
+    name: fmt + clippy (wajib)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -279,31 +280,56 @@ jobs:
 
       # `-D warnings` sengaja tidak dipakai (lihat catatan di blok `env:`); peringatan
       # tetap terlihat di log dan diringkas di sini.
-      - name: cargo clippy
+      - name: cargo clippy (memblokir)
         run: |
           set +e
-          cargo clippy --workspace --all-targets --color never > /tmp/clippy.log 2>&1
+          cargo clippy --workspace --all-targets --color never -- -D warnings > /tmp/clippy.log 2>&1
           status=$?
           set -e
           # Anotasi = satu-satunya kanal yang terbaca lewat API (log mentah job tidak
           # selalu dapat diunduh). Tanpa angka ini, "clippy bersih" tetap asumsi.
-          PERINGATAN=$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | grep -cE "^(warning|error)")
+          BERSIH=$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log)
+          PERINGATAN=$(printf '%s\n' "$BERSIH" | grep -cE "^(warning|error)" || true)
+          # Inventaris untuk membereskan 73 peringatan secara bertahap: jenis lint apa,
+          # pesan apa yang berulang, dan berkas mana yang paling banyak. Tanpa ini, yang
+          # diketahui hanya angkanya — bukan pekerjaannya.
+          JENIS=$(printf '%s\n' "$BERSIH" | grep -oE "clippy::[a-z_]+" \
+            | sort | uniq -c | sort -rn | head -n 12 | tr '\n' ' ')
+          PESAN=$(printf '%s\n' "$BERSIH" | grep -E "^warning: " \
+            | sed 's/%/%25/g' | sort | uniq -c | sort -rn | head -n 15 \
+            | awk '{printf "%s%%0A", $0}')
+          BERKAS=$(printf '%s\n' "$BERSIH" | grep -E "^  --> " \
+            | awk '{print $2}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -n 15 \
+            | awk '{printf "%s%%0A", $0}')
+          # Daftar lengkap "berkas:baris — pesan". Ini yang membuat perbaikan bisa
+          # dikerjakan tanpa menebak: tanpa lokasi, yang tersisa hanya nama kategori.
+          DAFTAR=$(printf '%s\n' "$BERSIH" \
+            | awk '/^(warning|error): /{pesan=$0; sub(/^(warning|error): /,"",pesan)} /--> /{for(i=1;i<=NF;i++) if($i=="-->") loc=$(i+1); if(loc!=""){gsub(/%/,"%25",pesan); printf "%s — %s%%0A", loc, pesan; loc=""}}' \
+            | head -c 20000)
           if [ "$status" -eq 0 ]; then
-            echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
+            echo "✔ cargo clippy: bersih (exit 0, -D warnings)" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo clippy: exit 0, ${PERINGATAN} baris warning/error"
+            echo "::notice::jenis lint: ${JENIS:-tidak terbaca}"
+            echo "::notice::pesan berulang:%0A${PESAN:-tidak terbaca}"
+            echo "::notice::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
+            echo "::notice::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
           else
-            echo "::warning::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error (tidak memblokir)"
+            echo "::error::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error — perbaiki atau beri allow beserta alasannya"
+            echo "::warning::jenis lint: ${JENIS:-tidak terbaca}"
+            echo "::warning::pesan berulang:%0A${PESAN:-tidak terbaca}"
+            echo "::warning::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
+            echo "::warning::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
             {
-              echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
+              echo "### ✘ cargo clippy — exit $status (memblokir)"
               echo '```'
               sed -e 's/\x1b\[[0-9;]*m//g' /tmp/clippy.log | head -n 80
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
-          exit 0
 
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
-  # clippy tetap penasihat dan `fmt` sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
+  # fmt & clippy sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
   # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
   # sendiri rapi. Tanpa job ini, `Cargo.lock` hanya diperiksa secara manual sesekali,
   # dan "tidak ada advisory" menjadi klaim yang tidak diverifikasi.

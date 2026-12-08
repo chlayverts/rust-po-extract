@@ -370,7 +370,14 @@ pub async fn set_job_ocr(
     Ok(())
 }
 
+/// Satu baris skor field: (path, nilai mentah, nilai ternormalisasi, keyakinan, flag validasi).
+///
+/// Alias ini membuat tanda tangan `insert_fields` tetap terbaca; tanpa alias, tipe majemuk
+/// sepanjang ini dianggap `clippy::type_complexity` dan lebih sulit ditinjau.
+pub type FieldScoreRow = (String, Option<String>, Option<String>, f64, Vec<String>);
+
 /// Catat keluaran LLM mentah dan metriknya.
+#[allow(clippy::too_many_arguments)] // satu baris tabel = satu argumen
 pub async fn set_job_llm(
     pool: &SqlitePool,
     job_id: i64,
@@ -403,7 +410,7 @@ pub async fn set_job_llm(
 pub async fn insert_fields(
     pool: &SqlitePool,
     job_id: i64,
-    fields: &[(String, Option<String>, Option<String>, f64, Vec<String>)],
+    fields: &[FieldScoreRow],
 ) -> Result<(), DbError> {
     let mut tx = pool.begin().await?;
     for (path, raw, normalized, confidence, flags) in fields {
@@ -503,6 +510,7 @@ pub async fn get_job(pool: &SqlitePool, job_id: i64) -> Result<Option<Extraction
 }
 
 /// Catat koreksi operator (jejak audit: nilai mesin vs nilai final).
+#[allow(clippy::too_many_arguments)] // satu baris tabel = satu argumen
 pub async fn insert_audit(
     pool: &SqlitePool,
     job_id: Option<i64>,
@@ -534,6 +542,7 @@ pub async fn insert_audit(
 /// Varian [`insert_audit`] yang menulis ke transaksi yang sudah dibuka, supaya
 /// perubahan data dan jejak auditnya commit bersama (lihat
 /// [`set_status_with_audit`] dan [`update_po_from_review_with_audit`]).
+#[allow(clippy::too_many_arguments)] // satu baris tabel = satu argumen
 async fn insert_audit_tx(
     tx: &mut sqlx::Transaction<'_, Sqlite>,
     job_id: Option<i64>,

@@ -145,11 +145,7 @@ pub fn alamat_klien(
 
 /// Entri `X-Forwarded-For` paling kanan yang berbentuk alamat IP wajar.
 fn entri_xff_terakhir(xff: &str) -> Option<String> {
-    let kandidat = xff
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .next_back()?;
+    let kandidat = xff.split(',').map(str::trim).rfind(|s| !s.is_empty())?;
     // Bentuk `ip[:port]` (IPv4) atau `[v6]:port`; ambil bagian IP-nya saja.
     let ip = if let Some(rest) = kandidat.strip_prefix('[') {
         rest.split(']').next().unwrap_or(rest)

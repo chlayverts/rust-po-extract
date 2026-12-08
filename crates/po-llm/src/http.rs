@@ -182,11 +182,7 @@ impl LlmProvider for OpenAiProvider {
 /// `build` dipanggil ulang setiap percobaan (`RequestBuilder` tidak bisa dikloning
 /// setelah body di-*stream*). Mengembalikan status akhir + body teks; pemanggil yang
 /// memetakan status menjadi galat.
-async fn send_with_retry<F>(
-    client: &reqwest::Client,
-    options: &LlmOptions,
-    build: F,
-) -> Result<(u16, String), LlmError>
+async fn send_with_retry<F>(options: &LlmOptions, build: F) -> Result<(u16, String), LlmError>
 where
     F: Fn() -> reqwest::RequestBuilder,
 {
@@ -240,7 +236,7 @@ impl OpenAiProvider {
     /// mencampur pengaruh masukan dengan pengaruh kebijakan retry.
     async fn send(&self, body: Value) -> Result<ExtractionOutput, LlmError> {
         let started = std::time::Instant::now();
-        let (status, text) = send_with_retry(&self.client, &self.options, || {
+        let (status, text) = send_with_retry(&self.options, || {
             self.client
                 .post(&self.base_url)
                 .bearer_auth(&self.api_key)
@@ -409,7 +405,7 @@ impl LlmProvider for GeminiProvider {
         let body = self.build_body(ocr_text);
 
         // Retry + timeout yang sama dengan OpenAI (lihat `send_with_retry`).
-        let (status, text) = send_with_retry(&self.client, &self.options, || {
+        let (status, text) = send_with_retry(&self.options, || {
             self.client
                 .post(self.endpoint())
                 .header("x-goog-api-key", &self.api_key)
@@ -457,7 +453,7 @@ impl LlmProvider for GeminiProvider {
         let body = self.build_vision_body(mime, &crate::multimodal::base64_encode(image));
 
         let started = std::time::Instant::now();
-        let (status, text) = send_with_retry(&self.client, &self.options, || {
+        let (status, text) = send_with_retry(&self.options, || {
             self.client
                 .post(self.endpoint())
                 .header("x-goog-api-key", &self.api_key)
@@ -669,7 +665,7 @@ mod tests {
         };
         let url = format!("http://{addr}/uji");
         let started = std::time::Instant::now();
-        let hasil = send_with_retry(&client, &options, || client.post(&url)).await;
+        let hasil = send_with_retry(&options, || client.post(&url)).await;
 
         let err = hasil.expect_err("permintaan tanpa jawaban harus gagal");
         assert!(
@@ -692,8 +688,7 @@ mod tests {
             max_retries: 0,
             ..LlmOptions::default()
         };
-        let hasil =
-            send_with_retry(&client, &options, || client.post("http://127.0.0.1:1/uji")).await;
+        let hasil = send_with_retry(&options, || client.post("http://127.0.0.1:1/uji")).await;
         assert!(matches!(hasil, Err(LlmError::Network(_))));
     }
 

@@ -216,11 +216,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ambang_text_layer_konsisten_dengan_pipeline() {
-        // Ambang text-layer tidak boleh lebih kecil dari ambang "teks layak" pipeline,
-        // agar PDF yang text layer-nya sangat tipis tetap dirasterisasi (bukan dianggap
-        // selesai lalu gagal di tahap validasi).
-        assert!(MIN_TEXT_LAYER_CHARS >= crate::MIN_USABLE_CHARS);
-    }
+    // Ambang text-layer tidak boleh lebih kecil dari ambang "teks layak" pipeline, agar PDF
+    // yang text layer-nya sangat tipis tetap dirasterisasi (bukan dianggap selesai lalu gagal
+    // di tahap validasi). Ditegakkan sebagai **const assertion**: kedua nilai adalah konstanta,
+    // sehingga `assert!` di dalam uji hanya memeriksa hal yang sudah pasti pada waktu kompilasi.
+    const _: () = assert!(MIN_TEXT_LAYER_CHARS >= crate::MIN_USABLE_CHARS);
 }

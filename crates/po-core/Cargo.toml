@@ -4,6 +4,7 @@ description = "Domain model, normalisasi, validasi, dan skoring kepercayaan untu
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 # CATATAN: `po-core` **tidak** boleh bergantung pada `po-ocr`.
@@ -18,4 +19,3 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
-thiserror.workspace = true

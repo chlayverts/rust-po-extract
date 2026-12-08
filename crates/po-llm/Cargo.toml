@@ -4,6 +4,7 @@ description = "Abstraksi penyedia LLM untuk ekstraksi PO: OpenAI, Gemini, Groq, 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 po-core.workspace = true

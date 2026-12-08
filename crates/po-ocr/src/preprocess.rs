@@ -326,7 +326,7 @@ fn inflate(data: &[u8], expected_len: usize) -> Result<Vec<u8>, OcrError> {
     if data[0] & 0x0F != 8 {
         return Err(OcrError::Unsupported("bukan aliran deflate".into()));
     }
-    if (data[0] as u16 * 256 + data[1] as u16) % 31 != 0 {
+    if !(data[0] as u16 * 256 + data[1] as u16).is_multiple_of(31) {
         return Err(OcrError::Unsupported(
             "header zlib rusak (checksum header)".into(),
         ));
@@ -483,9 +483,9 @@ impl Huffman {
     /// Baca satu simbol dari aliran bit.
     fn decode(&self, br: &mut BitReader<'_>) -> Result<u16, OcrError> {
         let mut code = 0u32;
-        for len in 1..=self.max_len {
+        for kode in self.by_len.iter().take(self.max_len + 1).skip(1) {
             code = (code << 1) | br.bits(1)?;
-            for &(c, sym) in &self.by_len[len] {
+            for &(c, sym) in kode {
                 if c == code {
                     return Ok(sym);
                 }
@@ -561,11 +561,11 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman), OcrError
             }
             17 => {
                 let repeat = br.bits(3)? as usize + 3;
-                lengths.extend(std::iter::repeat(0).take(repeat));
+                lengths.extend(std::iter::repeat_n(0, repeat));
             }
             18 => {
                 let repeat = br.bits(7)? as usize + 11;
-                lengths.extend(std::iter::repeat(0).take(repeat));
+                lengths.extend(std::iter::repeat_n(0, repeat));
             }
             other => {
                 return Err(OcrError::Unsupported(format!(
@@ -714,8 +714,8 @@ pub fn otsu_threshold(g: &Gray) -> u8 {
     let mut sum_bg = 0.0;
     let mut best_t = 127u8;
     let mut best_var = -1.0;
-    for t in 0..256 {
-        w_bg += hist[t];
+    for (t, &h) in hist.iter().enumerate() {
+        w_bg += h;
         if w_bg == 0.0 {
             continue;
         }
@@ -723,7 +723,7 @@ pub fn otsu_threshold(g: &Gray) -> u8 {
         if w_fg == 0.0 {
             break;
         }
-        sum_bg += t as f64 * hist[t];
+        sum_bg += t as f64 * h;
         let mean_bg = sum_bg / w_bg;
         let mean_fg = (sum_all - sum_bg) / w_fg;
         let var = w_bg * w_fg * (mean_bg - mean_fg).powi(2);
@@ -884,7 +884,7 @@ pub fn resize(g: &Gray, new_w: u32, new_h: u32) -> Gray {
                     n += 1;
                 }
             }
-            pixels.push(if n == 0 { 255 } else { (sum / n) as u8 });
+            pixels.push(sum.checked_div(n).map_or(255, |v| v as u8));
         }
     }
     Gray {
@@ -1013,7 +1013,7 @@ mod tests {
     #[test]
     fn otsu_memisahkan_dua_puncak() {
         let mut px = vec![10u8; 100];
-        px.extend(std::iter::repeat(200u8).take(100));
+        px.extend(std::iter::repeat_n(200u8, 100));
         let g = Gray::new(200, 1, px).unwrap();
         let t = otsu_threshold(&g);
         assert!(

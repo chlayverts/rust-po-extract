@@ -27,7 +27,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Context;
 use po_ocr::pdf;
 use po_ocr::preprocess;
 

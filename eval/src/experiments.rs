@@ -156,6 +156,9 @@ impl RunResult {
     /// Rentang skor dokumen dalam bentuk siap cetak (`"0.871 – 1.000"`), atau `None`
     /// bila tidak ada skor sama sekali. Dipakai laporan agar tidak ada yang perlu
     /// menebak rentangnya.
+    ///
+    /// Dipakai uji; `clippy` tanpa target uji menganggapnya mati, jadi diperbolehkan eksplisit.
+    #[allow(dead_code)]
     pub fn score_range(&self) -> Option<String> {
         match (self.score_min, self.score_max) {
             (Some(a), Some(b)) => Some(format!("{a:.3} – {b:.3}")),
@@ -526,8 +529,7 @@ pub fn run_dir(base: &Path, config: &RunConfig) -> PathBuf {
 pub fn write_outputs(dir: &Path, manifest: &Manifest, rows: &[RunResult]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
 
-    let json = serde_json::to_string_pretty(manifest)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let json = serde_json::to_string_pretty(manifest).map_err(std::io::Error::other)?;
     std::fs::write(dir.join("manifest.json"), json)?;
 
     let mut md = String::new();
@@ -774,7 +776,7 @@ mod tests {
         // Kolom yang selalu muncul tetapi selalu "—" membuat tabel lebih ramai tanpa
         // informasi; kolom yang muncul tanpa header akan menggeser semua sel.
         let tanpa = hasil("a", 0.9, 5, 0);
-        let md = comparison_table(&[tanpa.clone()]);
+        let md = comparison_table(std::slice::from_ref(&tanpa));
         assert!(
             !md.contains("mendesak"),
             "kolom prioritas tidak relevan: {md}"

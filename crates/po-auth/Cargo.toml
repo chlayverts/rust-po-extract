@@ -4,6 +4,7 @@ description = "Autentikasi sesi (argon2id) dan otorisasi berbasis peran"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 po-db.workspace = true

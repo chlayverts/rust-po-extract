@@ -366,12 +366,13 @@ yang dipasang karena "sepertinya sudah".
 | Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
 | `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
 | `cargo fmt --check` bersih | job `lint` → **memblokir**; anotasi `cargo fmt: bersih (0 berkas perlu diformat)` | ✅ **bersih** sejak 2026-12-08: 48 berkas diformat lewat workflow `format` (PR #16), lalu job dijadikan memblokir |
-| `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
+| `cargo clippy -D warnings` bersih | job `lint` → **memblokir**; anotasi `cargo clippy: exit 0, 0 baris warning/error` | ✅ **0 peringatan** sejak 2026-12-08 (dari 73), lalu job dijadikan memblokir dengan `-D warnings` |
 | `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
 
-> **Status aturan ini (2026-12-08):** `fmt` sudah **memblokir** — pohonnya bersih lebih dulu,
-> baru aturannya ditegakkan. `clippy` masih *penasihat* karena satu peringatan baru di
-> toolchain Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
+> **Status aturan ini (2026-12-08):** `fmt` **dan** `clippy` sama-sama memblokir, dan keduanya
+> menjadi memblokir **setelah** keadaannya bersih — fmt: 48 berkas → 0; clippy: 73 peringatan
+> → 0. Urutan itu disengaja: aturan yang ditegakkan sebelum bersih hanya akan memerahkan semua
+> PR, lalu orang mematikan aturannya.
 >
 > Konsekuensinya diukur, bukan diasumsikan: pada 2026-12-07 clippy keluar dengan **73 baris
 > peringatan**, dan `cargo fmt --check` melaporkan **48 dari 55 berkas** belum sesuai format
