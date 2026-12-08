@@ -365,13 +365,13 @@ yang dipasang karena "sepertinya sudah".
 | Tidak ada API key di kode | `make deploy-verify` + `cargo run -p po-app -- doctor` memeriksa `env` | ✅ terverifikasi |
 | Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
 | `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
-| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas (M potongan) belum diformat` | ⚠️ **belum bersih** (2026-12-07): **48 dari 55 berkas `.rs`** punya potongan berbeda (290 potongan). Perbaikannya lewat workflow `format` (`.github/workflows/format.yml`), bukan ketikan tangan |
+| `cargo fmt --check` bersih | job `lint` → **memblokir**; anotasi `cargo fmt: bersih (0 berkas perlu diformat)` | ✅ **bersih** sejak 2026-12-08: 48 berkas diformat lewat workflow `format` (PR #16), lalu job dijadikan memblokir |
 | `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
 | `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
 
-> **Mengapa `clippy` tidak dijalankan dengan `-D warnings`?** Job `lint` bersifat *penasihat*:
-> ia melaporkan, tidak memblokir. Alasannya praktis — satu peringatan baru di toolchain
-> Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
+> **Status aturan ini (2026-12-08):** `fmt` sudah **memblokir** — pohonnya bersih lebih dulu,
+> baru aturannya ditegakkan. `clippy` masih *penasihat* karena satu peringatan baru di
+> toolchain Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
 >
 > Konsekuensinya diukur, bukan diasumsikan: pada 2026-12-07 clippy keluar dengan **73 baris
 > peringatan**, dan `cargo fmt --check` melaporkan **48 dari 55 berkas** belum sesuai format

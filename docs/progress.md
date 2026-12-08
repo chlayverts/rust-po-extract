@@ -864,3 +864,12 @@ bukan dengan melonggarkan kebijakan.
 Angka `fmt` itu menjelaskan mengapa job ini dulu "penasihat": bukan karena satu-dua berkas,
 tetapi karena hampir seluruh pohon. Menjadikannya memblokir tanpa membereskan format lebih
 dulu hanya akan memerahkan semua PR.
+
+## 2026-12-08 — format ditegakkan, bukan hanya dilaporkan
+
+- Workflow `format` dijalankan sungguhan: 48 berkas (290 potongan) diformat, dibuktikan bersih
+  oleh `cargo fmt --all -- --check` di run yang sama → PR #16.
+- Run pertama gagal di langkah `push` (`--force-with-lease` stale). Diperbaiki di PR #17:
+  `--force` + anotasi galat. Pelajarannya: alat baru harus dipakai sekali sebelum dipercaya.
+- Job `lint` dipecah bobotnya: **fmt memblokir**, clippy masih penasihat (73 peringatan).
+  Urutannya sengaja: bersihkan dulu, tegakkan kemudian.
