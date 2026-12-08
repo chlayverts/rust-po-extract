@@ -67,3 +67,9 @@ lcov.info
 *.profraw
 /coverage
 deny.log
+
+# Keluaran SBOM (dibuat ulang oleh CI)
+sbom.cdx.json
+
+# Laporan aksesibilitas hasil CI (artefak, bukan sumber)
+docs/bab5/aksesibilitas.json

@@ -152,7 +152,7 @@ deploy-verify:
 	python3 tools/ci/cek_docker.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate a11y-test kontras d4-cek-test pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -249,6 +249,26 @@ user:
 		--name "$${NAME:-Administrator}" \
 		--role "$${ROLE:-admin}"
 
+# Kontras warna teks vs latar (WCAG AA 4,5:1) tanpa peramban — cepat, jalan sebelum PR.
+.PHONY: kontras
+kontras:
+	python3 tools/ci/cek_kontras.py
+
+# Rantai pasok CI: seluruh `uses:` wajib menunjuk commit SHA (kecuali yang didokumentasikan).
+.PHONY: pin
+pin:
+	python3 tools/ci/cek_pin.py -v
+
+# Kinerja inti domain: p50/p95/p99 per tahap; gagal bila p95 melewati anggaran.
+.PHONY: perf
+perf:
+	cargo run --release -p po-core --bin perf -- --iterasi 2000 --json /tmp/perf-kinerja.json
+
+# SBOM CycloneDX dari Cargo.lock (tanpa Rust, tanpa jaringan).
+.PHONY: sbom
+sbom:
+	python3 tools/ci/sbom.py
+
 # Kontrak JSON API: validitas spesifikasi + kecocokan dengan rute yang terpasang.
 # Dijalankan juga oleh `make verify-all`, sehingga rute baru tidak bisa ditambahkan
 # tanpa memperbarui `api/openapi.yaml`.
@@ -341,7 +361,7 @@ eval-compare:
 # ---------------------------------------------------------------- D4 (pengguna)
 # Angka D4 berasal dari manusia, jadi tidak ditempatkan di biner `eval`: alat ini membaca
 # CSV yang diisi tangan lalu menghasilkan Markdown + grafik untuk BAB 5.
-.PHONY: d4-contoh d4-sus d4-waktu d4-grafik d4-test
+.PHONY: d4-contoh d4-sus d4-waktu d4-grafik d4-test d4-cek d4-cek-test
 d4-contoh:
 	python3 tools/eval/d4_pengguna.py contoh --out eval/d4
 
@@ -356,6 +376,13 @@ d4-grafik:
 
 d4-test:
 	python3 tools/eval/d4_pengguna.py --self-test
+
+# Periksa bentuk CSV SEBELUM dihitung: sel kosong, nilai di luar skala, PO tanpa pasangan.
+d4-cek:
+	python3 tools/eval/cek_d4.py
+
+d4-cek-test:
+	python3 tools/eval/cek_d4.py --self-test
 
 # Bahan BAB 4-5. Dibangkitkan dari keluaran nyata `eval`, bukan diketik tangan:
 # angka di skripsi harus bisa dilacak sampai metrics.csv/manifest.json-nya.
@@ -391,6 +418,14 @@ bab5-gambar:
 # Pengambilan gambar sungguhan butuh Chromium, jadi hanya dijalankan di CI.
 demo-test:
 	python3 tools/demo/tangkapan_layar.py --self-test
+
+# Aksesibilitas (axe-core). `a11y-test` tidak butuh peramban; `a11y` menyatakan server sendiri.
+.PHONY: a11y a11y-test
+a11y:
+	python3 tools/demo/aksesibilitas.py
+
+a11y-test:
+	python3 tools/demo/aksesibilitas.py --self-test
 
 .PHONY: eval-summary
 eval-summary:

@@ -887,3 +887,33 @@ Dua kesalahan yang ditemukan CI dan diperbaiki di saat itu juga (bukan dibiarkan
 - `dirusak` dihapus dari struct padahal masih dipakai pembangun uji.
 
 Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
+
+## 2026-12-08 — Tier 3 (dua item pertama)
+
+- **Pin action ke SHA**: 38 rujukan `uses:` di 3 workflow dipin; `tools/ci/cek_pin.py`
+  menolak tag yang belum dipin dan mendokumentasikan satu pengecualian
+  (`dtolnay/rust-toolchain`, karena nama ref adalah data). Masuk `make verify-all`.
+- **SBOM CycloneDX 1.5** dari `Cargo.lock`: 302 komponen, 295 berhash SHA-256, tanpa toolchain
+  dan tanpa jaringan. `tools/ci/cek_sbom.py` memeriksa bentuknya sebelum diunggah; artefak
+  disimpan 90 hari. Perannya dijelaskan di `SECURITY.md`: audit menjawab *kerentanan*,
+  deny menjawab *kebijakan*, SBOM menjawab *isi*.
+
+## 2026-12-08 — Tier 3 lanjutan: kinerja & aksesibilitas
+
+- **`make perf`** — biner `crates/po-core/src/bin/perf.rs`: p50/p95/p99 per tahap
+  (deserialisasi, normalisasi, validasi V1–V8, skoring) pada dokumen 40 item, plus anggaran
+  p95 yang membuat kemunduran besar langsung gagal. Job CI `kinerja p50/p95 (inti domain)`.
+- **`make a11y`** — `tools/demo/aksesibilitas.py`: axe-core (WCAG 2.0/2.1 A & AA) pada
+  `/login`, `/`, `/upload`, `/po`, `/po/:id`, `/po/:id/review`, memakai Chromium headless yang
+  sudah dipakai job tangkapan layar. Hanya `serious`/`critical` yang memblokir; laporan JSON
+  disimpan sebagai artefak. `make a11y-test` (self-test tanpa peramban) masuk `verify-all`.
+- Keduanya menutup celah yang sama: selama ini semua uji menjawab "benarkah hasilnya?",
+  tidak ada yang menjawab "berapa lama?" dan "bisakah dipakai?".
+
+## 2026-12-08 — Lembar kerja pilot + pemeriksa CSV D4
+
+- `docs/19-lembar-kerja-pilot.md`: prosedur 7 langkah (izin → anonimisasi → ground truth →
+  waktu → SUS → hitung → tempel), termasuk hal yang harus ditulis apa adanya di naskah.
+- `make d4-cek` (`tools/eval/cek_d4.py`): memeriksa bentuk `sus.csv` dan `waktu.csv` sebelum
+  dihitung; khusus menolak PO yang hanya punya satu kondisi, karena uji berpasangan akan
+  membuangnya tanpa pemberitahuan. `d4-cek-test` masuk `make verify-all`.

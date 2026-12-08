@@ -45,7 +45,7 @@ jobs:
     name: build + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
       # memasang komponen yang tercantum di sana.
@@ -53,7 +53,7 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Versi toolchain
         run: cargo --version && rustc --version
@@ -142,7 +142,7 @@ jobs:
       # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
       # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
       # bukan karena kodenya salah.
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - name: Bangun dataset sintetis
@@ -208,7 +208,7 @@ jobs:
       # (blob storage terpisah), sedangkan artefak bisa.
       - name: Unggah log test
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cargo-test-log
           path: |
@@ -223,7 +223,7 @@ jobs:
       # eval sendiri sudah terlihat dari langkah yang merah.
       - name: Unggah laporan evaluasi
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: eval-report
           path: /tmp/eval-ci
@@ -242,13 +242,13 @@ jobs:
     name: fmt + clippy (wajib)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Langkah ini melaporkan, bukan menggagalkan job. Sebelumnya dipakai
       # `continue-on-error: true`; masalahnya, GitHub tetap menempelkan anotasi
@@ -267,7 +267,13 @@ jobs:
             # berkas .rs), jadi keduanya dilaporkan.
             POTONGAN=$(grep -c "^Diff in " /tmp/fmt.log || true)
             BERKAS=$(grep -oE "^Diff in [^:]+" /tmp/fmt.log | sort -u | wc -l)
+            # Lokasi tiap potongan, sebagai anotasi. Hanya ini yang terbaca lewat API dari
+            # luar: log mentah job tidak selalu dapat diunduh, sedangkan "berkas mana"
+            # adalah satu-satunya informasi yang dibutuhkan untuk memperbaikinya.
+            LOKASI=$(grep -oE "^Diff in [^:]+:[0-9]+" /tmp/fmt.log | head -n 25 \
+              | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error::cargo fmt: ${BERKAS} berkas (${POTONGAN} potongan) belum diformat — jalankan 'cargo fmt --all' atau workflow 'format'"
+            echo "::error::lokasi diff fmt:%0A${LOKASI:-tidak terbaca}"
             {
               echo "### ✘ cargo fmt — ada berkas belum diformat (memblokir)"
               echo '```'
@@ -328,6 +334,180 @@ jobs:
             exit 1
           fi
 
+  # ---------------------------------------------------------------------------
+  # Aksesibilitas (axe-core, WCAG 2.0/2.1 A & AA) pada halaman yang benar-benar dirender.
+  #
+  # Uji lain menjawab "benarkah datanya"; job ini menjawab "bisakah halaman ini dipakai oleh
+  # orang yang memakai pembaca layar atau hanya papan tunas". Yang dicek mesin: teks alternatif,
+  # label formulir, kontras, peran ARIA, urutan judul, bahasa halaman. Yang tidak bisa dicek
+  # mesin: apakah alurnya masuk akal — batas itu ditulis di laporan supaya hasil hijau tidak
+  # dibaca sebagai "sudah aksesibel sepenuhnya".
+  #
+  # Yang memblokir hanya dampak `serious` dan `critical`; `moderate`/`minor` dilaporkan tanpa
+  # menggagalkan karena keduanya sering berupa saran struktural, bukan halangan.
+  # ---------------------------------------------------------------------------
+  aksesibilitas:
+    name: aksesibilitas (axe-core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Chromium headless + axe-core
+        run: |
+          python3 -m pip install --quiet -r tools/requirements-a11y.txt
+          python3 -m playwright install --with-deps chromium
+
+      - name: Bangun biner po-app
+        run: cargo build -p po-app --bin po-app
+
+      - name: Periksa aksesibilitas
+        env:
+          OCR_ENGINE: mock
+          LLM_PROVIDER: mock
+          DATABASE_URL: sqlite:///tmp/a11y/app.db
+          UPLOAD_DIR: /tmp/a11y/uploads
+          BIND_ADDR: 127.0.0.1:3212
+          PO_PASSWORD: aksesibilitas-123
+        run: |
+          mkdir -p /tmp/a11y
+          python3 tools/demo/aksesibilitas.py --keluar /tmp/a11y/laporan.json 2>&1 | tee /tmp/a11y/log.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Aksesibilitas (axe-core, WCAG 2.0/2.1 A & AA)"
+            echo '```'
+            grep -E "^/|^  |^✔|^✘|halaman ·" /tmp/a11y/log.txt 2>/dev/null | head -n 80 || echo "(log tidak tersedia)"
+            echo '```'
+            echo ""
+            echo "> Diperiksa mesin saja. Alur yang masuk akal dan urutan fokus nyata tetap butuh manusia."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Anotasi = kanal yang terbaca lewat API; ringkasan langkah dan log mentah tidak.
+          if [ -f /tmp/a11y/log.txt ]; then
+            # Baris aturan **dan** baris `↳ <selector>` ikut disertakan: tanpa selector, perbaikan
+            # hanya bisa ditebak (mis. "kontras kurang" — di mana?).
+            RINGKAS=$(grep -E "^/|^  |halaman ·" /tmp/a11y/log.txt \
+              | sed 's/%/%25/g' | awk 'NF{printf "%s%%0A", $0}' | head -c 3200)
+            echo "::notice::aksesibilitis axe-core — aturan dilanggar per halaman:%0A${RINGKAS:-tidak ada pelanggaran tercatat}"
+          else
+            echo "::warning::log aksesibilitas tidak dihasilkan"
+          fi
+
+      - name: Unggah laporan aksesibilitas
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: aksesibilitas
+          path: /tmp/a11y/laporan.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
+  # Kinerja inti domain — p50/p95/p99.
+  #
+  # Job ini tidak menjawab "benarkah hasilnya" (itu tugas 389 tes) melainkan "berapa lama, dan
+  # apakah angkanya memburuk". Yang diukur hanya bagian milik kita: deserialisasi JSON,
+  # normalisasi, validasi V1–V8, dan skoring. LLM, Tesseract, dan SQLite sengaja di luar
+  # lingkup: angkanya milik pihak ketiga dan tidak bisa diperbaiki dari repo ini.
+  #
+  # Ambangnya sengaja longgar (p95 ≤ 25 ms untuk 40 item, terukur biasanya di bawah 1 ms).
+  # Tujuannya menangkap kemunduran besar, bukan membedakan 0,2 ms vs 0,3 ms di runner yang
+  # sedang sibuk — uji kinerja yang gagal acak lebih buruk daripada tidak ada uji kinerja.
+  # ---------------------------------------------------------------------------
+  kinerja:
+    name: kinerja p50/p95 (inti domain)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Ukur kinerja
+        run: |
+          cargo run --quiet --release -p po-core --bin perf -- \
+            --iterasi 2000 --item 40 --json /tmp/perf.json 2>&1 | tee /tmp/perf.txt
+
+      - name: Ringkas hasil
+        if: always()
+        run: |
+          {
+            echo "### Kinerja inti domain (p50/p95/p99)"
+            echo '```'
+            cat /tmp/perf.txt 2>/dev/null || echo "(log tidak tersedia)"
+            echo '```'
+            if [ -f /tmp/perf.json ]; then
+              echo '```json'
+              cat /tmp/perf.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Artefak hanya bisa diunduh lewat penyimpanan objek yang tidak selalu terjangkau;
+          # anotasi selalu terbaca lewat API. Tanpa ini, angka kinerja hanya hidup di ringkasan
+          # langkah — tempat yang tidak bisa dikutip dari luar.
+          if [ -f /tmp/perf.txt ]; then
+            ANGKA=$(sed 's/%/%25/g' /tmp/perf.txt | awk 'NF{printf "%s%%0A", $0}')
+            echo "::notice::kinerja inti domain (p50/p95/p99):%0A${ANGKA}"
+          else
+            echo "::warning::angka kinerja tidak dihasilkan — periksa langkah sebelumnya"
+          fi
+
+      - name: Unggah angka kinerja
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-kinerja
+          path: /tmp/perf.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
+  # SBOM (CycloneDX) — inventaris dependensi yang bisa diarsipkan.
+  #
+  # `cargo audit` menjawab "ada kerentanan?", `cargo deny` menjawab "lisensi sesuai kebijakan?",
+  # tetapi keduanya tidak menjawab "versi 0.1.0 ini dibangun dari isi apa saja?" — pertanyaan
+  # yang muncul saat menyerahkan aplikasi ke pihak lain atau saat menyusun lampiran skripsi.
+  #
+  # Dibuat dari `Cargo.lock` dengan Python: tanpa toolchain, tanpa jaringan, dan hasilnya
+  # deterministik (kecuali timestamp), sehingga bisa diperiksa ulang siapa pun.
+  # ---------------------------------------------------------------------------
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Hasilkan & periksa SBOM
+        run: |
+          python3 tools/ci/sbom.py
+          python3 tools/ci/cek_sbom.py
+
+      - name: Unggah artefak SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom-cdx
+          path: sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
   # fmt & clippy sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
   # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
@@ -342,9 +522,9 @@ jobs:
     name: RUSTSEC (cargo audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-audit
       # Keluaran audit dijadikan **anotasi**, bukan hanya log: log job GitHub
@@ -381,8 +561,8 @@ jobs:
     name: make verify-all (tanpa Rust)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
@@ -407,7 +587,7 @@ jobs:
 
       - name: Unggah bahan BAB 4-5
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bahan-bab5
           path: docs/bab5/
@@ -430,11 +610,11 @@ jobs:
     name: e2e web (server sungguhan + curl)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
@@ -475,7 +655,7 @@ jobs:
 
       - name: Unggah log e2e
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-log
           path: /tmp/e2e/*.log
@@ -521,7 +701,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -551,11 +731,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Poppler untuk jalur PDF; Tesseract tidak dipasang karena E0 memakai teks dari
       # text layer PDF (dokumen digital). Dokumen scan otomatis dilewati, dan itu
@@ -563,7 +743,7 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
@@ -647,11 +827,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
@@ -697,7 +877,7 @@ jobs:
 
       - name: Unggah tangkapan layar
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: tangkapan-layar
           path: docs/bab5/gambar/
@@ -740,11 +920,13 @@ jobs:
     name: cakupan uji (cargo-llvm-cov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-llvm-cov
 
       # Prasyarat sama dengan job `build + test`: uji jalur PDF memerlukan Poppler.
       # Tanpa ini, pengukuran cakupan gagal karena alatnya tidak ada, bukan karena kodenya.
@@ -790,7 +972,7 @@ jobs:
 
       - name: Unggah laporan lcov
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cakupan-lcov
           path: lcov.info
@@ -811,8 +993,10 @@ jobs:
     name: lisensi & sumber dependensi (cargo-deny)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deny
 
       - name: Periksa lisensi, duplikasi, dan sumber crate
         env:

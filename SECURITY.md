@@ -63,3 +63,27 @@ injeksi SQL, XSS, path traversal pada pratinjau/unggah dokumen, kebocoran rahasi
 dan menggagalkan build bila ada advisory RUSTSEC level *warning* atau lebih tinggi.
 Dependensi Python (`tools/requirements.txt`) diperiksa lewat pembaruan berkala; angka
 versi di sana sengaja berupa batas bawah (`>=`) agar perbaikan keamanan ikut terpasang.
+
+### Rantai pasok CI (action di workflow)
+
+Seluruh `uses:` di `.github/workflows/` menunjuk **commit SHA**, bukan tag, dengan komentar
+versi di sebelahnya. Alasannya: tag seperti `actions/checkout@v7` adalah penunjuk yang bisa
+**dipindahkan** oleh pemilik repo action; bila akun itu diambil alih, workflow kita menjalankan
+kode yang berbeda tanpa satu pun baris di repo ini berubah. SHA tidak bisa digeser. Pemeriksaan
+otomatisnya: `make pin` (ikut berjalan di `make verify-all` dan CI).
+
+Satu pengecualian, disengaja dan tertulis di `tools/ci/cek_pin.py`: `dtolnay/rust-toolchain`.
+Pada action itu **nama ref adalah datanya** (`@stable`, `@1.83.0`), sehingga mem-pin ke SHA
+akan membuatnya mencoba memasang toolchain bernama SHA tersebut.
+
+### SBOM (inventaris dependensi)
+
+`make sbom` menghasilkan **CycloneDX 1.5** dari `Cargo.lock`: 302 komponen beserta purl dan
+checksum SHA-256, tanpa memerlukan toolchain Rust maupun jaringan. CI menyimpannya sebagai
+artefak `sbom-cdx` setiap commit. Perbedaannya dengan alat lain:
+
+| Alat | Menjawab |
+|---|---|
+| `cargo audit` | ada kerentanan yang diketahui? |
+| `cargo deny` | lisensi & sumber sesuai kebijakan? |
+| SBOM | **apa saja isinya, persis**, untuk diarsipkan/diserahkan |

@@ -11,6 +11,36 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+### Security
+
+- Seluruh `uses:` di workflow kini menunjuk **commit SHA**, bukan tag, beserta komentar versinya.
+  Tag dapat dipindahkan pemilik repo action; SHA tidak. Dijaga `make pin` (ikut `verify-all`),
+  dengan satu pengecualian tertulis: `dtolnay/rust-toolchain` (nama ref = channel toolchain).
+- Job **SBOM (CycloneDX)** menghasilkan inventaris dependensi dari `Cargo.lock`
+  (302 komponen, purl + checksum SHA-256) dan menyimpannya sebagai artefak 90 hari.
+
+### Fixed
+
+- **Kontras teks**: `.muted` dan `footer` memakai `#97a2b0`/`#8f9aa8` (2,59:1 dan 2,66:1) dan
+  badge peringatan `#a56a00` di atas `#fdf1da` (4,03:1) — ketiganya di bawah ambang WCAG AA
+  4,5:1 yang ditemukan axe-core pada keenam halaman. Diganti `#66727f` dan `#8a5900`
+  (4,58–5,35:1). `make kontras` menjaga pasangan warna lain tanpa memerlukan peramban.
+
+### Added
+
+- **Lembar kerja pilot** (`docs/19-lembar-kerja-pilot.md`): urutan kerja, anonimisasi, aturan
+  *ground truth*, cara mengukur waktu tanpa bias belajar, interpretasi SUS, dan daftar
+  keterbatasan yang wajib ditulis di naskah.
+- **`make d4-cek`** (`tools/eval/cek_d4.py`): memeriksa `sus.csv`/`waktu.csv` **sebelum** dihitung
+  — sel kosong, nilai di luar skala 1–5, responden kembar, PO yang hanya diukur pada satu
+  skenario (yang membuat Wilcoxon berpasangan diam-diam membuang data).
+- **Kinerja terukur**: biner `perf` di `po-core` mengukur deserialisasi, normalisasi, validasi
+  V1–V8, dan skoring dengan p50/p95/p99 (`make perf`), dan menolak berjalan bila p95 melewati
+  anggaran. Job CI `kinerja p50/p95 (inti domain)` menyimpan angkanya sebagai artefak.
+- **Aksesibilitas terukur**: `make a11y` menjalankan axe-core (WCAG 2.0/2.1 A & AA) pada halaman
+  yang benar-benar dirender; hanya dampak `serious`/`critical` yang memblokir. Laporan JSON
+  disimpan sebagai artefak, dan batas pemeriksaan otomatis ditulis apa adanya di `docs/06`.
+
 ### Changed
 
 - `cargo fmt --check` dan `cargo clippy -- -D warnings` kini **memblokir** di CI (job
