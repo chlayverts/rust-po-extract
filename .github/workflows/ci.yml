@@ -702,14 +702,20 @@ jobs:
           components: llvm-tools-preview
       - uses: taiki-e/install-action@cargo-llvm-cov
 
+      # Prasyarat sama dengan job `build + test`: uji jalur PDF memerlukan Poppler.
+      # Tanpa ini, pengukuran cakupan gagal karena alatnya tidak ada, bukan karena kodenya.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
       - name: Jalankan seluruh uji sambil mengukur cakupan
         run: |
           set -o pipefail
           # Keluaran ditangkap ke berkas dan dianotasi saat gagal: log job di GitHub tidak
           # selalu bisa diunduh, sedangkan anotasi selalu terbaca lewat API — ini pengalaman
           # nyata saat job `cargo audit` dulu gagal tanpa penjelasan.
-          if ! cargo llvm-cov --workspace --lcov --output-path lcov.info \
-                 --no-fail-fast > /tmp/cov.log 2>&1; then
+          df -h /home/runner | tail -n 1
+          free -m | head -n 2
+          if ! cargo llvm-cov --workspace --no-report --no-fail-fast > /tmp/cov.log 2>&1; then
             # GitHub hanya menyimpan sekitar sepuluh anotasi pertama per step, jadi keluaran
             # digabung menjadi SATU anotasi multi-baris. Log job tidak bisa diunduh di sini
             # (blob storage di luar jangkauan jaringan), anotasi satu-satunya jejak.
@@ -718,7 +724,9 @@ jobs:
             echo "cakupan gagal: lihat anotasi" >&2
             exit 1
           fi
+          df -h /home/runner | tail -n 1
           tail -n 15 /tmp/cov.log
+          cargo llvm-cov report --lcov --output-path lcov.info
           cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
           {
             echo "### Cakupan uji (baris)"
@@ -773,7 +781,9 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             # Semua baris galat dianotasi apa adanya: mencoba menebak pola tertentu membuat
             # kegagalan pertama tidak terbaca sama sekali (job ini pernah gagal tanpa pesan).
-            ANOTASI=$(tail -n 80 /tmp/deny.log | sed 's/\r$//' | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
-            echo "::error::cargo-deny gagal, 80 baris terakhir:%0A${ANOTASI}"
+            ANOTASI=$(sed 's/\r$//' /tmp/deny.log \
+              | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}' \
+              | head -c 6000)
+            echo "::error::cargo-deny gagal (awal keluaran):%0A${ANOTASI}"
             exit 1
           fi
