@@ -28,9 +28,17 @@ pub struct SupplierCandidate {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum MatchOutcome {
     /// Cocok kuat: aman dipakai otomatis (NPWP sama, atau nama identik).
-    Exact { supplier_id: i64, score: f64, by: MatchBasis },
+    Exact {
+        supplier_id: i64,
+        score: f64,
+        by: MatchBasis,
+    },
     /// Perlu konfirmasi operator sebelum dipakai.
-    Suggested { supplier_id: i64, score: f64, name: String },
+    Suggested {
+        supplier_id: i64,
+        score: f64,
+        name: String,
+    },
     /// Tidak ada yang cukup mirip → buat supplier baru.
     None,
 }
@@ -74,10 +82,7 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
         cur[0] = i + 1;
         for (j, cb) in b.iter().enumerate() {
             let cost = if ca == cb { 0 } else { 1 };
-            cur[j + 1] = std::cmp::min(
-                std::cmp::min(cur[j] + 1, prev[j + 1] + 1),
-                prev[j] + cost,
-            );
+            cur[j + 1] = std::cmp::min(std::cmp::min(cur[j] + 1, prev[j + 1] + 1), prev[j] + cost);
         }
         std::mem::swap(&mut prev, &mut cur);
     }
@@ -256,7 +261,9 @@ mod tests {
             MatchConfig::default(),
         );
         match out {
-            MatchOutcome::Exact { supplier_id, by, .. } => {
+            MatchOutcome::Exact {
+                supplier_id, by, ..
+            } => {
                 assert_eq!(supplier_id, 1);
                 assert_eq!(by, MatchBasis::Npwp);
             }
@@ -273,7 +280,9 @@ mod tests {
             MatchConfig::default(),
         );
         match out {
-            MatchOutcome::Exact { supplier_id, by, .. } => {
+            MatchOutcome::Exact {
+                supplier_id, by, ..
+            } => {
                 assert_eq!(supplier_id, 1);
                 assert_eq!(by, MatchBasis::NameIdentical);
             }

@@ -187,7 +187,9 @@ pub fn build_single_page_jpeg(jpeg: &[u8]) -> Result<Vec<u8>, PdfBuildError> {
     );
 
     offsets.push(out.len()); // 4
-    out.extend_from_slice(format!("4 0 obj\n<< /Length {} >>\nstream\n", content_bytes.len()).as_bytes());
+    out.extend_from_slice(
+        format!("4 0 obj\n<< /Length {} >>\nstream\n", content_bytes.len()).as_bytes(),
+    );
     out.extend_from_slice(content_bytes);
     out.extend_from_slice(b"endstream\nendobj\n");
 
@@ -282,13 +284,25 @@ mod tests {
     #[test]
     fn dimensi_png_terbaca() {
         let s = image_size(&png_palsu(1200, 1600)).unwrap();
-        assert_eq!(s, ImageSize { width: 1200, height: 1600 });
+        assert_eq!(
+            s,
+            ImageSize {
+                width: 1200,
+                height: 1600
+            }
+        );
     }
 
     #[test]
     fn dimensi_jpeg_terbaca_dari_sof() {
         let s = image_size(&jpeg_palsu(800, 600)).unwrap();
-        assert_eq!(s, ImageSize { width: 800, height: 600 });
+        assert_eq!(
+            s,
+            ImageSize {
+                width: 800,
+                height: 600
+            }
+        );
     }
 
     #[test]
@@ -302,22 +316,37 @@ mod tests {
     #[test]
     fn skala_gambar_pas_di_halaman_tanpa_distorsi() {
         // Potret tinggi: dibatasi tinggi halaman.
-        let (x, y, w, h) = ImageSize { width: 1000, height: 4000 }.fit();
+        let (x, y, w, h) = ImageSize {
+            width: 1000,
+            height: 4000,
+        }
+        .fit();
         assert!(h <= PAGE_H);
         assert!(w <= PAGE_W);
         let rasio_asli = 1000.0 / 4000.0;
         let rasio_hasil = w / h;
-        assert!((rasio_asli - rasio_hasil).abs() < 0.01, "rasio harus terjaga");
+        assert!(
+            (rasio_asli - rasio_hasil).abs() < 0.01,
+            "rasio harus terjaga"
+        );
         assert!(x >= 0.0 && y >= 0.0, "tidak boleh keluar halaman");
 
         // Lanskap lebar: dibatasi lebar halaman.
-        let (_, _, w2, h2) = ImageSize { width: 4000, height: 1000 }.fit();
+        let (_, _, w2, h2) = ImageSize {
+            width: 4000,
+            height: 1000,
+        }
+        .fit();
         assert!(w2 <= PAGE_W && h2 <= PAGE_H);
     }
 
     #[test]
     fn skala_ukuran_nol_tidak_panic() {
-        let (x, y, w, h) = ImageSize { width: 0, height: 0 }.fit();
+        let (x, y, w, h) = ImageSize {
+            width: 0,
+            height: 0,
+        }
+        .fit();
         assert!(x > 0.0 && y > 0.0 && w > 0.0 && h > 0.0);
     }
 
@@ -336,7 +365,10 @@ mod tests {
         assert!(teks.contains("/Width 100"));
         assert!(teks.contains("/Height 200"));
         assert!(teks.contains("startxref"));
-        assert!(teks.trim_end().ends_with("%%EOF"), "PDF harus diakhiri %%EOF");
+        assert!(
+            teks.trim_end().ends_with("%%EOF"),
+            "PDF harus diakhiri %%EOF"
+        );
     }
 
     #[test]
@@ -395,8 +427,7 @@ mod tests {
         // `cargo test` menjalankan biner test dengan CWD = root crate (crates/po-app), bukan
         // root workspace, sehingga jalur relatif `templates/blank.pdf` tidak ditemukan walau
         // berkasnya ada. Jalur absolut dibangun dari CARGO_MANIFEST_DIR.
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../templates/blank.pdf");
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates/blank.pdf");
         if !p.exists() {
             panic!(
                 "template {} tidak ada; berkas ini wajib di-commit",

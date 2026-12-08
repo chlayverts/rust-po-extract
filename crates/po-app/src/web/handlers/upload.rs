@@ -157,11 +157,7 @@ pub async fn upload_submit(
                     .map_err(|e| WebError::Internal(format!("gagal menyimpan berkas: {e}")))?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => {
-                return Err(WebError::Internal(format!(
-                    "gagal menyimpan berkas: {e}"
-                )))
-            }
+            Err(e) => return Err(WebError::Internal(format!("gagal menyimpan berkas: {e}"))),
         }
 
         field_seen.insert("stored", stored.clone());
@@ -180,7 +176,10 @@ pub async fn upload_submit(
     // antrean menampilkan dokumen yang sama berkali-kali dan pratinjau bisa menunjuk
     // salinan yang salah. Bila hash sudah ada, baris itu dipakai kembali; catatan baru
     // hanya diisi bila belum ada catatan sebelumnya.
-    let stored = field_seen.get("stored").cloned().unwrap_or_else(|| "?".into());
+    let stored = field_seen
+        .get("stored")
+        .cloned()
+        .unwrap_or_else(|| "?".into());
     let mime = mime_for(&file_name);
     let existing: Option<(i64,)> =
         sqlx::query_as("SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1")
@@ -202,7 +201,11 @@ pub async fn upload_submit(
         }
         true
     } else {
-        let catatan: Option<&str> = if note.is_empty() { None } else { Some(note.as_str()) };
+        let catatan: Option<&str> = if note.is_empty() {
+            None
+        } else {
+            Some(note.as_str())
+        };
         sqlx::query(
             "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256, note)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -295,7 +298,11 @@ pub fn sanitize_file_name(raw: &str, ext: &str) -> String {
 }
 
 fn mime_for(name: &str) -> &'static str {
-    match name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).as_deref() {
+    match name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_lowercase())
+        .as_deref()
+    {
         Some("pdf") => "application/pdf",
         Some("png") => "image/png",
         Some("jpg") | Some("jpeg") => "image/jpeg",
@@ -309,7 +316,10 @@ mod tests {
 
     #[test]
     fn nama_berkas_dibersihkan() {
-        assert_eq!(sanitize_file_name("PO Vendor A.pdf", "pdf"), "PO Vendor A.pdf");
+        assert_eq!(
+            sanitize_file_name("PO Vendor A.pdf", "pdf"),
+            "PO Vendor A.pdf"
+        );
         // Komponen jalur dibuang, bukan diubah menjadi garis bawah.
         assert_eq!(sanitize_file_name("../../etc/passwd", "png"), "passwd.png");
         assert_eq!(sanitize_file_name("<script>.pdf", "pdf"), "_script_.pdf");

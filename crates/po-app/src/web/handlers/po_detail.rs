@@ -70,7 +70,10 @@ pub async fn po_detail(
     };
     body.push_str(&kv("Pemasok", esc(&pemasok_tampil)));
     body.push_str(&kv("Pembeli", esc(po.buyer_name.as_deref().unwrap_or("—"))));
-    body.push_str(&kv("NPWP pembeli", esc(po.buyer_npwp.as_deref().unwrap_or("—"))));
+    body.push_str(&kv(
+        "NPWP pembeli",
+        esc(po.buyer_npwp.as_deref().unwrap_or("—")),
+    ));
     body.push_str(&kv("Mata uang", esc(&po.currency)));
     body.push_str(&kv(
         "Syarat pembayaran",

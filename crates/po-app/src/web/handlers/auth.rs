@@ -97,7 +97,10 @@ impl LoginLimiter {
             return false;
         };
         let sekarang = std::time::Instant::now();
-        v.iter().filter(|t| sekarang.duration_since(**t) < self.jendela).count() > self.maks
+        v.iter()
+            .filter(|t| sekarang.duration_since(**t) < self.jendela)
+            .count()
+            > self.maks
     }
 
     /// Login berhasil → lupakan kegagalan IP ini.
@@ -151,13 +154,16 @@ fn entri_xff_terakhir(xff: &str) -> Option<String> {
     let ip = if let Some(rest) = kandidat.strip_prefix('[') {
         rest.split(']').next().unwrap_or(rest)
     } else {
-        kandidat.rsplit_once(':').map(|(h, p)| {
-            if p.chars().all(|c| c.is_ascii_digit()) {
-                h
-            } else {
-                kandidat
-            }
-        }).unwrap_or(kandidat)
+        kandidat
+            .rsplit_once(':')
+            .map(|(h, p)| {
+                if p.chars().all(|c| c.is_ascii_digit()) {
+                    h
+                } else {
+                    kandidat
+                }
+            })
+            .unwrap_or(kandidat)
     };
     let ip = ip.trim();
     if ip.is_empty()
@@ -228,11 +234,12 @@ pub async fn login_submit(
     headers: axum::http::HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Result<Response, WebError> {
-    let xff = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok());
+    let xff = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
     let ip = alamat_klien(&cx, state.trust_proxy, xff);
-    let email = form.get("email").map(|s| s.trim().to_string()).unwrap_or_default();
+    let email = form
+        .get("email")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let kunci = kunci_pembatas(&ip, &email);
     let password = form.get("password").cloned().unwrap_or_default();
     // Log tanpa nilai rahasia: hanya panjang & panjang email. Tanpa jejak ini, kegagalan
@@ -263,9 +270,13 @@ pub async fn login_submit(
         ));
     }
 
-    let outcome =
-        po_auth::login(&state.db, &email, &password, std::time::Duration::from_secs(SESSION_TTL as u64))
-            .await;
+    let outcome = po_auth::login(
+        &state.db,
+        &email,
+        &password,
+        std::time::Duration::from_secs(SESSION_TTL as u64),
+    )
+    .await;
 
     match outcome {
         Ok(ok) => {
@@ -294,11 +305,10 @@ pub async fn login_submit(
                     15
                 )));
             }
-            Ok(Redirect::to(&format!(
-                "/login?err=kredensial&next={}",
-                urlencode(&next)
-            ))
-            .into_response())
+            Ok(
+                Redirect::to(&format!("/login?err=kredensial&next={}", urlencode(&next)))
+                    .into_response(),
+            )
         }
     }
 }
@@ -401,7 +411,10 @@ mod tests {
     /// menjebak. Uji ini mengunci seluruh kelas karakter kontrol, bukan satu contoh.
     #[test]
     fn karakter_kontrol_dalam_next_ditolak() {
-        assert!(!is_safe_next("/\t/evil.example"), "TAB lolos → open redirect");
+        assert!(
+            !is_safe_next("/\t/evil.example"),
+            "TAB lolos → open redirect"
+        );
         assert!(!is_safe_next("/\u{0b}/evil.example"), "VT");
         assert!(!is_safe_next("/\u{0}/evil.example"), "NUL");
         assert!(!is_safe_next(" /\u{1f}/x"));
@@ -416,7 +429,10 @@ mod tests {
             pesan_galat("kredensial"),
             Some("Email atau kata sandi tidak cocok")
         );
-        assert_eq!(pesan_galat("kosong"), Some("Email dan kata sandi wajib diisi"));
+        assert_eq!(
+            pesan_galat("kosong"),
+            Some("Email dan kata sandi wajib diisi")
+        );
         // Kalimat bebas (percobaan phishing) tidak pernah dirender.
         assert_eq!(pesan_galat("Akun Anda diblokir, hubungi 0812-xxxx"), None);
         assert_eq!(pesan_galat("<script>alert(1)</script>"), None);
@@ -461,7 +477,10 @@ mod tests {
         assert!(!l2.diblokir("ip"));
         l2.catat_gagal_pada("ip", t0);
         l2.catat_gagal_pada("ip", t0);
-        assert!(!l2.diblokir("ip"), "dua kegagalan dari batas tiga belum memblokir");
+        assert!(
+            !l2.diblokir("ip"),
+            "dua kegagalan dari batas tiga belum memblokir"
+        );
         l2.catat_gagal_pada("ip", t0);
         assert!(l2.diblokir("ip"), "melewati batas harus memblokir");
         // Bertanya berulang tidak melepas blokir (dan tidak menambah hitungan).
@@ -488,7 +507,10 @@ mod tests {
         // `ConnectInfo` tidak tersedia di uji unit (router tanpa connect-info):
         // yang diuji adalah pemilihan sumber alamat, bukan pembacaan socket.
         let tanpa_peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>> = None;
-        assert_eq!(alamat_klien(&tanpa_peer, false, Some("203.0.113.9")), "lokal");
+        assert_eq!(
+            alamat_klien(&tanpa_peer, false, Some("203.0.113.9")),
+            "lokal"
+        );
         assert_eq!(
             alamat_klien(&tanpa_peer, true, Some("203.0.113.9")),
             "203.0.113.9"

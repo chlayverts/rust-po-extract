@@ -82,7 +82,9 @@ pub fn parse_template(version: &str, content: &str) -> Result<PromptPair, String
         ));
     }
 
-    let system = body[sys_idx + "## SYSTEM".len()..user_idx].trim().to_string();
+    let system = body[sys_idx + "## SYSTEM".len()..user_idx]
+        .trim()
+        .to_string();
     let user_template = body[user_idx + "## USER".len()..].trim().to_string();
 
     if system.is_empty() {

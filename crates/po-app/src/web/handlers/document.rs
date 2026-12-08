@@ -24,10 +24,10 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
 
+use crate::pdf_merge::{build_single_page_jpeg, ImageKind};
 use crate::web::auth_mw::CurrentUser;
 use crate::web::handlers::{parse_id, WebError};
 use crate::web::AppState;
-use crate::pdf_merge::{build_single_page_jpeg, ImageKind};
 
 /// Titik masuk: `GET /po/:id/document`.
 pub async fn po_document(
@@ -77,10 +77,8 @@ pub async fn po_document(
         // konversi tambahan adalah kesempatan baru untuk merusak gambar.
         Some(ImageKind::Png) => {
             let mut resp = Response::new(Body::from(bytes));
-            resp.headers_mut().insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("image/png"),
-            );
+            resp.headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
             resp.headers_mut().insert(
                 header::CONTENT_DISPOSITION,
                 HeaderValue::from_static("inline"),
@@ -237,7 +235,10 @@ mod tests {
         );
         // Header keamanan selalu ada, apa pun cara pengirimannya.
         for r in [inline, unduh] {
-            assert_eq!(r.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+            assert_eq!(
+                r.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+                "nosniff"
+            );
             assert!(r.headers().get(header::CACHE_CONTROL).is_some());
         }
     }

@@ -78,22 +78,20 @@ pub async fn get_po(pool: &SqlitePool, id: i64) -> Result<Option<PurchaseOrderRo
 
 /// Ambil PO berdasarkan nomor (dipakai aturan duplikat V8).
 pub async fn find_po_number(pool: &SqlitePool, po_number: &str) -> Result<Option<i64>, DbError> {
-    let row: Option<(i64,)> =
-        sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
-            .bind(po_number)
-            .fetch_optional(pool)
-            .await?;
+    let row: Option<(i64,)> = sqlx::query_as("SELECT id FROM purchase_orders WHERE po_number = ?1")
+        .bind(po_number)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.map(|r| r.0))
 }
 
 /// Ambil item sebuah PO, terurut menurut `line_no`.
 pub async fn items_of(pool: &SqlitePool, po_id: i64) -> Result<Vec<PoItemRow>, DbError> {
-    let rows = sqlx::query_as::<_, PoItemRow>(
-        "SELECT * FROM po_items WHERE po_id = ?1 ORDER BY line_no",
-    )
-    .bind(po_id)
-    .fetch_all(pool)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, PoItemRow>("SELECT * FROM po_items WHERE po_id = ?1 ORDER BY line_no")
+            .bind(po_id)
+            .fetch_all(pool)
+            .await?;
     Ok(rows)
 }
 
@@ -249,7 +247,9 @@ pub async fn set_priority(
 
 pub async fn set_status(pool: &SqlitePool, po_id: i64, status: &str) -> Result<(), DbError> {
     if !PO_STATUSES.contains(&status) {
-        return Err(DbError::Constraint(format!("status '{status}' tidak dikenal")));
+        return Err(DbError::Constraint(format!(
+            "status '{status}' tidak dikenal"
+        )));
     }
     let affected = sqlx::query(
         "UPDATE purchase_orders SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
@@ -283,7 +283,9 @@ pub async fn set_status_with_audit(
     action: &str,
 ) -> Result<(), DbError> {
     if !PO_STATUSES.contains(&status) {
-        return Err(DbError::Constraint(format!("status '{status}' tidak dikenal")));
+        return Err(DbError::Constraint(format!(
+            "status '{status}' tidak dikenal"
+        )));
     }
     let mut tx = pool.begin().await?;
     let affected = sqlx::query(
@@ -339,12 +341,11 @@ pub async fn create_job(
     .await?;
     let attachment_id = att.last_insert_rowid();
 
-    let job = sqlx::query(
-        "INSERT INTO extraction_jobs (attachment_id, status) VALUES (?1, 'queued')",
-    )
-    .bind(attachment_id)
-    .execute(&mut *tx)
-    .await?;
+    let job =
+        sqlx::query("INSERT INTO extraction_jobs (attachment_id, status) VALUES (?1, 'queued')")
+            .bind(attachment_id)
+            .execute(&mut *tx)
+            .await?;
 
     tx.commit().await?;
     Ok(job.last_insert_rowid())
@@ -459,12 +460,11 @@ pub async fn oldest_attachment_by_sha(
     pool: &SqlitePool,
     sha256: &str,
 ) -> Result<Option<i64>, DbError> {
-    let row: Option<(i64,)> = sqlx::query_as(
-        "SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1",
-    )
-    .bind(sha256)
-    .fetch_optional(pool)
-    .await?;
+    let row: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1")
+            .bind(sha256)
+            .fetch_optional(pool)
+            .await?;
     Ok(row.map(|r| r.0))
 }
 
@@ -495,11 +495,10 @@ pub async fn finish_job(
 
 /// Ambil job (untuk polling progres di antarmuka).
 pub async fn get_job(pool: &SqlitePool, job_id: i64) -> Result<Option<ExtractionJobRow>, DbError> {
-    let row =
-        sqlx::query_as::<_, ExtractionJobRow>("SELECT * FROM extraction_jobs WHERE id = ?1")
-            .bind(job_id)
-            .fetch_optional(pool)
-            .await?;
+    let row = sqlx::query_as::<_, ExtractionJobRow>("SELECT * FROM extraction_jobs WHERE id = ?1")
+        .bind(job_id)
+        .fetch_optional(pool)
+        .await?;
     Ok(row)
 }
 
@@ -602,7 +601,6 @@ fn map_constraint(e: sqlx::Error) -> DbError {
     DbError::Sqlx(e)
 }
 
-
 // ---------------------------------------------------------------------------
 // Query untuk halaman web
 // ---------------------------------------------------------------------------
@@ -612,15 +610,14 @@ fn map_constraint(e: sqlx::Error) -> DbError {
 /// Filter dibangun secara dinamis tetapi **tanpa menyisipkan nilai ke dalam SQL**:
 /// semuanya memakai parameter terikat (`?n`), sehingga tidak ada celah SQL injection
 /// dari input pengguna (status, kata kunci, tanggal).
-pub async fn list_pos(
-    pool: &SqlitePool,
-    filter: &PoFilter,
-) -> Result<Vec<PoListEntry>, DbError> {
+pub async fn list_pos(pool: &SqlitePool, filter: &PoFilter) -> Result<Vec<PoListEntry>, DbError> {
     let mut sql = String::from("SELECT po.* FROM purchase_orders po");
     sql.push_str(&filter.where_clause());
     // Mendesak selalu di atas, berapa pun tanggalnya: itulah inti fitur prioritas.
     // Urutan kedua tetap tanggal terbaru supaya antrean normal tidak berubah perilakunya.
-    sql.push_str(" ORDER BY (po.priority = 'urgent') DESC, po.po_date DESC, po.id DESC LIMIT ? OFFSET ?");
+    sql.push_str(
+        " ORDER BY (po.priority = 'urgent') DESC, po.po_date DESC, po.id DESC LIMIT ? OFFSET ?",
+    );
 
     // sqlx 0.9 hanya menerima SQL literal (`&'static str`) kecuali dibungkus `AssertSqlSafe`.
     // Aman di sini: `where_clause()` hanya menyisipkan fragmen tetap dari kode — setiap
@@ -800,10 +797,7 @@ pub async fn latest_jobs(pool: &SqlitePool, limit: i64) -> Result<Vec<Extraction
 /// Kriteria: belum ada satu pun job yang menunjuk lampiran ini. Job `queued` dibuat
 /// `create_job` tepat saat ekstraksi dimulai, jadi begitu satu berkas diproses ia
 /// otomatis keluar dari antrean. Diurutkan dari unggahan tertua — antrean yang adil.
-pub async fn pending_uploads(
-    pool: &SqlitePool,
-    limit: i64,
-) -> Result<Vec<AttachmentRow>, DbError> {
+pub async fn pending_uploads(pool: &SqlitePool, limit: i64) -> Result<Vec<AttachmentRow>, DbError> {
     let rows = sqlx::query_as::<_, AttachmentRow>(
         "SELECT a.*
            FROM attachments a
@@ -852,11 +846,10 @@ pub async fn urgent_waiting(pool: &SqlitePool) -> Result<i64, DbError> {
 pub async fn dashboard_stats(pool: &SqlitePool) -> Result<DashboardStats, DbError> {
     let counts = count_by_status(pool).await?;
     let urgent_waiting = urgent_waiting(pool).await?;
-    let (total_po, total_value): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(SUM(total_amount), 0) FROM purchase_orders",
-    )
-    .fetch_one(pool)
-    .await?;
+    let (total_po, total_value): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(total_amount), 0) FROM purchase_orders")
+            .fetch_one(pool)
+            .await?;
 
     let (failed_jobs,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM extraction_jobs WHERE status = 'failed'")
@@ -870,11 +863,10 @@ pub async fn dashboard_stats(pool: &SqlitePool) -> Result<DashboardStats, DbErro
     .await?
     .0;
 
-    let (audit_corrections,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM audit_entries WHERE action = 'corrected'",
-    )
-    .fetch_one(pool)
-    .await?;
+    let (audit_corrections,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE action = 'corrected'")
+            .fetch_one(pool)
+            .await?;
     let (audit_accepted,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE action = 'accepted'")
             .fetch_one(pool)
@@ -985,7 +977,10 @@ async fn update_po_from_review_inner(
         for b in &text_binds {
             q = q.bind(b.clone());
         }
-        q.bind(po_id).execute(&mut *tx).await.map_err(map_constraint)?;
+        q.bind(po_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_constraint)?;
     }
 
     // ------------------------------------------------------------------
@@ -1025,7 +1020,15 @@ async fn update_po_from_review_inner(
         Ok(())
     }
 
-    update_money(&mut tx, po_id, "subtotal", patch.subtotal, current.subtotal, &mut changes).await?;
+    update_money(
+        &mut tx,
+        po_id,
+        "subtotal",
+        patch.subtotal,
+        current.subtotal,
+        &mut changes,
+    )
+    .await?;
     update_money(
         &mut tx,
         po_id,
@@ -1035,8 +1038,24 @@ async fn update_po_from_review_inner(
         &mut changes,
     )
     .await?;
-    update_money(&mut tx, po_id, "shipping", patch.shipping, current.shipping, &mut changes).await?;
-    update_money(&mut tx, po_id, "discount", patch.discount, current.discount, &mut changes).await?;
+    update_money(
+        &mut tx,
+        po_id,
+        "shipping",
+        patch.shipping,
+        current.shipping,
+        &mut changes,
+    )
+    .await?;
+    update_money(
+        &mut tx,
+        po_id,
+        "discount",
+        patch.discount,
+        current.discount,
+        &mut changes,
+    )
+    .await?;
     update_money(
         &mut tx,
         po_id,
@@ -1182,7 +1201,11 @@ mod tests {
     fn halaman_raksasa_tidak_meluap() {
         // Nilai ini pernah membuat `(page - 1) * per_page` meluap → panic di build debug.
         let f = PoFilter::page(i64::MAX, 20);
-        assert_eq!(f.offset, (MAX_PAGE - 1) * 20, "halaman dibatasi, bukan meluap");
+        assert_eq!(
+            f.offset,
+            (MAX_PAGE - 1) * 20,
+            "halaman dibatasi, bukan meluap"
+        );
 
         let f = PoFilter::page(1, i64::MAX);
         assert_eq!(f.limit, i64::MAX);
@@ -1230,7 +1253,9 @@ mod tests {
         .await
         .expect("PO");
 
-        let baris = list_pos(&pool, &PoFilter::page(1, 10)).await.expect("daftar");
+        let baris = list_pos(&pool, &PoFilter::page(1, 10))
+            .await
+            .expect("daftar");
         let cari = |nomor: &str| {
             baris
                 .iter()
@@ -1239,7 +1264,11 @@ mod tests {
         };
         assert_eq!(cari("PO-A").supplier_name.as_deref(), Some("CV Alfa"));
         assert_eq!(cari("PO-B").supplier_name.as_deref(), Some("PT Beta"));
-        assert_eq!(cari("PO-C").supplier_name, None, "PO tanpa supplier tetap None");
+        assert_eq!(
+            cari("PO-C").supplier_name,
+            None,
+            "PO tanpa supplier tetap None"
+        );
 
         // Jalur kedua (`list_recent`) memakai peta yang sama; pastikan tidak menyimpang.
         let terbaru = list_recent(&pool, 10).await.expect("terbaru");

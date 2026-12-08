@@ -190,14 +190,13 @@ pub async fn get_po(
         None => None,
     };
 
-    let job: Option<po_db::models::ExtractionJobRow> = sqlx::query_as(
-        "SELECT * FROM extraction_jobs WHERE po_id = ?1 ORDER BY id DESC LIMIT 1",
-    )
-    .bind(po_id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    let job: Option<po_db::models::ExtractionJobRow> =
+        sqlx::query_as("SELECT * FROM extraction_jobs WHERE po_id = ?1 ORDER BY id DESC LIMIT 1")
+            .bind(po_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
 
     let mut job_json = Value::Null;
     let mut fields_json = Vec::new();

@@ -243,8 +243,16 @@ impl Report {
         let tp: u64 = self.fields.values().map(|f| f.tp).sum();
         let fp: u64 = self.fields.values().map(|f| f.fp).sum();
         let fn_: u64 = self.fields.values().map(|f| f.fn_).sum();
-        let p = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
-        let r = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+        let p = if tp + fp == 0 {
+            0.0
+        } else {
+            tp as f64 / (tp + fp) as f64
+        };
+        let r = if tp + fn_ == 0 {
+            0.0
+        } else {
+            tp as f64 / (tp + fn_) as f64
+        };
         if p + r == 0.0 {
             0.0
         } else {
@@ -292,8 +300,10 @@ impl Report {
         if total == 0 {
             None
         } else {
-            Some((self.urgent_detected + (self.normal_truth - self.urgent_false)) as f64
-                / total as f64)
+            Some(
+                (self.urgent_detected + (self.normal_truth - self.urgent_false)) as f64
+                    / total as f64,
+            )
         }
     }
 
@@ -464,8 +474,14 @@ mod tests {
 
     #[test]
     fn generalisasi_jalur_field() {
-        assert_eq!(generalize_field_path("items[3].unit_price"), "items[].unit_price");
-        assert_eq!(generalize_field_path("items[12].line_total"), "items[].line_total");
+        assert_eq!(
+            generalize_field_path("items[3].unit_price"),
+            "items[].unit_price"
+        );
+        assert_eq!(
+            generalize_field_path("items[12].line_total"),
+            "items[].line_total"
+        );
         assert_eq!(generalize_field_path("total_amount"), "total_amount");
         assert_eq!(generalize_field_path("items[0]"), "items[]");
         // input rusak tidak panic

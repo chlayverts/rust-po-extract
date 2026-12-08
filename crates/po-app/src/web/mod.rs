@@ -148,8 +148,8 @@ async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response 
             || tipe.starts_with("application/json")
             || tipe.starts_with("application/pdf")
             || tipe.starts_with("image/"));
-    let perlu_diterjemahkan = status == StatusCode::PAYLOAD_TOO_LARGE
-        || (status.is_client_error() && !sudah_rapi);
+    let perlu_diterjemahkan =
+        status == StatusCode::PAYLOAD_TOO_LARGE || (status.is_client_error() && !sudah_rapi);
     if !perlu_diterjemahkan {
         return resp;
     }
@@ -172,12 +172,7 @@ async fn tampilkan_galat_axum(req: Request, next: middleware::Next) -> Response 
     if jalur_api {
         api_error_response(status, &pesan)
     } else {
-        let body = templates::error_page(
-            status.as_u16(),
-            "Permintaan ditolak",
-            &pesan,
-            None,
-        );
+        let body = templates::error_page(status.as_u16(), "Permintaan ditolak", &pesan, None);
         (status, axum::response::Html(body)).into_response()
     }
 }
@@ -203,10 +198,7 @@ fn asal_cocok(asal: &str, host: &str) -> bool {
     if host.is_empty() {
         return false;
     }
-    let tanpa_skema = asal
-        .split_once("://")
-        .map(|(_, sisa)| sisa)
-        .unwrap_or(asal);
+    let tanpa_skema = asal.split_once("://").map(|(_, sisa)| sisa).unwrap_or(asal);
     let asal_host = tanpa_skema
         .split('/')
         .next()
@@ -215,11 +207,15 @@ fn asal_cocok(asal: &str, host: &str) -> bool {
     // `Host` dari proxy kadang tanpa port, `Origin` dengan port (atau sebaliknya):
     // cocokkan nama host, dan port hanya bila keduanya menyebutkannya.
     let (h1, p1) = match asal_host.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), Some(p.to_string())),
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => {
+            (h.to_string(), Some(p.to_string()))
+        }
         _ => (asal_host.clone(), None),
     };
     let (h2, p2) = match host.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), Some(p.to_string())),
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => {
+            (h.to_string(), Some(p.to_string()))
+        }
         _ => (host.to_string(), None),
     };
     h1 == h2 && (p1.is_none() || p2.is_none() || p1 == p2)
@@ -401,11 +397,17 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
     Router::new()
         // --- halaman (SSR) ---
         .route("/", get(handlers::dashboard::dashboard))
-        .route("/login", get(handlers::auth::login_form).post(handlers::auth::login_submit))
+        .route(
+            "/login",
+            get(handlers::auth::login_form).post(handlers::auth::login_submit),
+        )
         .route("/logout", post(handlers::auth::logout))
         .route("/po", get(handlers::po_list::po_list))
         .route("/po/:id", get(handlers::po_detail::po_detail))
-        .route("/po/:id/review", get(handlers::review::review_form).post(handlers::review::review_submit))
+        .route(
+            "/po/:id/review",
+            get(handlers::review::review_form).post(handlers::review::review_submit),
+        )
         // Pratinjau dokumen: halaman review menampilkannya di panel kiri.
         .route("/po/:id/document", get(handlers::document::po_document))
         .route(
@@ -413,7 +415,10 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
             get(handlers::document::po_document_download),
         )
         .route("/po/:id/approve", post(handlers::review::approve))
-        .route("/upload", get(handlers::upload::upload_form).post(handlers::upload::upload_submit))
+        .route(
+            "/upload",
+            get(handlers::upload::upload_form).post(handlers::upload::upload_submit),
+        )
         .route("/healthz", get(handlers::health::healthz))
         // --- JSON API (integrasi & klien masa depan; Leptos ditunda, docs/16) ---
         .route("/api/stats", get(handlers::api::stats))

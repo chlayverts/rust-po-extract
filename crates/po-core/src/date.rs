@@ -291,7 +291,10 @@ mod tests {
     fn noise_ocr_nama_hari_dan_jam() {
         assert_eq!(parse_date("Senin, 20 November 2026"), Some(d(2026, 11, 20)));
         assert_eq!(parse_date("20/11/2026 14:35"), Some(d(2026, 11, 20)));
-        assert_eq!(parse_date("Kamis 20/11/2026 14.35 WIB"), Some(d(2026, 11, 20)));
+        assert_eq!(
+            parse_date("Kamis 20/11/2026 14.35 WIB"),
+            Some(d(2026, 11, 20))
+        );
     }
 
     #[test]
@@ -311,7 +314,10 @@ mod tests {
 
     #[test]
     fn iso_helper() {
-        assert_eq!(parse_date_iso("20 November 2026").as_deref(), Some("2026-11-20"));
+        assert_eq!(
+            parse_date_iso("20 November 2026").as_deref(),
+            Some("2026-11-20")
+        );
         assert_eq!(parse_date_iso("tidak ada"), None);
     }
 

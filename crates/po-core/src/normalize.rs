@@ -117,7 +117,13 @@ pub fn normalize_supplier_name(input: &str) -> String {
     let cleaned = clean_text(input).to_lowercase();
     let cleaned: String = cleaned
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == ' ' { c } else { ' ' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' {
+                c
+            } else {
+                ' '
+            }
+        })
         .collect();
 
     let mut tokens: Vec<String> = cleaned
@@ -303,16 +309,34 @@ mod tests {
 
     #[test]
     fn po_number_pola_lengkap() {
-        assert_eq!(normalize_po_number("PO/2026/00123").as_deref(), Some("PO/2026/00123"));
-        assert_eq!(normalize_po_number("po 2026 00123").as_deref(), Some("PO/2026/00123"));
-        assert_eq!(normalize_po_number("PO-2026-123").as_deref(), Some("PO/2026/123"));
-        assert_eq!(normalize_po_number("No. PO: PO/2026/00123").as_deref(), Some("PO/2026/00123"));
+        assert_eq!(
+            normalize_po_number("PO/2026/00123").as_deref(),
+            Some("PO/2026/00123")
+        );
+        assert_eq!(
+            normalize_po_number("po 2026 00123").as_deref(),
+            Some("PO/2026/00123")
+        );
+        assert_eq!(
+            normalize_po_number("PO-2026-123").as_deref(),
+            Some("PO/2026/123")
+        );
+        assert_eq!(
+            normalize_po_number("No. PO: PO/2026/00123").as_deref(),
+            Some("PO/2026/00123")
+        );
     }
 
     #[test]
     fn po_number_prefix_berbeda() {
-        assert_eq!(normalize_po_number("PRC/2025/00987").as_deref(), Some("PRC/2025/00987"));
-        assert_eq!(normalize_po_number("INV 2026 0012").as_deref(), Some("INV/2026/0012"));
+        assert_eq!(
+            normalize_po_number("PRC/2025/00987").as_deref(),
+            Some("PRC/2025/00987")
+        );
+        assert_eq!(
+            normalize_po_number("INV 2026 0012").as_deref(),
+            Some("INV/2026/0012")
+        );
     }
 
     #[test]
@@ -324,15 +348,27 @@ mod tests {
     #[test]
     fn po_number_tidak_dipaksa_ke_pola_asing() {
         // nomor format bebas tetap disimpan, tidak dikarang
-        assert_eq!(normalize_po_number("2026.11.001").as_deref(), Some("2026/11/001"));
+        assert_eq!(
+            normalize_po_number("2026.11.001").as_deref(),
+            Some("2026/11/001")
+        );
         assert_eq!(normalize_po_number("A-17").as_deref(), Some("A/17"));
     }
 
     #[test]
     fn supplier_name_menghapus_badan_hukum() {
-        assert_eq!(normalize_supplier_name("PT. Sinar Abadi Teknik"), "sinar abadi teknik");
-        assert_eq!(normalize_supplier_name("CV Mitra Listrik Nusantara"), "mitra listrik nusantara");
-        assert_eq!(normalize_supplier_name("PT Sinar Abadi Teknik Tbk"), "sinar abadi teknik");
+        assert_eq!(
+            normalize_supplier_name("PT. Sinar Abadi Teknik"),
+            "sinar abadi teknik"
+        );
+        assert_eq!(
+            normalize_supplier_name("CV Mitra Listrik Nusantara"),
+            "mitra listrik nusantara"
+        );
+        assert_eq!(
+            normalize_supplier_name("PT Sinar Abadi Teknik Tbk"),
+            "sinar abadi teknik"
+        );
     }
 
     #[test]
@@ -344,8 +380,14 @@ mod tests {
 
     #[test]
     fn supplier_compatible_cepat() {
-        assert!(supplier_names_compatible("PT Sinar Abadi Teknik", "Sinar Abadi Teknik"));
-        assert!(!supplier_names_compatible("PT Sinar Abadi Teknik", "CV Mitra Listrik"));
+        assert!(supplier_names_compatible(
+            "PT Sinar Abadi Teknik",
+            "Sinar Abadi Teknik"
+        ));
+        assert!(!supplier_names_compatible(
+            "PT Sinar Abadi Teknik",
+            "CV Mitra Listrik"
+        ));
         assert!(!supplier_names_compatible("", "PT Apa Saja"));
     }
 
@@ -365,8 +407,14 @@ mod tests {
             split_qty_unit("100 meter"),
             (Some(100.0), Some("meter".to_string()))
         );
-        assert_eq!(split_qty_unit("12pcs"), (Some(12.0), Some("pcs".to_string())));
-        assert_eq!(split_qty_unit("2,5 kg"), (Some(2.5), Some("kg".to_string())));
+        assert_eq!(
+            split_qty_unit("12pcs"),
+            (Some(12.0), Some("pcs".to_string()))
+        );
+        assert_eq!(
+            split_qty_unit("2,5 kg"),
+            (Some(2.5), Some("kg".to_string()))
+        );
         assert_eq!(split_qty_unit("abc"), (None, None));
     }
 }

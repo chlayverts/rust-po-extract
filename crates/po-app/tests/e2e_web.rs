@@ -106,7 +106,10 @@ fn session_cookie(headers: &axum::http::HeaderMap) -> String {
         .expect("login harus mengirim Set-Cookie")
         .to_str()
         .expect("cookie berupa teks");
-    raw.split(';').next().expect("pasangan nama=nilai").to_string()
+    raw.split(';')
+        .next()
+        .expect("pasangan nama=nilai")
+        .to_string()
 }
 
 /// Login lewat formulir dan kembalikan cookie sesi.
@@ -124,18 +127,22 @@ async fn login(app: &Router, pool: &sqlx::SqlitePool, email: &str, password: &st
 
     // Email uji memakai karakter aman untuk formulir. Opsi `next` dikirim eksplisit:
     // tanpa itu, login yang berhasil mengarah ke "/" dan bukan ke halaman tujuan.
-    let body = format!(
-        "email={email}&password={password}&next=%2Fpo"
-    );
+    let body = format!("email={email}&password={password}&next=%2Fpo");
     let (status, headers, _) = send(
         app,
         Method::POST,
         "/login",
         None,
-        Some(("application/x-www-form-urlencoded".into(), body.into_bytes())),
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            body.into_bytes(),
+        )),
     )
     .await;
-    assert!(status.is_redirection(), "login harus mengalihkan ({status})");
+    assert!(
+        status.is_redirection(),
+        "login harus mengalihkan ({status})"
+    );
     let loc = headers
         .get(header::LOCATION)
         .and_then(|v| v.to_str().ok())
@@ -179,7 +186,14 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     // Semua halaman internal menolak anonim. Daftar ini sengaja eksplisit: kebocoran
     // pertama (halaman review mengembalikan 200 berisi nominal PO) ditemukan justru
     // karena uji ini memeriksa satu per satu, bukan hanya /po.
-    for path in ["/", "/po/0", "/po/0/review", "/api/pos", "/api/pos/1", "/api/stats"] {
+    for path in [
+        "/",
+        "/po/0",
+        "/po/0/review",
+        "/api/pos",
+        "/api/pos/1",
+        "/api/stats",
+    ] {
         let (status, _, _) = send(&app, Method::GET, path, None, None).await;
         assert!(
             status.is_redirection() || status == StatusCode::UNAUTHORIZED,
@@ -235,7 +249,10 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
 
     let (status, _, body) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
     assert_eq!(status, StatusCode::OK, "daftar PO setelah login");
-    assert!(body.contains("Keluar"), "tombol keluar tampil untuk sesi aktif");
+    assert!(
+        body.contains("Keluar"),
+        "tombol keluar tampil untuk sesi aktif"
+    );
     assert!(
         !body.contains("po_session="),
         "token sesi tidak boleh tercetak di halaman"
@@ -253,7 +270,10 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "unggah diterima: {body}");
-    assert!(body.contains("Berkas diterima"), "halaman konfirmasi: {body}");
+    assert!(
+        body.contains("Berkas diterima"),
+        "halaman konfirmasi: {body}"
+    );
 
     let (att_path,): (String,) =
         sqlx::query_as("SELECT file_path FROM attachments ORDER BY id DESC LIMIT 1")
@@ -291,7 +311,10 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
             .fetch_one(&pool)
             .await
             .expect("job tercatat");
-    assert_eq!(job_status, outcome.status, "status job konsisten di database");
+    assert_eq!(
+        job_status, outcome.status,
+        "status job konsisten di database"
+    );
 
     // Pemasok: dokumen uji TIDAK memuat nama vendor (PDF sederhana tanpa baris "Kepada"),
     // jadi pencocokan master data memang tidak bisa berhasil di sini. Yang dituntut:
@@ -378,23 +401,47 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
     assert!(audit >= 1, "persetujuan tercatat di audit_entries");
 
     // API JSON memakai data yang sama — kontrak untuk Leptos.
-    let (status, _, body) =
-        send(&app, Method::GET, &format!("/api/pos/{po_id}"), Some(&cookie), None).await;
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        &format!("/api/pos/{po_id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "API detail PO");
-    assert!(body.contains("approved"), "API memantulkan status baru: {body}");
+    assert!(
+        body.contains("approved"),
+        "API memantulkan status baru: {body}"
+    );
 
     // Halaman detail PO: jalur yang tidak dilewati alur di atas.
-    let (status, _, body) =
-        send(&app, Method::GET, &format!("/po/{po_id}"), Some(&cookie), None).await;
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        &format!("/po/{po_id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "halaman detail PO");
-    assert!(body.contains("Riwayat"), "detail memuat riwayat job: {body}");
+    assert!(
+        body.contains("Riwayat"),
+        "detail memuat riwayat job: {body}"
+    );
 
     // Pratinjau dokumen asli (panel kiri halaman review). Poppler tidak
     // terpasang di CI, jadi pipeline belum merasterisasi PDF → halaman ini
     // menjawab 404 dengan pesan jelas. Yang diuji: **tidak** 500 dan pesannya
     // menuntun, bukan membingungkan.
-    let (status, _, body) =
-        send(&app, Method::GET, &format!("/po/{po_id}/document"), Some(&cookie), None).await;
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        &format!("/po/{po_id}/document"),
+        Some(&cookie),
+        None,
+    )
+    .await;
     assert!(
         status == StatusCode::OK || status == StatusCode::NOT_FOUND,
         "pratinjau dokumen tidak boleh gagal 5xx (dapat {status})"
@@ -416,7 +463,10 @@ async fn alur_lengkap_login_unggah_ekstraksi_review_setujui() {
             .fetch_one(&pool)
             .await
             .expect("hitung PO");
-    assert_eq!(n, 1, "hanya PO yang baru disetujui operator pada langkah di atas");
+    assert_eq!(
+        n, 1,
+        "hanya PO yang baru disetujui operator pada langkah di atas"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -482,9 +532,18 @@ async fn antrean_mendahulukan_po_mendesak() {
     );
 
     // 2. Halaman /po: urutan yang sama, karena keduanya memakai query yang sama.
-    let (status, _, body) = send(&app, Method::GET, "/po?status=needs_review", Some(&cookie), None).await;
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        "/po?status=needs_review",
+        Some(&cookie),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let pos_pertama = body.find("PO/2026/70001").expect("PO mendesak tampil di /po");
+    let pos_pertama = body
+        .find("PO/2026/70001")
+        .expect("PO mendesak tampil di /po");
     let pos_kedua = body.find("PO/2026/70002").expect("PO normal tampil di /po");
     assert!(
         pos_pertama < pos_kedua,
@@ -492,7 +551,14 @@ async fn antrean_mendahulukan_po_mendesak() {
     );
 
     // 3. Filter prioritas benar-benar menyaring, bukan hanya mengurutkan.
-    let (status, _, body) = send(&app, Method::GET, "/po?priority=urgent", Some(&cookie), None).await;
+    let (status, _, body) = send(
+        &app,
+        Method::GET,
+        "/po?priority=urgent",
+        Some(&cookie),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("PO/2026/70001"));
     assert!(
@@ -881,7 +947,10 @@ async fn nomor_po_kembar_dijawab_409_dengan_pesan_jelas() {
         .fetch_one(&pool)
         .await
         .expect("nomor PO");
-    assert_eq!(nomor, "PO/2026/80002", "kegagalan simpan tidak mengubah data");
+    assert_eq!(
+        nomor, "PO/2026/80002",
+        "kegagalan simpan tidak mengubah data"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -925,7 +994,10 @@ async fn keputusan_kedua_ditolak_409_dan_audit_tidak_ditimpa() {
     };
 
     let (status, _, _) = kirim("approved").await;
-    assert!(status.is_redirection(), "keputusan pertama diterima: {status}");
+    assert!(
+        status.is_redirection(),
+        "keputusan pertama diterima: {status}"
+    );
 
     let (status, _, body) = kirim("rejected").await;
     assert_eq!(
@@ -943,14 +1015,18 @@ async fn keputusan_kedua_ditolak_409_dan_audit_tidak_ditimpa() {
         .fetch_one(&pool)
         .await
         .expect("status");
-    assert_eq!(s, "approved", "status tidak boleh berubah oleh keputusan kedua");
+    assert_eq!(
+        s, "approved",
+        "status tidak boleh berubah oleh keputusan kedua"
+    );
 
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .expect("hitung audit");
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_entries WHERE po_id = ?1 AND action = 'accepted'",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .expect("hitung audit");
     assert_eq!(n, 1, "jejak audit keputusan pertama tetap utuh");
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -1028,13 +1104,15 @@ async fn nilai_tidak_masuk_akal_ditolak_dengan_pesan_per_field() {
     }
 
     // Tidak satu pun nilai rusak masuk database.
-    let (total,): (i64,) =
-        sqlx::query_as("SELECT total_amount FROM purchase_orders WHERE id = ?1")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .expect("total");
-    assert_eq!(total, 1110, "total tidak berubah setelah semua permintaan ditolak");
+    let (total,): (i64,) = sqlx::query_as("SELECT total_amount FROM purchase_orders WHERE id = ?1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("total");
+    assert_eq!(
+        total, 1110,
+        "total tidak berubah setelah semua permintaan ditolak"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1059,7 +1137,9 @@ async fn galat_api_berbentuk_json() {
         "JSON rusak harus 4xx, bukan 500 (dapat {status})"
     );
     assert_eq!(
-        headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
         Some("application/json"),
         "jawaban galat API harus JSON: {body:.200}"
     );
@@ -1188,7 +1268,16 @@ async fn percobaan_login_berulang_dibatasi_429() {
 
     let coba = |body: &'static [u8]| {
         let app = app.clone();
-        async move { send(&app, Method::POST, "/login", None, Some(("application/x-www-form-urlencoded".into(), body.to_vec()))).await }
+        async move {
+            send(
+                &app,
+                Method::POST,
+                "/login",
+                None,
+                Some(("application/x-www-form-urlencoded".into(), body.to_vec())),
+            )
+            .await
+        }
     };
 
     let salah: &[u8] = b"email=target%40pengadaan.local&password=salah";
@@ -1201,7 +1290,10 @@ async fn percobaan_login_berulang_dibatasi_429() {
         }
         assert!(status.is_redirection(), "percobaan salah dijawab {status}");
     }
-    assert!(kena_batas, "12 percobaan gagal harus memicu pembatasan (429)");
+    assert!(
+        kena_batas,
+        "12 percobaan gagal harus memicu pembatasan (429)"
+    );
 
     // Setelah dibatasi, kata sandi yang BENAR pun tidak boleh langsung membuka sesi.
     let (status, _, _) = coba(b"email=target%40pengadaan.local&password=sandi-benar-123").await;
@@ -1237,7 +1329,8 @@ async fn next_dengan_karakter_kontrol_tidak_mengalihkan_ke_luar() {
         None,
         Some((
             "application/x-www-form-urlencoded".into(),
-            b"email=tab%40pengadaan.local&password=tab-sandi-123&next=%2F%09%2Fevil.example".to_vec(),
+            b"email=tab%40pengadaan.local&password=tab-sandi-123&next=%2F%09%2Fevil.example"
+                .to_vec(),
         )),
     )
     .await;
@@ -1330,14 +1423,23 @@ async fn aset_statis_dapat_dilayani_dari_folder_tersendiri() {
     std::fs::create_dir_all(&aset).expect("folder aset");
     std::fs::write(aset.join("uji.css"), "body{color:red}").expect("tulis css");
 
-    let state = po_app::app_state(pool, "mock", "mock-uji", db_dir.join("uploads").display().to_string());
+    let state = po_app::app_state(
+        pool,
+        "mock",
+        "mock-uji",
+        db_dir.join("uploads").display().to_string(),
+    );
     let app = po_app::web::router_dengan_static(state, aset.display().to_string());
 
     // Tanpa sesi: aset statis memang publik (halaman login pun memuatnya).
     let (status, headers, body) = send(&app, Method::GET, "/static/uji.css", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        headers.get(header::CONTENT_TYPE).expect("tipe isi").to_str().unwrap(),
+        headers
+            .get(header::CONTENT_TYPE)
+            .expect("tipe isi")
+            .to_str()
+            .unwrap(),
         "text/css"
     );
     assert!(body.contains("color:red"), "isi CSS harus utuh: {body}");
@@ -1384,9 +1486,7 @@ async fn kontrak_rute_terjaga_saat_belum_login() {
         "halaman PO tanpa sesi harus diarahkan, bukan menjadi galat server"
     );
     assert_eq!(
-        headers
-            .get(header::LOCATION)
-            .and_then(|v| v.to_str().ok()),
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
         Some("/login")
     );
 

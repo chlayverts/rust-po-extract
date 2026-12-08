@@ -56,7 +56,9 @@ pub async fn ada_tabel(pool: &SqlitePool, nama: &str) -> Result<bool, DbError> {
 /// Disediakan untuk keperluan demonstrasi dan pengujian cepat.
 pub async fn run_schema(pool: &SqlitePool, sql: &str) -> Result<(), DbError> {
     // `sql` adalah isi `db/schema.sql` (berkas milik repo), bukan input pengguna.
-    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(pool).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -98,7 +100,9 @@ mod tests {
         let pool = crate::connect_memory().await.expect("db memori");
         // `connect_memory` sudah menjalankan migrasi; catatannya ada.
         assert!(!tanpa_catatan_migrasi(&pool).await.expect("periksa"));
-        assert!(ada_tabel(&pool, "_sqlx_migrations").await.expect("cek tabel"));
+        assert!(ada_tabel(&pool, "_sqlx_migrations")
+            .await
+            .expect("cek tabel"));
         assert!(ada_tabel(&pool, "users").await.expect("cek tabel"));
     }
 

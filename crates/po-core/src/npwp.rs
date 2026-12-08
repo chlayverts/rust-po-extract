@@ -112,7 +112,10 @@ mod tests {
     #[test]
     fn salah_baca_ocr_ditolak_bukan_ditebak() {
         // 14 digit: kemungkinan satu digit hilang → JANGAN dipaksa jadi 15
-        assert_eq!(normalize_npwp("01234567801200"), NpwpResult::InvalidLength(14));
+        assert_eq!(
+            normalize_npwp("01234567801200"),
+            NpwpResult::InvalidLength(14)
+        );
         // 17 digit: kemungkinan satu digit dobel. NPWP badan usaha adalah 15 digit; 16 digit
         // (`NikBased`) adalah NPWP/NIK orang pribadi yang sah, sedangkan 17 digit **bukan**
         // keduanya. Versi sebelumnya mengharapkan `InvalidLength(17)` dari input 16 digit —

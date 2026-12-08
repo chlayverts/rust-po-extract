@@ -135,7 +135,12 @@ pub fn priority_badge(priority: &str) -> String {
 }
 
 /// Halaman galat sederhana.
-pub fn error_page(status_code: u16, title: &str, detail: &str, session: Option<&SessionView>) -> String {
+pub fn error_page(
+    status_code: u16,
+    title: &str,
+    detail: &str,
+    session: Option<&SessionView>,
+) -> String {
     let body = format!(
         "<section class=\"card error\"><h1>{}</h1><p>{}</p>\
          <p><code>HTTP {}</code></p><p><a href=\"/\">Kembali ke dasbor</a></p></section>",
@@ -197,7 +202,10 @@ mod tests {
         ] {
             let b = status_badge(s);
             assert!(b.contains("badge"), "status {s} harus punya badge");
-            assert!(b.contains(&format!("data-status=\"{s}\"")), "status {s} hilang");
+            assert!(
+                b.contains(&format!("data-status=\"{s}\"")),
+                "status {s} hilang"
+            );
         }
         // status tak dikenal tetap ditampilkan, bukan panik
         assert!(status_badge("entah").contains("entah"));

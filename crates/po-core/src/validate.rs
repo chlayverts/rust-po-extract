@@ -317,10 +317,7 @@ pub struct ValidationSummary {
 
 impl ValidationSummary {
     pub fn from_findings(findings: &[Finding]) -> Self {
-        let critical = findings
-            .iter()
-            .filter(|f| f.severity.is_critical())
-            .count();
+        let critical = findings.iter().filter(|f| f.severity.is_critical()).count();
         let mut codes: Vec<String> = findings.iter().map(|f| f.code.to_string()).collect();
         codes.sort_unstable();
         codes.dedup();
@@ -439,7 +436,9 @@ mod tests {
         let mut po = po_valid();
         po.supplier.as_mut().unwrap().npwp = None;
         let f = validate(&po, &ctx());
-        assert!(f.iter().any(|x| x.code == "V3" && !x.severity.is_critical()));
+        assert!(f
+            .iter()
+            .any(|x| x.code == "V3" && !x.severity.is_critical()));
     }
 
     #[test]
@@ -447,7 +446,9 @@ mod tests {
         let mut po = po_valid();
         po.items[1].line_total = Some(Rupiah(1_000_000)); // seharusnya 1.020.000
         let f = validate(&po, &ctx());
-        assert!(f.iter().any(|x| x.code == "V4" && x.field.contains("line_total")));
+        assert!(f
+            .iter()
+            .any(|x| x.code == "V4" && x.field.contains("line_total")));
     }
 
     #[test]
@@ -479,7 +480,9 @@ mod tests {
         let mut po = po_valid();
         po.tax_amount = Some(Rupiah(500_000));
         let f = validate(&po, &ctx());
-        assert!(f.iter().any(|x| x.code == "V6" && !x.severity.is_critical()));
+        assert!(f
+            .iter()
+            .any(|x| x.code == "V6" && !x.severity.is_critical()));
     }
 
     #[test]
@@ -546,7 +549,10 @@ mod tests {
             Severity::Critical.worst(Severity::Warning),
             Severity::Critical
         );
-        assert_eq!(Severity::Warning.worst(Severity::Warning), Severity::Warning);
+        assert_eq!(
+            Severity::Warning.worst(Severity::Warning),
+            Severity::Warning
+        );
         assert!(Severity::Critical.rank() > Severity::Warning.rank());
     }
 

@@ -53,7 +53,9 @@ impl MockOcrEngine {
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
             .unwrap_or(0.9);
-        let override_text = std::env::var("MOCK_OCR_TEXT").ok().filter(|t| !t.is_empty());
+        let override_text = std::env::var("MOCK_OCR_TEXT")
+            .ok()
+            .filter(|t| !t.is_empty());
         MockOcrEngine {
             confidence: confidence.clamp(0.0, 1.0),
             override_text,

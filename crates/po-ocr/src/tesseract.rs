@@ -108,15 +108,16 @@ impl OcrEngine for TesseractEngine {
             )
             .map_err(|e| OcrError::NotConfigured(format!("gagal inisialisasi Tesseract: {e}")))?;
 
-            if let Err(e) = api.set_variable(leptess::Variable::TesseditPagesegMode, &psm.to_string()) {
+            if let Err(e) =
+                api.set_variable(leptess::Variable::TesseditPagesegMode, &psm.to_string())
+            {
                 tracing::warn!(error = %e, "gagal menyetel psm; memakai nilai bawaan");
             }
 
-            api.set_image(&path)
-                .map_err(|e| OcrError::ToolFailed {
-                    tool: "tesseract".into(),
-                    message: format!("gagal memuat gambar: {e}"),
-                })?;
+            api.set_image(&path).map_err(|e| OcrError::ToolFailed {
+                tool: "tesseract".into(),
+                message: format!("gagal memuat gambar: {e}"),
+            })?;
 
             let text = api.get_utf8_text().map_err(|e| OcrError::ToolFailed {
                 tool: "tesseract".into(),
@@ -264,9 +265,8 @@ mod tests {
         assert!(parse_hocr_words("").is_empty());
         assert!(parse_hocr_words("<span class='ocrx_word'>tanpa title</span>").is_empty());
         // bbox tidak lengkap → tetap masuk dengan bbox nol
-        let w = parse_hocr_words(
-            "<span class='ocrx_word' title='bbox 1 2; x_wconf 80'>kata</span>",
-        );
+        let w =
+            parse_hocr_words("<span class='ocrx_word' title='bbox 1 2; x_wconf 80'>kata</span>");
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].bbox, (0.0, 0.0, 0.0, 0.0));
     }

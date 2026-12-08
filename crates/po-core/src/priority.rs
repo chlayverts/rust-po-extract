@@ -157,7 +157,13 @@ const PRIORITY_LABELS: [&str; 4] = ["prioritas", "priority", "sifat", "tingkat u
 fn fold(s: &str) -> String {
     let cleaned: String = s
         .chars()
-        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' })
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
         .collect();
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -194,9 +200,7 @@ pub fn read_priority(text: &str) -> PriorityReading {
     // (`Prioritas SEGERA`) juga diterima karena OCR sering menghilangkannya.
     for line in text.lines() {
         let lower = fold(line);
-        let has_label = PRIORITY_LABELS
-            .iter()
-            .any(|l| contains_phrase(&lower, l));
+        let has_label = PRIORITY_LABELS.iter().any(|l| contains_phrase(&lower, l));
         if !has_label {
             continue;
         }
@@ -205,7 +209,10 @@ pub fn read_priority(text: &str) -> PriorityReading {
             None => line,
         };
         let value_folded = fold(value);
-        if URGENT_PHRASES.iter().any(|p| contains_phrase(&value_folded, p)) {
+        if URGENT_PHRASES
+            .iter()
+            .any(|p| contains_phrase(&value_folded, p))
+        {
             return PriorityReading {
                 priority: Priority::Urgent,
                 mentioned: true,
@@ -450,6 +457,9 @@ TOTAL Rp 2.519.700";
         ] {
             assert_eq!(PrioritySource::from_db(s.to_db()), s);
         }
-        assert_eq!(PrioritySource::from_db(None), PrioritySource::TidakDiketahui);
+        assert_eq!(
+            PrioritySource::from_db(None),
+            PrioritySource::TidakDiketahui
+        );
     }
 }

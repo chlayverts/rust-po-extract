@@ -263,7 +263,10 @@ mod tests {
         let mut v = b"%PDF-1.4\n".to_vec();
         v.resize(200 * 1024, b' ');
         let r = precheck_bytes("terpotong.pdf", &v);
-        assert!(r.accepted(), "PDF tanpa EOF tetap dicoba, operator diberi tahu");
+        assert!(
+            r.accepted(),
+            "PDF tanpa EOF tetap dicoba, operator diberi tahu"
+        );
         assert!(r.message().contains("%%EOF"));
     }
 
@@ -273,7 +276,10 @@ mod tests {
         assert!(r.accepted());
         assert_eq!(r.code(), "ok");
         assert!(matches!(r, Precheck::Accepted { kind: "pdf", .. }));
-        assert!(r.message().is_empty(), "tidak ada peringatan yang mengganggu");
+        assert!(
+            r.message().is_empty(),
+            "tidak ada peringatan yang mengganggu"
+        );
     }
 
     #[test]
