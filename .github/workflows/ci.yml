@@ -235,10 +235,11 @@ jobs:
   # Urutan ini penting: aturan ditegakkan setelah keadaannya bersih, bukan sebelum —
   # menjadikannya memblokir saat 48 berkas masih menyimpang hanya akan memerahkan semua PR.
   #
-  # `clippy` tetap *penasihat* sampai 73 peringatannya dibereskan. Setelah itu ia dapat
-  # memblokir dengan cara yang sama: bukan dengan menambah `-D warnings` lebih dulu.
+  # `clippy` juga **memblokir** sejak 2026-12-08, setelah 73 peringatannya dibereskan sampai
+  # nol (anotasi CI: "0 baris warning/error"). Urutannya sama seperti fmt: bereskan dulu,
+  # tegakkan kemudian. `-D warnings` baru masuk akal ketika memang tidak ada peringatan.
   lint:
-    name: fmt (wajib) + clippy (penasihat)
+    name: fmt + clippy (wajib)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -279,10 +280,10 @@ jobs:
 
       # `-D warnings` sengaja tidak dipakai (lihat catatan di blok `env:`); peringatan
       # tetap terlihat di log dan diringkas di sini.
-      - name: cargo clippy
+      - name: cargo clippy (memblokir)
         run: |
           set +e
-          cargo clippy --workspace --all-targets --color never > /tmp/clippy.log 2>&1
+          cargo clippy --workspace --all-targets --color never -- -D warnings > /tmp/clippy.log 2>&1
           status=$?
           set -e
           # Anotasi = satu-satunya kanal yang terbaca lewat API (log mentah job tidak
@@ -313,7 +314,7 @@ jobs:
             echo "::notice::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
             echo "::notice::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
           else
-            echo "::warning::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error (tidak memblokir)"
+            echo "::error::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error — perbaiki atau beri allow beserta alasannya"
             echo "::warning::jenis lint: ${JENIS:-tidak terbaca}"
             echo "::warning::pesan berulang:%0A${PESAN:-tidak terbaca}"
             echo "::warning::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
@@ -325,10 +326,10 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-          exit 0
+          exit 1
 
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
-  # clippy tetap penasihat dan `fmt` sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
+  # fmt & clippy sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
   # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
   # sendiri rapi. Tanpa job ini, `Cargo.lock` hanya diperiksa secara manual sesekali,
   # dan "tidak ada advisory" menjadi klaim yang tidak diverifikasi.

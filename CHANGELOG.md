@@ -13,9 +13,9 @@ mengubah cara pakai.
 
 ### Changed
 
-- `cargo fmt --check` kini **memblokir** di CI (job `lint`), setelah pohon diformat bersih
-  lewat workflow `format` (48 berkas, murni mekanis). `clippy` tetap penasihat sampai
-  73 peringatannya dibereskan.
+- `cargo fmt --check` dan `cargo clippy -- -D warnings` kini **memblokir** di CI (job
+  `lint`), setelah keduanya bersih: fmt 48 berkas → 0, clippy **73 peringatan → 0**.
+  Diurutkan begitu dengan sengaja: bereskan dulu, tegakkan kemudian.
 - Workflow **`format`** (`.github/workflows/format.yml`): menjalankan `cargo fmt --all` di
   runner, membuktikan hasilnya dengan `--check`, lalu membuka PR — untuk kontributor yang
   tidak punya toolchain Rust.

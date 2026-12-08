@@ -873,3 +873,17 @@ dulu hanya akan memerahkan semua PR.
   `--force` + anotasi galat. Pelajarannya: alat baru harus dipakai sekali sebelum dipercaya.
 - Job `lint` dipecah bobotnya: **fmt memblokir**, clippy masih penasihat (73 peringatan).
   Urutannya sengaja: bersihkan dulu, tegakkan kemudian.
+
+### Clippy: 73 → 0 (2026-12-08)
+
+Dibereskan per kategori, bukan per baris: 20 diagnostik mekanis (vec!/format! berlebih,
+`field_reassign_with_default`, `needless_range_loop`, `repeat_n`, `is_multiple_of`,
+`checked_div`), 2 tipe majemuk diberi alias `FieldScoreRow`, 3 fungsi 8-argumen diberi
+`#[allow]` **beserta alasannya**, dan 2 fungsi yang hanya dipakai uji diberi
+`#[allow(dead_code)]` dengan catatan.
+
+Dua kesalahan yang ditemukan CI dan diperbaiki di saat itu juga (bukan dibiarkan):
+- `&[b'x'; n]` dengan `n` runtime tidak sah — array berpanjang konstanta.
+- `dirusak` dihapus dari struct padahal masih dipakai pembangun uji.
+
+Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.

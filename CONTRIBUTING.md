@@ -100,10 +100,9 @@ Semua job CI yang wajib hijau:
   **`format`** (Actions → *format* → *Run workflow*) dengan `terapkan: true`. Ia menjalankan
   `cargo fmt --all` di runner, membuktikan hasilnya bersih dengan `cargo fmt --all -- --check`,
   lalu membuka PR `chore/rustfmt-otomatis` — bukan mendorong langsung ke `main`.
-- Job `lint` menegakkan dua hal dengan bobot berbeda: **`fmt` memblokir** (sejak pohon
-  bersih pada 2026-12-08), **`clippy` masih penasihat** (73 peringatan per 2026-12-08).
-  Mengubah clippy menjadi memblokir adalah pekerjaan tersendiri: bereskan peringatannya
-  lebih dulu, lalu ubah statusnya — bukan sebaliknya.
+- Job `lint` **memblokir** untuk `fmt` maupun `clippy -D warnings` (keduanya nol per
+  2026-12-08). Peringatan baru berarti PR merah; perbaiki, atau beri `#[allow(...)]`
+  **dengan komentar alasannya** di baris yang sama. Mematikan job bukan pilihan.
 
 ## 8. Review PR
 
