@@ -807,3 +807,36 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
 - Dua ketidaktepatan dokumen ikut dikoreksi: jumlah tabel `8 → 10` (termasuk `app_settings`
   dan `sessions`) di `docs/07`, `docs/11`, dan lampiran gambar.
 - Angka uji dikutip dari CI: 58 + 114 + 12 + 49 + 29 + 9 + 118 = **389** uji unit/integrasi.
+
+## 2026-12-07 — Tier 1 & 2: jejak profesional yang bisa diaudit
+
+- **Lisensi**: `LICENSE` (MIT) ditambahkan; `Cargo.toml` kini juga memuat `repository` &
+  `homepage`. Sebelumnya lisensi hanya disebut, tidak ada berkasnya.
+- **Riwayat versi**: `CHANGELOG.md` (Keep a Changelog) dengan entri `0.1.0` yang merangkum
+  fitur, perbaikan, dan keamanan — dasar untuk tag/rilis.
+- **Kontribusi**: `CONTRIBUTING.md`, `pull_request_template.md`, dua template Issue +
+  `config.yml`, dan `dependabot.yml` (cargo, spike, pip, actions, docker).
+- **Higiene repo**: `.gitattributes` (LF + binary/diff) dan `.editorconfig`.
+- **Kebijakan dependensi**: `deny.toml` + job CI `lisensi & sumber dependensi` (cargo-deny).
+  Menutup inkonsistensi lama: komentar `ci.yml` sudah menyebut `deny.toml` yang tidak ada.
+- **Kontrak API**: `api/openapi.yaml` (5 path, 8 skema) + `tools/ci/cek_api.py` yang
+  memvalidasi spesifikasi **dan** membandingkan path+metode dengan `web/mod.rs`;
+  masuk ke `make verify-all` → job `make verify-all (tanpa Rust)`.
+- **Cakupan uji**: job `cakupan uji (cargo-llvm-cov)` + artefak `lcov.info` + ringkasan di
+  step summary. Ambang minimum **sengaja belum** ditetapkan sampai angka pertama terlihat.
+- Dependensi Python bertambah: `pyyaml`, `openapi-spec-validator` (hanya untuk validasi kontrak).
+- Verifikasi lokal: `python3 tools/ci/cek_api.py -v` → 5 path cocok, spesifikasi sah;
+  `make verify-all` lulus; `ci.yml` di-parse sebagai YAML (10 job).
+
+### Hasil pengukuran pertama (CI, bukan perkiraan)
+
+| Metrik | Angka |
+|---|---|
+| Baris tercakup | 12 459 / 17 068 → **73,0 %** |
+| Fungsi tercakup | 1 228 / 1 656 → **74,2 %** |
+| Region tercakup | 10 051 / 14 150 → **71,0 %** |
+
+Dua kegagalan awal job cakupan diperbaiki dengan menambahkan Poppler (prasyarat yang sama
+dengan job `build + test`) — bukan dengan menurunkan cakupan yang diukur. Job cargo-deny juga
+menemukan 6 *wildcard* pada dependensi internal; diperbaiki di sumbernya (`Cargo.toml`),
+bukan dengan melonggarkan kebijakan.

@@ -11,6 +11,7 @@ diputuskan. Ditulis sepenuhnya dengan **Rust**; antarmukanya HTML dari server (t
 ![Docker](https://img.shields.io/badge/Docker_Compose-v2-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Tanpa JS](https://img.shields.io/badge/klien-0%20KB%20JS-2ea043?style=flat-square)
 ![Lisensi](https://img.shields.io/badge/lisensi-MIT-2ea043?style=flat-square)
+![OpenAPI](https://img.shields.io/badge/kontrak-OpenAPI_3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)
 
 > **Judul:** Implementasi *Large Language Model* dan *Optical Character Recognition* untuk
 > Ekstraksi Informasi *Purchase Order* pada Sistem Administrasi Pengadaan Berbasis Web.
@@ -328,11 +329,14 @@ rust-po-extract/
 │   ├── db/           init_sqlite.py (bangun + periksa database)
 │   ├── e2e/          smoke.sh (alur HTTP nyata)
 │   └── spike/        leptos.sh (jalankan spike WASM)
+├── api/openapi.yaml  📜 kontrak JSON API (divalidasi terhadap router oleh CI)
 ├── prompts/          prompt ekstraksi v1 & v2
 ├── deploy/           Caddyfile (TLS reverse proxy)
 ├── docs/             00–17: mulai cepat → arsitektur → QA & keamanan
 ├── .github/workflows/ci.yml, docker.yml
-├── Dockerfile · docker-compose.yml · Makefile · audit.toml · SECURITY.md
+├── Dockerfile · docker-compose.yml · Makefile
+├── audit.toml · deny.toml        🔐 kebijakan kerentanan & lisensi dependensi
+├── SECURITY.md · CONTRIBUTING.md · CHANGELOG.md · LICENSE
 ```
 
 ---
@@ -364,13 +368,16 @@ rust-po-extract/
 | `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy | ❌ |
 | `cargo test --workspace` | **389 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
+| `make api-validate` | `api/openapi.yaml` sah **dan** cocok dengan rute `/api/*` yang terpasang | ❌ |
 | `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |
 | `cargo run -p eval -- --provider mock` | metrik akurasi E1 per field (tanpa API key) | ✅ |
 | `cargo run -p eval -- compare --prompts v1,v2` | E2: bandingkan versi prompt (butuh provider sungguhan) | ✅ |
 
-Setiap commit, CI menjalankan: `build + test` (7 crate), `e2e web`, `make verify-all`,
-`fmt + clippy`, `RUSTSEC (cargo audit)`, `build image + uji asap`, dan `tangkapan layar` untuk
-lampiran BAB 4. Badge hijau di atas adalah status workflow tersebut.
+Setiap commit, CI menjalankan **10 job**: `build + test` (7 crate), `e2e web`, `fmt + clippy`,
+`RUSTSEC (cargo audit)`, `lisensi & sumber dependensi (cargo-deny)`, `cakupan uji
+(cargo-llvm-cov)`, `make verify-all` (termasuk kontrak OpenAPI), `build image + uji asap`,
+`tangkapan layar` (lampiran BAB 4), dan `kunci dependensi`. Badge hijau di atas adalah status
+workflow tersebut; angka cakupan tersimpan sebagai artefak `cakupan-lcov`, bukan klaim.
 
 ---
 
@@ -412,6 +419,9 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | [`docs/15-qa-security-checkpoint.md`](docs/15-qa-security-checkpoint.md) | 🔐 QA & keamanan: temuan, perbaikan, pengecualian yang tercatat |
 | [`docs/16-keputusan-web-axum-ssr.md`](docs/16-keputusan-web-axum-ssr.md) | 🧭 Keputusan: SSR Axum + JSON API, Leptos ditunda |
 | [`docs/17-spike-leptos-wasm.md`](docs/17-spike-leptos-wasm.md) | 🧪 Spike WASM: cara jalan, lembar ukur, langkah promosi |
+| [`docs/18-kontrak-api-json.md`](docs/18-kontrak-api-json.md) | 📜 Kontrak `/api/*`: bentuk data, galat, dan cara dijaga otomatis |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | 🤝 Cara berkontribusi: alur PR, job wajib, dan berkas yang harus ikut berubah |
+| [`CHANGELOG.md`](CHANGELOG.md) | 🏷️ Riwayat versi (Keep a Changelog) |
 | [`SECURITY.md`](SECURITY.md) | 🛡️ Model ancaman, kebijakan, dan batas pemakaian yang jelas |
 | [`docs/README.md`](docs/README.md) | 📚 Urutan membaca dokumen |
 
@@ -429,6 +439,8 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | Web: SSR, sesi, RBAC, CSRF, pembatas login, review HITL | ✅ uji e2e |
 | `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
 | Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
+| Kebijakan lisensi dependensi (`cargo-deny`) + kontrak API (`openapi.yaml`) | ✅ tertaut ke CI |
+| Cakupan uji (`cargo-llvm-cov`, seluruh workspace) | 📊 **73,0 % baris** · 74,2 % fungsi · 71,0 % region — diukur CI, ambang minimum belum ditetapkan |
 | Antarmuka Leptos (WASM) | 🧪 spike baca-saja di `spike/leptos/` — belum dipromosikan ([`docs/16`](docs/16-keputusan-web-axum-ssr.md)) |
 | Uji coba pilot dengan pengguna nyata | ⬜ belum dijalankan ([`docs/12`](docs/12-panduan-demo-sidang.md) §9) |
 

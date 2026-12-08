@@ -1,0 +1,22 @@
+# Normalisasi akhir baris: repo memakai LF. Tanpa ini, checkout di Windows yang memakai
+# autocrlf akan membuat PR yang "mengubah seluruh berkas" — diff menjadi tidak terbaca
+# dan review kehilangan makna.
+* text=auto eol=lf
+
+# Berkas yang harus tetap biner (jangan dinormalisasi/di-diff sebagai teks)
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.pdf  binary
+*.wasm binary
+*.traineddata binary
+
+# Diff yang bisa dibaca untuk SQL dan dokumen
+*.sql  diff=sql
+*.rs   diff=rust
+*.md   diff=markdown
+
+# Artefak yang tidak pernah di-commit
+/target            export-ignore
+/data/synthetic    export-ignore
+/demo              export-ignore

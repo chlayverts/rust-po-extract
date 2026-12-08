@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Masalah keamanan
+    url: https://github.com/chlayverts/rust-po-extract/blob/main/SECURITY.md
+    about: Jangan laporkan kerentanan lewat issue publik — ikuti SECURITY.md
+  - name: Panduan menjalankan
+    url: https://github.com/chlayverts/rust-po-extract/blob/main/docs/00-mulai-cepat.md
+    about: Langkah per OS dan pemecahan masalah umum

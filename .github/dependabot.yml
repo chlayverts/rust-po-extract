@@ -1,0 +1,72 @@
+# Pembaruan dependensi otomatis, dikelompokkan agar tidak membanjiri riwayat.
+#
+# Prinsipnya: dependensi boleh naik, tetapi tidak boleh naik diam-diam. Setiap PR
+# Dependabot wajib lolos pemeriksaan yang sama dengan PR manusia (build + test, e2e,
+# RUSTSEC, cargo-deny). Bila ada pembaruan mayor yang merusak, PR-nya akan merah —
+# itu tanda untuk membaca CHANGELOG crate tersebut, bukan untuk mematikan Dependabot.
+version: 2
+
+updates:
+  # --- Rust (workspace utama) ---
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Jakarta
+    open-pull-requests-limit: 3
+    groups:
+      rust-minor-dan-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "deps"
+    labels: ["dependensi"]
+
+  # --- Spike Leptos (workspace sendiri, tidak memengaruhi CI utama) ---
+  - package-ecosystem: cargo
+    directory: "/spike/leptos"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: "deps(spike)"
+    labels: ["dependensi", "spike"]
+
+  # --- Python (dataset, verifikasi, pratinjau evaluasi) ---
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      python-minor-dan-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "deps(py)"
+    labels: ["dependensi"]
+
+  # --- Actions (supply chain CI) ---
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+    labels: ["dependensi", "ci"]
+
+  # --- Image Docker (base image Rust & Debian) ---
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "docker"
+    labels: ["dependensi", "docker"]

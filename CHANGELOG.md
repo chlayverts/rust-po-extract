@@ -1,0 +1,98 @@
+# Changelog
+
+Semua perubahan penting pada proyek ini dicatat di sini.
+
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/), dan penomoran
+versi mengikuti [Semantic Versioning](https://semver.org/lang/id/). Selama tahap skripsi,
+nomor **minor** dipakai untuk tonggak besar dan **patch** untuk perbaikan yang tidak
+mengubah cara pakai.
+
+---
+
+## [Unreleased]
+
+### Changed
+
+- Dependensi internal kini menyertakan `version` bersama `path` (mis.
+  `po-core = { path = "crates/po-core", version = "0.1.0" }`). Tanpa versi, dependensi itu
+  adalah *wildcard* yang ditolak `cargo-deny`, dan ketidakcocokan versi antar crate tidak
+  pernah terdeteksi.
+- Job CI baru: `cakupan uji (cargo-llvm-cov)` (73,0 % baris saat pertama diukur) dan
+  `lisensi & sumber dependensi (cargo-deny)`.
+
+### Ditambahkan
+- `CONTRIBUTING.md`, template Issue/PR, dan `dependabot.yml` — aturan kontribusi yang eksplisit.
+- `LICENSE` (MIT) yang sebelumnya hanya disebut di metadata tanpa berkasnya.
+- `.gitattributes`/`.editorconfig` — normalisasi LF dan diff yang terbaca untuk SQL/Rust.
+- `api/openapi.yaml` — kontrak `/api/*` dalam bentuk spesifikasi, divalidasi di CI.
+- Job CI **cakupan uji** (`cargo-llvm-cov`) dan **lisensi & sumber dependensi** (`cargo-deny`).
+
+---
+
+## [0.1.0] — 2026-12-07
+
+Tonggak pertama: sistem dapat dipakai ujung-ke-ujung (unggah → OCR → LLM → validasi →
+tinjauan manusia), dengan dataset sintetis dan harness evaluasi.
+
+### Ditambahkan
+- **Workspace Rust 7 crate**: `po-core`, `po-db`, `po-auth`, `po-ocr`, `po-llm`, `po-app`, `eval`.
+- **`po-core`**: uang `i64` rupiah, tanggal Indonesia, NPWP, normalisasi, aturan validasi
+  V1–V8, skor keyakinan per field, deteksi prioritas dokumen.
+- **Pipeline ekstraksi**: PDF → gambar 300 dpi (Poppler) → OCR Tesseract (`ind+eng`, fitur
+  opsional) → LLM JSON ketat → normalisasi → validasi → `needs_review`/`auto_accepted`.
+- **Antrean ekstraksi** (`extraction_jobs` + `extract-queue`): ekstraksi tidak berjalan di
+  dalam request HTTP.
+- **Lapisan web Axum 0.7 (SSR)**: dasbor, login (argon2id + sesi server-side), daftar PO,
+  detail, halaman review human-in-the-loop, unggah berkas, pratinjau dokumen dengan bbox.
+- **JSON API** `/api/stats|pos|pos/{id}|pos/{id}/review|health` untuk integrasi & klien masa depan,
+  dengan kontrak `api/openapi.yaml` (OpenAPI 3.1) yang diperiksa terhadap router setiap commit.
+- **CLI `po-app`**: `migrate`, `check`, `status`, `seed`, `seed-synthetic`, `doctor`, `extract`,
+  `extract-queue`, `serve`, `create-user`, `hash-password`.
+- **Dataset sintetis 200 PO** (88 digital · 52 scan · 44 foto · 16 rusak; 150 normal · 50 mendesak)
+  beserta verifikator dan mirror aturan validasi dalam Python.
+- **Harness evaluasi E0–E7** (`cargo run -p eval`) + uji ketahanan berkas (E6b).
+- **Dokumentasi `docs/00`–`docs/18`**, termasuk keputusan web (`docs/16`), spike WASM (`docs/17`),
+  dan kontrak API (`docs/18`).
+- **CI 10 job**: build+test, e2e HTTP, fmt+clippy, `cargo audit`, `cargo deny` (lisensi & sumber),
+  cakupan `cargo-llvm-cov`, verify-all (termasuk kontrak API), uji asap image, tangkapan layar
+  BAB 4, kunci dependensi.
+- **Deployment**: `Dockerfile` multi-stage (Tesseract + Poppler di image), `docker-compose.yml`
+  (app + worker, volume data), `deploy/Caddyfile`.
+
+### Diubah
+- Antarmuka web diputuskan **SSR + JSON API** (tanpa JavaScript); Leptos/WASM ditunda dengan
+  pemicu dan lembar ukur tercatat (`docs/16`, `docs/17`).
+- `make serve` membaca konfigurasi dari *environment*; berkas `.env` dimuat otomatis hanya
+  oleh `docker compose` (didokumentasikan di `docs/00` §3).
+
+### Diperbaiki
+- **Duplikasi data**: unggahan ulang berkas yang sama tidak lagi menggandakan baris lampiran
+  (dikunci SHA-256).
+- **Jejak audit atomik**: koreksi dan entri audit ditulis dalam satu transaksi; kegagalan audit
+  membatalkan perubahan (sebelumnya hanya dilaporkan lewat `audit_written: false`).
+- **N+1 pada daftar PO**: satu peta nama supplier menggantikan satu query per baris.
+- **Database berskema tanpa `_sqlx_migrations`** kini ditolak dengan pesan yang menyebut
+  `make db-reset`, bukan galat SQL mentah.
+- **CSRF**: pemeriksaan `Origin`/`Referer`/`Sec-Fetch-Site` untuk semua `POST`, dengan
+  perbandingan yang tidak sensitif skema dan menerima `Host` ∪ `X-Forwarded-Host`.
+- **Pembatas login**: kunci gabungan (IP + akun) dan batas agregat per IP; `X-Forwarded-For`
+  hanya dipercaya saat `TRUST_PROXY=1`.
+- **Retry & timeout LLM** disamakan untuk semua provider; kesalahan jaringan tidak lagi
+  menggantung tanpa batas.
+- **WAL SQLite** + `synchronous=NORMAL` untuk penulisan yang lebih tahan gangguan.
+- Jumlah tabel pada dokumentasi dikoreksi (8 → **10**: termasuk `app_settings`, `sessions`).
+
+### Keamanan
+- `cargo audit` **blocking** di CI: 0 kerentanan; satu advisory *unmaintained* (`RUSTSEC-2026-0543`,
+  `chrono`) dikecualikan secara eksplisit dengan alasan dan rencana keluar di `audit.toml`.
+- `SECURITY.md`: model ancaman, batas pemakaian, dan larangan yang jelas (tanpa HTTPS/proxy,
+  akun seed di produksi, `COOKIE_SECURE` tidak disetel pada HTTPS, `TRUST_PROXY` dengan port terbuka).
+- CSP ketat (`script-src 'self'`), `X-Frame-Options: DENY`, cookie `HttpOnly` + `SameSite=Lax`.
+
+---
+
+## Catatan riwayat
+
+Proyek ini dikembangkan sebagai bagian dari skripsi. Riwayat terperinci per sesi kerja ada di
+[`docs/progress.md`](docs/progress.md); angka evaluasi hanya sah bila berasal dari
+`cargo run -p eval` (lihat [`docs/06`](docs/06-pengujian-dan-evaluasi.md)).

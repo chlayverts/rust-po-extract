@@ -680,3 +680,114 @@ jobs:
           fi
           git commit -m "docs(bab4): tangkapan layar dari CI (commit ${GITHUB_SHA::7})"
           git push
+
+  # ---------------------------------------------------------------------------
+  # Cakupan uji.
+  #
+  # `cargo test` menjawab "apakah uji lulus", bukan "berapa bagian kode yang diuji".
+  # Job ini mengukur yang kedua dan menyimpan `lcov.info` sebagai artefak, sehingga klaim
+  # cakupan di skripsi/dokumen bisa ditelusuri, bukan dikira-kira.
+  #
+  # Sengaja **belum** memakai ambang minimum (`--fail-under-lines`): ambang harus ditetapkan
+  # setelah angka pertamanya terlihat, bukan sebelum. Bila nanti ditetapkan, letakkan di sini
+  # dengan alasan yang tertulis — jangan menurunkan ambang demi membuat CI hijau.
+  # ---------------------------------------------------------------------------
+  cakupan:
+    name: cakupan uji (cargo-llvm-cov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      # Prasyarat sama dengan job `build + test`: uji jalur PDF memerlukan Poppler.
+      # Tanpa ini, pengukuran cakupan gagal karena alatnya tidak ada, bukan karena kodenya.
+      - name: Alat pendukung (Poppler)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Jalankan seluruh uji sambil mengukur cakupan
+        run: |
+          set -o pipefail
+          # Keluaran ditangkap ke berkas dan dianotasi saat gagal: log job di GitHub tidak
+          # selalu bisa diunduh, sedangkan anotasi selalu terbaca lewat API — ini pengalaman
+          # nyata saat job `cargo audit` dulu gagal tanpa penjelasan.
+          df -h /home/runner | tail -n 1
+          free -m | head -n 2
+          if ! cargo llvm-cov --workspace --no-report --no-fail-fast > /tmp/cov.log 2>&1; then
+            # GitHub hanya menyimpan sekitar sepuluh anotasi pertama per step, jadi keluaran
+            # digabung menjadi SATU anotasi multi-baris. Log job tidak bisa diunduh di sini
+            # (blob storage di luar jangkauan jaringan), anotasi satu-satunya jejak.
+            ANOTASI=$(tail -n 80 /tmp/cov.log | sed 's/\r$//' | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error::cakupan gagal, 80 baris terakhir:%0A${ANOTASI}"
+            echo "cakupan gagal: lihat anotasi" >&2
+            exit 1
+          fi
+          df -h /home/runner | tail -n 1
+          tail -n 15 /tmp/cov.log
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
+          TOTAL=$(grep -E "^TOTAL" /tmp/cakupan.txt || true)
+          echo "::notice::cakupan baris: ${TOTAL:-tidak terbaca}"
+          {
+            echo "### Cakupan uji (baris)"
+            echo '```'
+            cat /tmp/cakupan.txt
+            echo '```'
+            echo "Angka ini yang boleh dikutip; tidak ada pembulatan manual."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah laporan lcov
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cakupan-lcov
+          path: lcov.info
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Lisensi & sumber dependensi (cargo-deny).
+  #
+  # `cargo audit` (job RUSTSEC) hanya memeriksa kerentanan. Yang tidak terjawab di sana:
+  # "apakah lisensi seluruh dependensi boleh dipakai?", "apakah ada crate duplikat yang
+  # membengkakkan biner?", "apakah semua crate datang dari crates.io?".
+  #
+  # `advisories` sengaja tidak dijalankan di sini agar tidak ada dua sumber kebenaran untuk
+  # kerentanan; pengecualian RUSTSEC tetap didaftarkan di `deny.toml` bila dijalankan manual.
+  # ---------------------------------------------------------------------------
+  lisensi-dependensi:
+    name: lisensi & sumber dependensi (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-deny
+
+      - name: Periksa lisensi, duplikasi, dan sumber crate
+        env:
+          NO_COLOR: "1"
+        run: |
+          set -o pipefail
+          if cargo deny check licenses bans sources > /tmp/deny.log 2>&1; then
+            cat /tmp/deny.log
+            echo "✔ lisensi, duplikasi, dan sumber dependensi sesuai kebijakan deny.toml" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat /tmp/deny.log
+            {
+              echo "### cargo-deny gagal"
+              echo '```'
+              tail -n 60 /tmp/deny.log
+              echo '```'
+              echo "Kebijakan ada di \`deny.toml\`. Menambah lisensi ke daftar izin harus"
+              echo "disertai alasan, bukan sekadar membuat job hijau."
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Semua baris galat dianotasi apa adanya: mencoba menebak pola tertentu membuat
+            # kegagalan pertama tidak terbaca sama sekali (job ini pernah gagal tanpa pesan).
+            RINGKAS=$(grep -aoE "(error|warning)\[[a-z-]+\]" /tmp/deny.log | sort | uniq -c | tr '\n' ' ')
+            AWAL=$(sed 's/\r$//' /tmp/deny.log | head -n 25 \
+              | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error::cargo-deny gagal. Diagnostik: ${RINGKAS}%0A${AWAL}"
+            exit 1
+          fi
