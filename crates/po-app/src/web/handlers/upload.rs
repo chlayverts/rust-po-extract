@@ -278,7 +278,7 @@ pub async fn upload_submit(
 /// Tanpa langkah 1, `../..` berubah menjadi rangkaian garis bawah dan nama berkas asli
 /// hilang; tanpa langkah 2, nama seperti `x"onmouseover=` bisa merusak atribut HTML.
 pub fn sanitize_file_name(raw: &str, ext: &str) -> String {
-    let last = raw.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(raw);
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let base = last.rsplit_once('.').map(|(b, _)| b).unwrap_or(last);
     let cleaned: String = base
         .chars()

@@ -782,6 +782,7 @@ fn csv_cell(teks: &str) -> String {
 ///
 /// - ambang rendah → banyak auto-accept (hemat kerja operator) tetapi risiko salah tinggi;
 /// - ambang tinggi → aman tetapi semua masuk antrean review (tidak ada penghematan).
+///
 /// Titik pilihannya **bukan** yang presisinya 100%, melainkan yang memaksimalkan
 /// `auto_accept x presisi` — tuliskan kriteria itu di BAB 5 sebelum melihat hasilnya.
 async fn cmd_calibrate(cli: &Cli, kandidat: &Option<Vec<f64>>) -> Result<()> {
@@ -1903,6 +1904,9 @@ impl PricePerMillion {
 
 impl Usage {
     /// Biaya perkiraan dalam USD. `None` bila provider tidak melaporkan token.
+    ///
+    /// Dipakai uji; `clippy` tanpa target uji menganggapnya mati, jadi diperbolehkan eksplisit.
+    #[allow(dead_code)]
     pub fn cost_usd(&self, price: PricePerMillion) -> Option<f64> {
         if self.tokens == 0 {
             return None;

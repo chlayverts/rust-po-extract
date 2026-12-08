@@ -156,6 +156,9 @@ impl RunResult {
     /// Rentang skor dokumen dalam bentuk siap cetak (`"0.871 – 1.000"`), atau `None`
     /// bila tidak ada skor sama sekali. Dipakai laporan agar tidak ada yang perlu
     /// menebak rentangnya.
+    ///
+    /// Dipakai uji; `clippy` tanpa target uji menganggapnya mati, jadi diperbolehkan eksplisit.
+    #[allow(dead_code)]
     pub fn score_range(&self) -> Option<String> {
         match (self.score_min, self.score_max) {
             (Some(a), Some(b)) => Some(format!("{a:.3} – {b:.3}")),

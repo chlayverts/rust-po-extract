@@ -277,6 +277,17 @@ pub async fn load_po(state: &AppState, po_id: i64) -> Result<PurchaseOrderRow, W
         .ok_or_else(|| WebError::NotFound(format!("Purchase Order #{po_id}")))
 }
 
+/// Ambil "Pemasok terbaca: X" dari catatan PO (lihat `pipeline::catatan_dengan_pemasok`).
+fn nama_terbaca(notes: &Option<String>) -> Option<String> {
+    notes.as_deref()?.lines().find_map(|baris| {
+        baris
+            .trim()
+            .strip_prefix("Pemasok terbaca:")
+            .map(|nama| nama.trim().to_string())
+            .filter(|nama| !nama.is_empty())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,13 +317,3 @@ mod tests {
     }
 }
 
-/// Ambil "Pemasok terbaca: X" dari catatan PO (lihat `pipeline::catatan_dengan_pemasok`).
-fn nama_terbaca(notes: &Option<String>) -> Option<String> {
-    notes.as_deref()?.lines().find_map(|baris| {
-        baris
-            .trim()
-            .strip_prefix("Pemasok terbaca:")
-            .map(|nama| nama.trim().to_string())
-            .filter(|nama| !nama.is_empty())
-    })
-}
