@@ -165,6 +165,26 @@ impl Ringkas {
     }
 }
 
+/// Baris judul tabel. Angka diratakan ke kanan selebar 9 karakter supaya kolom lurus.
+///
+/// Nama kolom dirangkai dulu menjadi satu string, bukan diberikan sebagai empat argumen
+/// `println!`: `rustfmt` memecah makro yang argumennya melebihi `fn_call_width`, dan bentuk
+/// hasil pecahannya berbeda-beda menurut panjang. Satu argumen = satu bentuk, selamanya.
+fn judul_tabel() {
+    let kolom: String = ["p50 ms", "p95 ms", "p99 ms", "maks ms"]
+        .map(|k| format!("{k:>9}"))
+        .join(" ");
+    println!("  {:<18} {kolom}", "tahap");
+}
+
+/// Satu baris tabel: nama tahap + empat persentil.
+fn baris_tabel(nama: &str, r: &Ringkas) {
+    let kolom: String = [r.p50, r.p95, r.p99, r.maks]
+        .map(|v| format!("{v:>9.4}"))
+        .join(" ");
+    println!("  {nama:<18} {kolom}");
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -252,14 +272,11 @@ fn main() -> ExitCode {
         args.iterasi, args.item, ukuran_json
     );
     println!();
-    println!("  {:<18} {:>9} {:>9} {:>9} {:>9}", "tahap", "p50 ms", "p95 ms", "p99 ms", "maks ms");
+    judul_tabel();
     for (nama, r) in &tahap {
-        println!(
-            "  {nama:<18} {:>9.4} {:>9.4} {:>9.4} {:>9.4}",
-            r.p50, r.p95, r.p99, r.maks
-        );
+        baris_tabel(nama, r);
     }
-    println!("  {:<18} {:>9.4} {:>9.4} {:>9.4} {:>9.4}", "TOTAL/dokumen", total.p50, total.p95, total.p99, total.maks);
+    baris_tabel("TOTAL/dokumen", &total);
     println!();
     println!(
         "  anggaran p95: {:.2} ms · terukur: {:.4} ms",
