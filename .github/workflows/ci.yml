@@ -45,7 +45,7 @@ jobs:
     name: build + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # `rust-toolchain.toml` sudah menetapkan channel; action ini menghormatinya dan
       # memasang komponen yang tercantum di sana.
@@ -53,7 +53,7 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Versi toolchain
         run: cargo --version && rustc --version
@@ -142,7 +142,7 @@ jobs:
       # Biner `eval` membaca dataset dari `data/synthetic/documents` yang **tidak** di-commit
       # (dibangun deterministik). Tanpa langkah ini percobaan gagal karena folder kosong,
       # bukan karena kodenya salah.
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - name: Bangun dataset sintetis
@@ -208,7 +208,7 @@ jobs:
       # (blob storage terpisah), sedangkan artefak bisa.
       - name: Unggah log test
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cargo-test-log
           path: |
@@ -223,7 +223,7 @@ jobs:
       # eval sendiri sudah terlihat dari langkah yang merah.
       - name: Unggah laporan evaluasi
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: eval-report
           path: /tmp/eval-ci
@@ -242,13 +242,13 @@ jobs:
     name: fmt + clippy (wajib)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Langkah ini melaporkan, bukan menggagalkan job. Sebelumnya dipakai
       # `continue-on-error: true`; masalahnya, GitHub tetap menempelkan anotasi
@@ -328,6 +328,38 @@ jobs:
             exit 1
           fi
 
+  # ---------------------------------------------------------------------------
+  # SBOM (CycloneDX) — inventaris dependensi yang bisa diarsipkan.
+  #
+  # `cargo audit` menjawab "ada kerentanan?", `cargo deny` menjawab "lisensi sesuai kebijakan?",
+  # tetapi keduanya tidak menjawab "versi 0.1.0 ini dibangun dari isi apa saja?" — pertanyaan
+  # yang muncul saat menyerahkan aplikasi ke pihak lain atau saat menyusun lampiran skripsi.
+  #
+  # Dibuat dari `Cargo.lock` dengan Python: tanpa toolchain, tanpa jaringan, dan hasilnya
+  # deterministik (kecuali timestamp), sehingga bisa diperiksa ulang siapa pun.
+  # ---------------------------------------------------------------------------
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Hasilkan & periksa SBOM
+        run: |
+          python3 tools/ci/sbom.py
+          python3 tools/ci/cek_sbom.py
+
+      - name: Unggah artefak SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom-cdx
+          path: sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+
   # Satu-satunya job yang **memblokir** di luar build/test adalah pemeriksaan kerentanan.
   # fmt & clippy sudah memblokir (lihat job `lint`), tetapi advisory RUSTSEC tidak:
   # ketergantungan yang punya CVE diketahui tidak boleh lolos hanya karena kodenya
@@ -342,9 +374,9 @@ jobs:
     name: RUSTSEC (cargo audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-audit
       # Keluaran audit dijadikan **anotasi**, bukan hanya log: log job GitHub
@@ -381,8 +413,8 @@ jobs:
     name: make verify-all (tanpa Rust)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       # Dataset (PDF/PNG sintetis) dibangun oleh skrip Python dan butuh Pillow + reportlab.
@@ -407,7 +439,7 @@ jobs:
 
       - name: Unggah bahan BAB 4-5
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bahan-bab5
           path: docs/bab5/
@@ -430,11 +462,11 @@ jobs:
     name: e2e web (server sungguhan + curl)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
@@ -475,7 +507,7 @@ jobs:
 
       - name: Unggah log e2e
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-log
           path: /tmp/e2e/*.log
@@ -521,7 +553,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -551,11 +583,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Poppler untuk jalur PDF; Tesseract tidak dipasang karena E0 memakai teks dari
       # text layer PDF (dokumen digital). Dokumen scan otomatis dilewati, dan itu
@@ -563,7 +595,7 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
@@ -647,11 +679,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
@@ -697,7 +729,7 @@ jobs:
 
       - name: Unggah tangkapan layar
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: tangkapan-layar
           path: docs/bab5/gambar/
@@ -740,11 +772,13 @@ jobs:
     name: cakupan uji (cargo-llvm-cov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-llvm-cov
 
       # Prasyarat sama dengan job `build + test`: uji jalur PDF memerlukan Poppler.
       # Tanpa ini, pengukuran cakupan gagal karena alatnya tidak ada, bukan karena kodenya.
@@ -790,7 +824,7 @@ jobs:
 
       - name: Unggah laporan lcov
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cakupan-lcov
           path: lcov.info
@@ -811,8 +845,10 @@ jobs:
     name: lisensi & sumber dependensi (cargo-deny)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deny
 
       - name: Periksa lisensi, duplikasi, dan sumber crate
         env:

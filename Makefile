@@ -152,7 +152,7 @@ deploy-verify:
 	python3 tools/ci/cek_docker.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -248,6 +248,16 @@ user:
 		--email "$${EMAIL:-admin@pengadaan.local}" \
 		--name "$${NAME:-Administrator}" \
 		--role "$${ROLE:-admin}"
+
+# Rantai pasok CI: seluruh `uses:` wajib menunjuk commit SHA (kecuali yang didokumentasikan).
+.PHONY: pin
+pin:
+	python3 tools/ci/cek_pin.py -v
+
+# SBOM CycloneDX dari Cargo.lock (tanpa Rust, tanpa jaringan).
+.PHONY: sbom
+sbom:
+	python3 tools/ci/sbom.py
 
 # Kontrak JSON API: validitas spesifikasi + kecocokan dengan rute yang terpasang.
 # Dijalankan juga oleh `make verify-all`, sehingga rute baru tidak bisa ditambahkan

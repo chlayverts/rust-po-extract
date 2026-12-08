@@ -151,6 +151,8 @@ riwayat linear (tanpa force-push, tanpa penghapusan branch), dan **tujuh status 
 | `LICENSE` | lisensi MIT yang disebut `Cargo.toml` | — |
 | `deny.toml` | kebijakan lisensi & sumber dependensi | job `lisensi & sumber dependensi` |
 | `api/openapi.yaml` | kontrak `/api/*` | `make api-validate` (juga bagian `make verify-all`) |
+| semua `uses:` di `.github/workflows/` | dipin ke commit SHA + komentar versi | `make pin` (juga bagian `make verify-all`) |
+| `tools/ci/sbom.py` | SBOM CycloneDX 1.5 dari `Cargo.lock` | job `SBOM (CycloneDX)` di CI |
 | `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
 | `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |
 | `.github/dependabot.yml` | pembaruan dependensi mingguan, dikelompokkan | PR Dependabot melewati CI yang sama |

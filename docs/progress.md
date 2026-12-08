@@ -887,3 +887,13 @@ Dua kesalahan yang ditemukan CI dan diperbaiki di saat itu juga (bukan dibiarkan
 - `dirusak` dihapus dari struct padahal masih dipakai pembangun uji.
 
 Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
+
+## 2026-12-08 — Tier 3 (dua item pertama)
+
+- **Pin action ke SHA**: 38 rujukan `uses:` di 3 workflow dipin; `tools/ci/cek_pin.py`
+  menolak tag yang belum dipin dan mendokumentasikan satu pengecualian
+  (`dtolnay/rust-toolchain`, karena nama ref adalah data). Masuk `make verify-all`.
+- **SBOM CycloneDX 1.5** dari `Cargo.lock`: 302 komponen, 295 berhash SHA-256, tanpa toolchain
+  dan tanpa jaringan. `tools/ci/cek_sbom.py` memeriksa bentuknya sebelum diunggah; artefak
+  disimpan 90 hari. Perannya dijelaskan di `SECURITY.md`: audit menjawab *kerentanan*,
+  deny menjawab *kebijakan*, SBOM menjawab *isi*.

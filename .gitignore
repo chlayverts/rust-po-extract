@@ -67,3 +67,6 @@ lcov.info
 *.profraw
 /coverage
 deny.log
+
+# Keluaran SBOM (dibuat ulang oleh CI)
+sbom.cdx.json

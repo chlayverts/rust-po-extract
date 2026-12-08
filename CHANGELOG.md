@@ -11,6 +11,14 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+### Security
+
+- Seluruh `uses:` di workflow kini menunjuk **commit SHA**, bukan tag, beserta komentar versinya.
+  Tag dapat dipindahkan pemilik repo action; SHA tidak. Dijaga `make pin` (ikut `verify-all`),
+  dengan satu pengecualian tertulis: `dtolnay/rust-toolchain` (nama ref = channel toolchain).
+- Job **SBOM (CycloneDX)** menghasilkan inventaris dependensi dari `Cargo.lock`
+  (302 komponen, purl + checksum SHA-256) dan menyimpannya sebagai artefak 90 hari.
+
 ### Changed
 
 - `cargo fmt --check` dan `cargo clippy -- -D warnings` kini **memblokir** di CI (job
