@@ -708,11 +708,14 @@ jobs:
           # Keluaran ditangkap ke berkas dan dianotasi saat gagal: log job di GitHub tidak
           # selalu bisa diunduh, sedangkan anotasi selalu terbaca lewat API — ini pengalaman
           # nyata saat job `cargo audit` dulu gagal tanpa penjelasan.
-          if ! cargo llvm-cov --workspace --lcov --output-path lcov.info > /tmp/cov.log 2>&1; then
-            tail -n 60 /tmp/cov.log | while IFS= read -r baris; do
-              echo "::error::cakupan: ${baris}"
-            done
-            echo "cakupan gagal: lihat anotasi (60 baris terakhir)" >&2
+          if ! cargo llvm-cov --workspace --lcov --output-path lcov.info \
+                 --no-fail-fast > /tmp/cov.log 2>&1; then
+            # GitHub hanya menyimpan sekitar sepuluh anotasi pertama per step, jadi keluaran
+            # digabung menjadi SATU anotasi multi-baris. Log job tidak bisa diunduh di sini
+            # (blob storage di luar jangkauan jaringan), anotasi satu-satunya jejak.
+            ANOTASI=$(tail -n 80 /tmp/cov.log | sed 's/\r$//' | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error::cakupan gagal, 80 baris terakhir:%0A${ANOTASI}"
+            echo "cakupan gagal: lihat anotasi" >&2
             exit 1
           fi
           tail -n 15 /tmp/cov.log
@@ -770,8 +773,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             # Semua baris galat dianotasi apa adanya: mencoba menebak pola tertentu membuat
             # kegagalan pertama tidak terbaca sama sekali (job ini pernah gagal tanpa pesan).
-            tail -n 60 /tmp/deny.log | while IFS= read -r baris; do
-              echo "::error::cargo-deny: ${baris}"
-            done
+            ANOTASI=$(tail -n 80 /tmp/deny.log | sed 's/\r$//' | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error::cargo-deny gagal, 80 baris terakhir:%0A${ANOTASI}"
             exit 1
           fi
