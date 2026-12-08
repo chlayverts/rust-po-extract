@@ -361,18 +361,22 @@ yang dipasang karena "sepertinya sudah".
 |---|---|---|
 | `po-core` bebas I/O | `crates/po-core/Cargo.toml` hanya memakai `serde`, `serde_json`, `chrono`, `thiserror` — tidak ada `tokio`/`reqwest`/`sqlx` | ✅ terverifikasi (dibaca dari manifes) |
 | Semua nominal uang `i64` rupiah | tipe `Rupiah(pub i64)` di `crates/po-core/src/money.rs`; `grep -rn "f64" crates/` → 133 kemunculan, **tidak satu pun** pada nominal (semuanya keyakinan, geometri halaman PDF, atau kuantitas) | ✅ terverifikasi |
-| Cakupan `po-core` ≥ 80 % | job `cakupan uji (cargo-llvm-cov)`; rincian per crate dikirim sebagai anotasi | ⏳ angka per crate diukur di CI — isi setelah run pertama |
+| Cakupan `po-core` ≥ 80 % | job `cakupan uji (cargo-llvm-cov)`, rincian per berkas dikirim sebagai anotasi | ✅ terverifikasi — **seluruh berkas `po-core` ≥ 81,3 %** (terendah `schema.rs` 81,33 %; `money.rs`, `normalize.rs`, `npwp.rs`, `robustness.rs`, `supplier_match.rs` 100 %). Total workspace 73,0 % baris |
 | Tidak ada API key di kode | `make deploy-verify` + `cargo run -p po-app -- doctor` memeriksa `env` | ✅ terverifikasi |
 | Migrasi SQL berversi | `migrations/` bernomor + `_sqlx_migrations` diperiksa saat serve | ✅ terverifikasi |
 | `tracing` di setiap tahap pipeline | blok `tracing` pada OCR, LLM, dan antrean; durasi/token tercatat di `extraction_jobs` | ✅ terverifikasi (dibaca dari kode) |
-| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: bersih (0 berkas…)` | ⏳ angka dikirim sebagai anotasi |
-| `cargo clippy` bersih | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⏳ angka dikirim sebagai anotasi |
+| `cargo fmt --check` bersih | job `lint` → anotasi `cargo fmt: N berkas belum diformat` | ⏳ angka dikirim sebagai anotasi (run 2026-12-07: lihat anotasi PR #14) |
+| `cargo clippy` **exit 0** | job `lint` → anotasi `cargo clippy: exit 0, N baris warning/error` | ⚠️ exit 0, tetapi **73 baris warning** (diukur 2026-12-07). Klaim "bersih" karena itu **tidak** dipakai |
 | `.gitignore` menutupi berkas rahasia | `data/uploads/`, `*.traineddata`, `.env`, `data/synthetic/` | ✅ terverifikasi |
 
 > **Mengapa `clippy` tidak dijalankan dengan `-D warnings`?** Job `lint` bersifat *penasihat*:
 > ia melaporkan, tidak memblokir. Alasannya praktis — satu peringatan baru di toolchain
-> Rust dapat memerahkan seluruh PR yang tidak ada hubungannya. Konsekuensinya harus jujur:
-> "clippy bersih" tidak boleh diklaim sebelum angkanya terlihat di anotasi job tersebut.
+> Rust dapat memerahkan seluruh PR yang tidak ada hubungannya.
+>
+> Konsekuensinya diukur, bukan diasumsikan: pada 2026-12-07 clippy keluar dengan **73 baris
+> peringatan**. Langkah menuju "memblokir" karena itu bukan menghapus `-D warnings`, melainkan
+> **membereskan 73 peringatan itu lebih dulu** — lalu mengubah job menjadi memblokir dalam
+> commit tersendiri. Menulis "clippy bersih" sekarang akan menjadi klaim palsu.
 
 ### 7.1 Reproduksibilitas dataset (penting untuk BAB 5)
 

@@ -256,10 +256,12 @@ jobs:
             echo "✔ cargo fmt: tidak ada berkas yang perlu diformat" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo fmt: bersih (0 berkas perlu diformat)"
           else
+            JML=$(grep -c "^Diff in " /tmp/fmt.log || true)
+            echo "::warning::cargo fmt: ${JML} berkas belum diformat (tidak memblokir)"
             {
               echo "### ⚠ cargo fmt — ada berkas belum diformat (tidak memblokir)"
               echo '```'
-              cargo fmt --all -- --check 2>&1 | head -n 60
+              head -n 60 /tmp/fmt.log
               echo '```'
               echo "Jalankan \`cargo fmt --all\`."
             } >> "$GITHUB_STEP_SUMMARY"

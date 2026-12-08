@@ -849,3 +849,11 @@ bukan dengan melonggarkan kebijakan.
 - `manifest.json` sekarang merekam versi library; `docs/04` §7 menjadi tabel bukti.
 - Anotasi CI ditambahkan untuk `fmt`, jumlah peringatan `clippy`, dan cakupan per crate —
   supaya "bersih" dan "≥80 %" bisa diperiksa, bukan diasumsikan.
+
+### Angka nyata dari anotasi CI (PR #14)
+
+| Butir | Angka terukur |
+|---|---|
+| Cakupan `po-core` | setiap berkas ≥ 81,33 %; `money.rs`/`normalize.rs`/`npwp.rs`/`robustness.rs`/`supplier_match.rs` 100 % |
+| Cakupan workspace | 73,00 % baris · 74,15 % fungsi · 71,03 % region |
+| `cargo clippy` | exit 0, tetapi **73 baris peringatan** — klaim "bersih" dicabut dari dokumen |
