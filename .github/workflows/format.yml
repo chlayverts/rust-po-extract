@@ -80,7 +80,16 @@ jobs:
             exit 0
           fi
           git commit -m "style: terapkan cargo fmt --all (mekanis, tanpa perubahan perilaku)"
-          git push --force-with-lease origin chore/rustfmt-otomatis
+          # `--force-with-lease` **tidak** dipakai di sini: checkout actions membuat ref
+          # pelacak yang belum ada, sehingga lease dianggap "stale" dan push ditolak
+          # (kejadian nyata pada run pertama workflow ini). Cabang `chore/rustfmt-otomatis`
+          # sepenuhnya milik robot ini, jadi menimpanya aman — tetapi kegagalannya tetap
+          # dilaporkan sebagai anotasi supaya tidak perlu membaca log mentah.
+          if ! git push --force origin chore/rustfmt-otomatis 2> /tmp/push.err; then
+            ANOT=$(sed 's/%/%25/g' /tmp/push.err | awk '{printf "%s%%0A", $0}')
+            echo "::error::push cabang format gagal:%0A${ANOT}"
+            exit 1
+          fi
 
       - name: Buka / perbarui PR
         if: ${{ inputs.terapkan }}
