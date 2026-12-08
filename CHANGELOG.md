@@ -19,6 +19,9 @@ mengubah cara pakai.
   pernah terdeteksi.
 - Job CI baru: `cakupan uji (cargo-llvm-cov)` (73,0 % baris saat pertama diukur) dan
   `lisensi & sumber dependensi (cargo-deny)`.
+- Dependabot kini **mengabaikan** *major bump* `axum` dan `tower-http` beserta alasannya
+  (`docs/16`). PR yang merusak tetap ditutup dengan penjelasan, bukan dibiarkan menua:
+  `#10` (rand 0.10), `#11` (tower-http 0.7), `#12` (axum 0.8) — ketiganya gagal CI.
 
 ### Ditambahkan
 - `CONTRIBUTING.md`, template Issue/PR, dan `dependabot.yml` — aturan kontribusi yang eksplisit.
