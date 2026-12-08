@@ -44,15 +44,18 @@ tinjauan manusia), dengan dataset sintetis dan harness evaluasi.
   dalam request HTTP.
 - **Lapisan web Axum 0.7 (SSR)**: dasbor, login (argon2id + sesi server-side), daftar PO,
   detail, halaman review human-in-the-loop, unggah berkas, pratinjau dokumen dengan bbox.
-- **JSON API** `/api/stats|pos|pos/{id}|pos/{id}/review|health` untuk integrasi & klien masa depan.
+- **JSON API** `/api/stats|pos|pos/{id}|pos/{id}/review|health` untuk integrasi & klien masa depan,
+  dengan kontrak `api/openapi.yaml` (OpenAPI 3.1) yang diperiksa terhadap router setiap commit.
 - **CLI `po-app`**: `migrate`, `check`, `status`, `seed`, `seed-synthetic`, `doctor`, `extract`,
   `extract-queue`, `serve`, `create-user`, `hash-password`.
 - **Dataset sintetis 200 PO** (88 digital · 52 scan · 44 foto · 16 rusak; 150 normal · 50 mendesak)
   beserta verifikator dan mirror aturan validasi dalam Python.
 - **Harness evaluasi E0–E7** (`cargo run -p eval`) + uji ketahanan berkas (E6b).
-- **Dokumentasi `docs/00`–`docs/17`**, termasuk keputusan web (`docs/16`) dan spike WASM (`docs/17`).
-- **CI 8 job**: build+test, e2e HTTP, fmt+clippy, `cargo audit`, verify-all, uji asap image,
-  tangkapan layar BAB 4, kunci dependensi.
+- **Dokumentasi `docs/00`–`docs/18`**, termasuk keputusan web (`docs/16`), spike WASM (`docs/17`),
+  dan kontrak API (`docs/18`).
+- **CI 10 job**: build+test, e2e HTTP, fmt+clippy, `cargo audit`, `cargo deny` (lisensi & sumber),
+  cakupan `cargo-llvm-cov`, verify-all (termasuk kontrak API), uji asap image, tangkapan layar
+  BAB 4, kunci dependensi.
 - **Deployment**: `Dockerfile` multi-stage (Tesseract + Poppler di image), `docker-compose.yml`
   (app + worker, volume data), `deploy/Caddyfile`.
 
