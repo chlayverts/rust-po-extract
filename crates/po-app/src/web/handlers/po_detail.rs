@@ -316,4 +316,3 @@ mod tests {
         assert!(!x.contains("<img>"));
     }
 }
-
