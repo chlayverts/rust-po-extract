@@ -526,8 +526,7 @@ pub fn run_dir(base: &Path, config: &RunConfig) -> PathBuf {
 pub fn write_outputs(dir: &Path, manifest: &Manifest, rows: &[RunResult]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
 
-    let json = serde_json::to_string_pretty(manifest)
-        .map_err(std::io::Error::other)?;
+    let json = serde_json::to_string_pretty(manifest).map_err(std::io::Error::other)?;
     std::fs::write(dir.join("manifest.json"), json)?;
 
     let mut md = String::new();

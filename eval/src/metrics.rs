@@ -326,8 +326,8 @@ mod tests_prioritas {
         let r = Report {
             urgent_truth: 10,
             urgent_detected: 8, // 8 dari 10 dokumen mendesak ditemukan
-            urgent_false: 2, // 2 dokumen normal disebut mendesak
-            normal_truth: 30, // 28 sisanya benar disebut normal
+            urgent_false: 2,    // 2 dokumen normal disebut mendesak
+            normal_truth: 30,   // 28 sisanya benar disebut normal
             ..Report::default()
         };
 

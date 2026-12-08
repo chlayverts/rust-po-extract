@@ -182,10 +182,7 @@ impl LlmProvider for OpenAiProvider {
 /// `build` dipanggil ulang setiap percobaan (`RequestBuilder` tidak bisa dikloning
 /// setelah body di-*stream*). Mengembalikan status akhir + body teks; pemanggil yang
 /// memetakan status menjadi galat.
-async fn send_with_retry<F>(
-    options: &LlmOptions,
-    build: F,
-) -> Result<(u16, String), LlmError>
+async fn send_with_retry<F>(options: &LlmOptions, build: F) -> Result<(u16, String), LlmError>
 where
     F: Fn() -> reqwest::RequestBuilder,
 {

@@ -257,7 +257,9 @@ async fn main() -> Result<()> {
         warnings,
     };
     let run_dir = experiments::run_dir(&cli.out, &cfg);
-    if let Err(e) = experiments::write_outputs(&run_dir, &manifest, std::slice::from_ref(&manifest.result)) {
+    if let Err(e) =
+        experiments::write_outputs(&run_dir, &manifest, std::slice::from_ref(&manifest.result))
+    {
         eprintln!("⚠ gagal menulis manifest percobaan: {e}");
     } else {
         println!("manifest : {}", run_dir.join("manifest.json").display());
