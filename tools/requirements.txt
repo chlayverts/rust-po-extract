@@ -16,5 +16,5 @@ matplotlib>=3.9
 # Dibaca `tools/ci/cek_api.py` untuk memvalidasi kontrak `api/openapi.yaml` terhadap rute
 # yang benar-benar terpasang di `crates/po-app/src/web/mod.rs`. Tanpa ini, "kontrak stabil"
 # hanya klaim: rute bisa berubah tanpa ada yang gagal.
-pyyaml>=6.0
+pyyaml>=6.0.4
 openapi-spec-validator>=0.7
