@@ -2802,7 +2802,6 @@ mod tests {
             skor,
             nilai_tepat,
             ditolak_validasi,
-            dirusak: false,
         }
     }
 

@@ -691,8 +691,7 @@ mod tests {
             max_retries: 0,
             ..LlmOptions::default()
         };
-        let hasil =
-            send_with_retry(&client, &options, || client.post("http://127.0.0.1:1/uji")).await;
+        let hasil = send_with_retry(&options, || client.post("http://127.0.0.1:1/uji")).await;
         assert!(matches!(hasil, Err(LlmError::Network(_))));
     }
 
