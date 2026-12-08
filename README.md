@@ -366,7 +366,7 @@ rust-po-extract/
 | Perintah | Yang dibuktikan | Butuh Rust? |
 |---|---|---|
 | `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy | ❌ |
-| `cargo test --workspace` | **389 uji** unit & integrasi di 7 crate | ✅ |
+| `cargo test --workspace` | **388 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
 | `make api-validate` | `api/openapi.yaml` sah **dan** cocok dengan rute `/api/*` yang terpasang | ❌ |
 | `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |

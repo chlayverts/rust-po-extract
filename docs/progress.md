@@ -806,7 +806,7 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
   dan `.env` **tidak** dibaca otomatis (`set -a; source .env; set +a`).
 - Dua ketidaktepatan dokumen ikut dikoreksi: jumlah tabel `8 → 10` (termasuk `app_settings`
   dan `sessions`) di `docs/07`, `docs/11`, dan lampiran gambar.
-- Angka uji dikutip dari CI: 58 + 114 + 12 + 49 + 29 + 9 + 118 = **389** uji unit/integrasi.
+- Angka uji dikutip dari CI: 58 + 114 + 12 + 49 + 28 + 9 + 118 = **388** uji unit/integrasi.
 
 ## 2026-12-07 — Tier 1 & 2: jejak profesional yang bisa diaudit
 
@@ -917,3 +917,14 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - `make d4-cek` (`tools/eval/cek_d4.py`): memeriksa bentuk `sus.csv` dan `waktu.csv` sebelum
   dihitung; khusus menolak PO yang hanya punya satu kondisi, karena uji berpasangan akan
   membuangnya tanpa pemberitahuan. `d4-cek-test` masuk `make verify-all`.
+
+## 2026-12-08 — Audit menyeluruh + ambang cakupan
+
+- `docs/20-audit-sistem.md`: pemisahan tegas antara yang **terbukti** CI, yang **hijau tetapi
+  tidak membuktikan**, dan yang **tidak diperiksa**. 14 temuan dengan tingkat P0/P1/P2.
+- **Ambang cakupan** (`.github/cakupan-minimum` = 71,5 %): sebelumnya job cakupan hanya
+  melaporkan, dan terbukti cakupan turun 72,99 % → 71,93 % saat satu biner 300 baris
+  ditambahkan, tanpa satu pun job merah.
+- Uji untuk biner `perf` ditambahkan (statistik persentil, konsistensi aritmatika dokumen
+  contoh) supaya penurunan cakupan tidak "diperbaiki" dengan menurunkan ambang.
+- Klaim jumlah uji di README/progress dikoreksi 389 → 388 sesuai hitungan CI.

@@ -1,0 +1,9 @@
+# Ambang minimum cakupan baris (persen), dibaca job `cakupan uji (cargo-llvm-cov)`.
+#
+# Kenapa berkas ini ada: job cakupan dulu hanya **melaporkan** angka. Tanpa ambang, cakupan
+# bisa turun tanpa ada yang merah — pernah terjadi: menambahkan satu biner 300 baris
+# (`po-core/src/bin/perf.rs`) menurunkan cakupan 72,99 % → 71,93 % dan semua job tetap hijau.
+#
+# Aturan: **naikkan** angka ini ketika cakupan naik; **jangan** turunkan untuk membuat CI hijau.
+# Bila turun karena kode baru yang belum diuji, tulis alasannya di PR dan di riwayat berkas ini.
+71.5

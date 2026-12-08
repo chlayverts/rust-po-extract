@@ -956,6 +956,21 @@ jobs:
           cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
           TOTAL=$(grep -E "^TOTAL" /tmp/cakupan.txt || true)
           echo "::notice::cakupan baris: ${TOTAL:-tidak terbaca}"
+
+          # Ambang minimum. Tanpa ini, job ini hanya melaporkan: cakupan bisa turun tanpa ada
+          # yang merah — pernah terjadi ketika satu biner 300 baris ditambahkan (72,99 % →
+          # 71,93 %) dan seluruh job tetap hijau.
+          MIN=$(grep -vE "^#|^$" .github/cakupan-minimum | head -n1 | tr -d " ")
+          BARIS=$(printf "%s\n" "$TOTAL" | grep -oE "[0-9]+\.[0-9]+%" | head -n1 | tr -d "%")
+          if [ -z "$BARIS" ] || [ -z "$MIN" ]; then
+            echo "::error::angka cakupan atau ambang tidak terbaca (cakupan='${BARIS}', ambang='${MIN}')"
+            exit 1
+          fi
+          if awk -v a="$BARIS" -v b="$MIN" "BEGIN{exit !(a+0 < b+0)}"; then
+            echo "::error::cakupan baris ${BARIS}% di bawah ambang ${MIN}% — tambahkan uji, jangan turunkan ambangnya"
+            exit 1
+          fi
+          echo "::notice::ambang cakupan: ${MIN}% (terukur ${BARIS}%)"
           # Rincian per crate ikut dianotasi: klaim "po-core ≥80%" di `docs/04` hanya bisa
           # diperiksa kalau angkanya per crate, bukan total workspace yang mencampur
           # lapisan web dengan aturan bisnis.
