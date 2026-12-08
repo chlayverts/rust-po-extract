@@ -300,17 +300,24 @@ jobs:
           BERKAS=$(printf '%s\n' "$BERSIH" | grep -E "^  --> " \
             | awk '{print $2}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -n 15 \
             | awk '{printf "%s%%0A", $0}')
+          # Daftar lengkap "berkas:baris — pesan". Ini yang membuat perbaikan bisa
+          # dikerjakan tanpa menebak: tanpa lokasi, yang tersisa hanya nama kategori.
+          DAFTAR=$(printf '%s\n' "$BERSIH" \
+            | awk '/^warning: /{pesan=$0; sub(/^warning: /,"",pesan)} /^  --> /{loc=$2; gsub(/%/,"%25",pesan); printf "%s — %s%%0A", loc, pesan}' \
+            | head -c 20000)
           if [ "$status" -eq 0 ]; then
             echo "✔ cargo clippy: bersih (exit 0)" >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::cargo clippy: exit 0, ${PERINGATAN} baris warning/error"
             echo "::notice::jenis lint: ${JENIS:-tidak terbaca}"
             echo "::notice::pesan berulang:%0A${PESAN:-tidak terbaca}"
             echo "::notice::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
+            echo "::notice::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
           else
             echo "::warning::cargo clippy: exit ${status}, ${PERINGATAN} baris warning/error (tidak memblokir)"
             echo "::warning::jenis lint: ${JENIS:-tidak terbaca}"
             echo "::warning::pesan berulang:%0A${PESAN:-tidak terbaca}"
             echo "::warning::berkas terbanyak:%0A${BERKAS:-tidak terbaca}"
+            echo "::warning::daftar peringatan (berkas:baris — pesan):%0A${DAFTAR:-tidak terbaca}"
             {
               echo "### ⚠ cargo clippy — exit $status (tidak memblokir)"
               echo '```'
