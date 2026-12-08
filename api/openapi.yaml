@@ -1,0 +1,401 @@
+openapi: 3.1.0
+info:
+  title: rust-po-extract — JSON API
+  version: 0.1.0
+  summary: Kontrak mesin-ke-mesin untuk daftar Purchase Order dan tinjauan manusia.
+  description: |
+    API ini **bukan** API publik. Semua rute kecuali `/api/health` memerlukan cookie sesi
+    yang diperoleh dari halaman login (`POST /login` pada antarmuka SSR). Pengguna anonim
+    menerima `401` berbentuk JSON, bukan pengalihan HTML.
+
+    Aturan yang berlaku di seluruh rute:
+    - Semua nominal uang adalah **bilangan bulat rupiah** (`int64`), tidak pernah pecahan.
+    - Nilai yang dikirim balik untuk dikoreksi berbentuk **string**, agar sama persis dengan
+      yang diketik pengguna di formulir HTML; parsing tetap dilakukan di server.
+    - Permintaan yang mengubah data (`POST`) wajib berasal dari asal aplikasi ini
+      (`Origin`/`Referer`/`Sec-Fetch-Site`); selain itu ditolak `403`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:3000
+    description: Server lokal (jalur native maupun Docker)
+tags:
+  - name: kesehatan
+    description: Status layanan tanpa autentikasi
+  - name: po
+    description: Daftar, detail, dan koreksi Purchase Order
+security:
+  - sesiCookie: []
+
+paths:
+  /api/health:
+    get:
+      tags: [kesehatan]
+      summary: Status layanan
+      description: |
+        Isinya identik dengan `GET /healthz`; keduanya memakai satu sumber data. Dipakai
+        `HEALTHCHECK` Docker dan skrip penyebaran.
+      security: []
+      responses:
+        "200":
+          description: Selalu `200`; status sebenarnya ada di dalam badan jawaban.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Kesehatan"
+
+  /api/stats:
+    get:
+      tags: [po]
+      summary: Ringkasan angka untuk dasbor
+      responses:
+        "200":
+          description: Statistik agregat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Statistik"
+        "401":
+          $ref: "#/components/responses/TidakMasuk"
+
+  /api/pos:
+    get:
+      tags: [po]
+      summary: Daftar PO dengan filter & paginasi
+      description: |
+        Urutan selalu **mendesak lebih dulu**, lalu tanggal terbaru. `priority` menyaring
+        satu tingkat; nilai yang tidak dikenal diabaikan (bukan `400`), sama seperti halaman HTML.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          description: Dibatasi maksimum 100 agar klien tidak menarik seluruh tabel.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, extracted, needs_review, auto_accepted, approved, rejected]
+        - name: priority
+          in: query
+          schema: { type: string, enum: [normal, urgent] }
+        - name: q
+          in: query
+          description: Pencarian pada nomor PO (LIKE, tidak peka huruf besar/kecil bergantung SQLite).
+          schema: { type: string }
+      responses:
+        "200":
+          description: Satu halaman daftar PO
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DaftarPo"
+        "401":
+          $ref: "#/components/responses/TidakMasuk"
+
+  /api/pos/{id}:
+    get:
+      tags: [po]
+      summary: Detail satu PO beserta item, job ekstraksi, dan nilai per field
+      parameters:
+        - $ref: "#/components/parameters/IdPo"
+      responses:
+        "200":
+          description: Detail PO
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailPo"
+        "400":
+          $ref: "#/components/responses/IdTidakSah"
+        "401":
+          $ref: "#/components/responses/TidakMasuk"
+        "404":
+          $ref: "#/components/responses/TidakDitemukan"
+
+  /api/pos/{id}/review:
+    post:
+      tags: [po]
+      summary: Kirim koreksi field/item (butuh hak tulis)
+      description: |
+        Hanya perubahan yang **benar-benar berbeda** yang dicatat ke `audit_entries`, dan
+        patch + entri audit ditulis dalam **satu transaksi**: bila audit gagal, perubahan
+        dibatalkan. Rute ini tidak menetapkan status `approved` — keputusan akhir hanya
+        lewat `POST /po/{id}/approve` di antarmuka (aksi manusia).
+      parameters:
+        - $ref: "#/components/parameters/IdPo"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PermintaanKoreksi"
+      responses:
+        "200":
+          description: Perubahan diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JawabanKoreksi"
+        "400":
+          description: Nilai tidak dapat diurai atau gagal validasi (pesan per field).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Galat"
+        "401":
+          $ref: "#/components/responses/TidakMasuk"
+        "403":
+          description: Peran pengguna hanya boleh melihat (`pimpinan`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Galat"
+        "404":
+          $ref: "#/components/responses/TidakDitemukan"
+
+components:
+  securitySchemes:
+    sesiCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: |
+        Cookie sesi `HttpOnly` yang diterbitkan `POST /login`. Nama cookie mengikuti
+        konfigurasi server; jangan mengandalkan namanya, cukup gunakan sesi peramban.
+
+  parameters:
+    IdPo:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    TidakMasuk:
+      description: Belum login (ditolak, bukan dialihkan)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Galat"
+    TidakDitemukan:
+      description: PO tidak ada
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Galat"
+    IdTidakSah:
+      description: "`id` bukan bilangan bulat positif"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Galat"
+
+  schemas:
+    Galat:
+      type: object
+      required: [error, message, status]
+      properties:
+        error:
+          type: string
+          description: Judul singkat yang aman ditampilkan
+          examples: ["Perlu masuk"]
+        message:
+          type: string
+          description: Penjelasan untuk pengguna (tanpa detail internal)
+        status:
+          type: integer
+          examples: [401]
+
+    Kesehatan:
+      type: object
+      required: [status, database, ocr_engine, llm_model, version]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: boolean
+          description: Hasil `SELECT 1` ke SQLite
+        ocr_engine:
+          type: string
+          examples: ["mock", "tesseract"]
+        llm_model:
+          type: string
+          examples: ["mock-uji", "gpt-4o-mini"]
+        version:
+          type: string
+          examples: ["0.1.0"]
+
+    Statistik:
+      type: object
+      required:
+        [total_po, total_value, needs_review, auto_accepted, approved, failed_jobs,
+         mean_confidence, audit_corrections, audit_accepted]
+      properties:
+        total_po: { type: integer }
+        total_value:
+          type: integer
+          format: int64
+          description: Jumlah `total_amount` seluruh PO, dalam rupiah (bilangan bulat)
+        needs_review: { type: integer }
+        auto_accepted: { type: integer }
+        approved: { type: integer }
+        failed_jobs: { type: integer }
+        mean_confidence:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 1
+        audit_corrections: { type: integer }
+        audit_accepted: { type: integer }
+
+    RingkasPo:
+      type: object
+      required:
+        [id, po_number, po_date, total_amount, currency, status, priority]
+      properties:
+        id: { type: integer }
+        po_number: { type: string, examples: ["PO-2026-0001"] }
+        po_date:
+          type: string
+          description: ISO-8601 (`YYYY-MM-DD`)
+          examples: ["2026-01-31"]
+        supplier_name:
+          type: string
+          nullable: true
+        subtotal: { type: integer, format: int64 }
+        tax_amount: { type: integer, format: int64 }
+        total_amount: { type: integer, format: int64 }
+        currency: { type: string, examples: ["IDR"] }
+        status:
+          type: string
+          enum: [draft, extracted, needs_review, auto_accepted, approved, rejected]
+        priority:
+          type: string
+          enum: [normal, urgent]
+        priority_source:
+          type: string
+          nullable: true
+          enum: [dokumen, manual, dataset, null]
+          description: |
+            Asal penetapan prioritas. Tanpa asal-usul, "urgent" tidak bisa dibedakan antara
+            terbaca dari dokumen, ditetapkan operator, atau berasal dari seed — dan itu
+            mengubah arti angka presisi deteksi di BAB 5.
+        updated_at:
+          type: string
+          nullable: true
+
+    DaftarPo:
+      type: object
+      required: [total, page, per_page, items]
+      properties:
+        total: { type: integer, description: Jumlah baris setelah filter }
+        page: { type: integer }
+        per_page: { type: integer }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RingkasPo"
+
+    ItemPo:
+      type: object
+      required: [id, line_no, description, qty, unit, unit_price, line_total]
+      properties:
+        id: { type: integer }
+        line_no: { type: integer }
+        description: { type: string }
+        qty: { type: string, description: Dikirim sebagai string agar presisi (mis. "12.5") }
+        unit: { type: string, nullable: true }
+        unit_price: { type: integer, format: int64 }
+        line_total: { type: integer, format: int64 }
+
+    FieldEkstraksi:
+      type: object
+      properties:
+        field_path: { type: string, examples: ["total_amount"] }
+        raw_value: { type: string, nullable: true }
+        normalized_value: { type: string, nullable: true }
+        confidence: { type: number, nullable: true, minimum: 0, maximum: 1 }
+        validation_flags: { type: string, nullable: true }
+
+    JobEkstraksi:
+      type: object
+      nullable: true
+      required: [id, status]
+      properties:
+        id: { type: integer }
+        status:
+          type: string
+          enum: [queued, running, done, failed]
+        ocr_engine: { type: string, nullable: true }
+        llm_provider: { type: string, nullable: true }
+        llm_model: { type: string, nullable: true }
+        prompt_version: { type: string, nullable: true }
+        overall_confidence: { type: number, nullable: true }
+        created_at: { type: string, nullable: true }
+        error_message: { type: string, nullable: true }
+
+    DetailPo:
+      type: object
+      required: [po, items, job, fields]
+      properties:
+        po:
+          type: object
+          additionalProperties: true
+          description: |
+            Kolom PO apa adanya (termasuk `buyer_name`, `tax_rate`, `shipping`, `discount`,
+            `payment_terms`, `notes`, `status`, `priority`, `priority_source`, `updated_at`).
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemPo"
+        job:
+          $ref: "#/components/schemas/JobEkstraksi"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldEkstraksi"
+
+    PermintaanKoreksi:
+      type: object
+      description: |
+        Semua nilai dikirim sebagai **string** (atau angka yang dapat diubah ke string).
+        Hanya field yang disertakan yang dipertimbangkan; field yang tidak berubah tidak dicatat.
+      properties:
+        fields:
+          type: object
+          additionalProperties:
+            type: ["string", "number"]
+          examples:
+            - { total_amount: "1250000", po_date: "2026-02-01" }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: { type: integer }
+              qty: { type: ["string", "number"] }
+              unit_price: { type: ["string", "number"] }
+              line_total: { type: ["string", "number"] }
+
+    JawabanKoreksi:
+      type: object
+      required: [ok, po_id, changes]
+      properties:
+        ok: { type: boolean, const: true }
+        po_id: { type: integer }
+        changes:
+          type: array
+          description: Hanya field yang nilainya benar-benar berubah (dasar `audit_entries`).
+          items:
+            type: object
+            required: [field, old, new]
+            properties:
+              field: { type: string }
+              old: { type: string, nullable: true }
+              new: { type: string, nullable: true }

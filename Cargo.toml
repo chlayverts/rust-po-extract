@@ -18,6 +18,8 @@ exclude = ["spike/leptos"]
 edition = "2021"
 version = "0.1.0"
 license = "MIT"
+repository = "https://github.com/chlayverts/rust-po-extract"
+homepage = "https://github.com/chlayverts/rust-po-extract#readme"
 
 [workspace.dependencies]
 # Serialisasi

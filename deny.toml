@@ -1,0 +1,53 @@
+# Kebijakan dependensi yang melengkapi `cargo audit` (yang hanya memeriksa kerentanan).
+#
+# `cargo audit` menjawab: "apakah ada CVE yang diketahui?".
+# `cargo deny` menjawab: "apakah lisensi semua dependensi boleh dipakai, apakah ada crate
+# duplikat/ganda yang membengkakkan biner, dan apakah ada crate yang datang dari sumber
+# yang tidak semestinya?".
+#
+# Dijalankan di CI sebagai job "lisensi & sumber dependensi":
+#     cargo deny check licenses bans sources
+# Bagian `advisories` sengaja TIDAK dijalankan di sini (sudah ditangani job RUSTSEC);
+# pengecualiannya tetap didaftarkan agar hasilnya tidak berbeda bila dijalankan menyeluruh.
+
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]   # chrono unmaintained; alasan & rencana di audit.toml
+
+[licenses]
+# Daftar izin eksplisit: hanya lisensi permisif yang lazim untuk pustaka Rust.
+# Setiap tambahan harus bisa dijelaskan saat sidang ("mengapa lisensi ini aman").
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "MPL-2.0",
+    "OpenSSL",
+    "NCSA",
+    "CDLA-Permissive-2.0",
+]
+# Satu crate tanpa berkas lisensi yang terbaca akan ditolak — lebih baik gagal di CI
+# daripada dipakai tanpa dasar hukum.
+confidence-threshold = 0.9
+
+[bans]
+# Duplikat versi dilaporkan sebagai peringatan (bukan kegagalan): beberapa crate memang
+# butuh dua versi masa transisi. Yang dilarang keras: wildcard ("*") dan git dependency.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+# Hanya crates.io. Repo ini tidak boleh bergantung pada crate dari git/registry swasta:
+# build harus dapat diulang di mesin lain (dan saat sidang).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

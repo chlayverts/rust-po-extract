@@ -27,7 +27,10 @@ help:
 	@echo "    make test             cargo test --workspace"
 	@echo "    make e2e              jalankan server lalu uji alur web end-to-end (curl)"
 	@echo "    make test-core        hanya aturan bisnis (po-core)"
-	@echo "    make verify-all       dataset-verify + db-verify + web-preview (tanpa Rust)"
+	@echo "    make verify-all       semua pemeriksaan tanpa toolchain Rust (+ kontrak API)"
+	@echo "    make api-validate     validasi kontrak /api/* (OpenAPI) vs rute di router"
+	@echo "    make coverage         cakupan uji (butuh cargo-llvm-cov)"
+	@echo "    make deny             lisensi & sumber dependensi (butuh cargo-deny)"
 	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
 	@echo "    make deploy-verify    periksa Dockerfile, compose, .dockerignore, Caddyfile"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
@@ -149,7 +152,7 @@ deploy-verify:
 	python3 tools/ci/cek_docker.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify api-validate
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
@@ -245,6 +248,23 @@ user:
 		--email "$${EMAIL:-admin@pengadaan.local}" \
 		--name "$${NAME:-Administrator}" \
 		--role "$${ROLE:-admin}"
+
+# Kontrak JSON API: validitas spesifikasi + kecocokan dengan rute yang terpasang.
+# Dijalankan juga oleh `make verify-all`, sehingga rute baru tidak bisa ditambahkan
+# tanpa memperbarui `api/openapi.yaml`.
+.PHONY: api-validate
+api-validate:
+	python3 tools/ci/cek_api.py -v
+
+# Cakupan uji (butuh cargo-llvm-cov: cargo install cargo-llvm-cov).
+.PHONY: coverage
+coverage:
+	cargo llvm-cov --workspace --summary-only
+
+# Kebijakan lisensi & sumber dependensi (butuh cargo-deny: cargo install cargo-deny).
+.PHONY: deny
+deny:
+	cargo deny check licenses bans sources
 
 # Pratinjau logika web tanpa toolchain Rust (mirror Python).
 .PHONY: web-preview

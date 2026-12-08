@@ -1,0 +1,130 @@
+# Panduan Kontribusi
+
+Terima kasih sudah meluangkan waktu. Dokumen ini menjelaskan **cara kerja yang diharapkan**
+supaya perubahan Anda bisa masuk tanpa bolak-balik review.
+
+Prasyarat & cara menjalankan proyek: [`docs/00-mulai-cepat.md`](docs/00-mulai-cepat.md)
+(Linux, macOS, Windows/WSL 2, atau Docker).
+
+---
+
+## 1. Tiga aturan yang tidak boleh dilanggar
+
+Repo ini punya invariants yang diuji otomatis. PR yang melanggarnya akan ditolak, bukan
+"didiskusikan":
+
+| Aturan | Artinya | Bukti yang dijaga |
+|---|---|---|
+| **Human-in-the-loop** | Status `approved` hanya boleh ditulis oleh aksi manusia lewat halaman review/`POST /po/:id/approve`. Tidak boleh ada jalur otomatis (skor tinggi, seed, migrasi, skrip). | uji e2e alur review; review kode |
+| **Uang = `i64` rupiah** | Tidak ada `f64` di jalur nominal. Parsing "1.500.000,00" → `1500000`. | `po-core` uji unit + `tools/dataset/verify.py` |
+| **Angka BAB 5 hanya dari `cargo run -p eval`** | Jangan mengutip angka dari skrip Python, perkiraan, atau mock sebagai akurasi nyata. | `docs/06`, `eval/report.md` |
+
+## 2. Menyiapkan lingkungan
+
+```bash
+make setup            # .env + dependensi Python + folder unggahan
+make dataset          # 200 dokumen sintetis
+cargo build --workspace
+make db-reset && make migrate
+```
+
+Untuk pemakaian OCR/LLM sungguhan, lihat `docs/00` § "Memakai OCR & LLM sungguhan".
+**Jangan pernah** commit `.env`, API key, `db/app.db`, `data/synthetic/`, atau `demo/`.
+
+## 3. Alur kerja
+
+```text
+main ──► cabang Anda ──► PR ──► CI hijau ──► review ──► merge
+```
+
+1. **Cabang** dari `main` terbaru. Nama: `fix/<ringkas>`, `feat/<ringkas>`, `docs/<ringkas>`.
+2. **Commit kecil dan bermakna.** Format pesan memakai *Conventional Commits*:
+   `fix:`, `feat:`, `docs:`, `test:`, `refactor:`, `ci:`, `deps:`, `build:`.
+   Contoh: `fix(db): tolak database berskema tanpa catatan migrasi`.
+3. **Satu PR = satu tujuan.** PR yang mencampur "perbaikan bug + reformat seluruh repo"
+   akan diminta dipecah.
+
+## 4. Sebelum membuka PR
+
+Jalankan sendiri, jangan menunggu CI:
+
+```bash
+cargo fmt --all                     # format
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace              # 389 uji saat ini
+make verify-all                     # verifikasi tanpa Rust
+bash tools/e2e/smoke.sh             # alur HTTP nyata (butuh server, lihat skripnya)
+```
+
+Semua job CI yang wajib hijau:
+
+| Job | Yang diperiksa |
+|---|---|
+| `build + test` | kompilasi + seluruh uji per crate |
+| `e2e web` | server sungguhan: login → unggah → ekstraksi → review → setujui |
+| `fmt + clippy` | gaya & lint |
+| `RUSTSEC (cargo audit)` | kerentanan dependensi (blocking; pengecualian hanya lewat `audit.toml`) |
+| `lisensi & sumber (cargo-deny)` | lisensi dependensi, crate duplikat, sumber tak sah |
+| `cakupan uji (cargo-llvm-cov)` | angka cakupan, diunggah sebagai artefak |
+| `kontrak API divalidasi` | `api/openapi.yaml` sah dan sesuai rute |
+| `make verify-all` | dataset, skema DB, pratinjau web, bahan BAB 5, aturan deploy |
+| `build image + uji asap` | Dockerfile + image berjalan & sehat |
+
+## 5. Mengubah hal tertentu: berkas yang wajib ikut
+
+| Anda mengubah… | Wajib ikut diperbarui |
+|---|---|
+| **Skema database** | `migrations/000N_*.sql` **baru** (jangan ubah yang lama) + `db/schema.sql` (dijaga sama oleh `tools/db/check_schema_parity.py`) + model di `po-db` |
+| **Aturan validasi V1–V8** | `po-core` + uji + `tools/dataset/check_validation_rules.py` (mirror Python) + `docs/03` |
+| **Rute baru** | `web/mod.rs` (rute) + uji kontrak di `tests/e2e_web.rs` + `api/openapi.yaml` bila itu `/api/*` + `docs/09` |
+| **Perubahan keamanan** (CSP, cookie, CSRF, pembatas) | `SECURITY.md` + `docs/15` + uji |
+| **Dependensi** | `Cargo.lock` ikut berubah (commit bersama), `docs/15` § versi, `audit.toml` bila ada advisory |
+| **Keputusan arsitektur** | `docs/16` (atau ADR baru) — jangan biarkan 4 dokumen menyebut arsitektur berbeda |
+| **Perilaku yang dilihat pengguna** | `README.md` + `CHANGELOG.md` |
+
+## 6. Menulis uji yang diharapkan
+
+- **Uji perilaku, bukan implementasi.** Contoh baik: "database berskema tanpa `_sqlx_migrations` ditolak dengan pesan yang menyebut `make db-reset`".
+- **Sertakan kasus batas yang pernah gagal.** Setiap perbaikan bug disertai uji yang gagal sebelum perbaikan dan lulus sesudahnya.
+- **Jangan bergantung pada jaringan, waktu, atau urutan uji.** Uji e2e memakai folder sementara per uji; lihat `tests/e2e_web.rs`.
+- **Jangan menulis angka yang belum diukur** di komentar/uji (mis. "lebih cepat 3×" tanpa pembanding).
+
+## 7. Gaya kode
+
+- **Komentar menjelaskan "mengapa", bukan "apa".** Kalimat seperti "dulu ini gagal karena …" sangat dihargai — itu alasan kode terlihat seperti sekarang.
+- **Bahasa komentar & dokumen: Indonesia**; identifier kode: Inggris (`fn list_recent`).
+- **HTML selalu lewat `esc()`** untuk nilai dinamis (`crates/po-app/src/web/templates.rs`).
+- **SQL selalu parameter terikat** (`?1`, `?2`). SQL dinamis harus dibungkus `sqlx::AssertSqlSafe` dengan komentar alasan.
+- Jalankan `cargo fmt` sebelum commit; jangan menambahkan format manual yang dilawan `rustfmt`.
+
+## 8. Review PR
+
+Reviewer memeriksa, berurutan: (1) invariant di §1, (2) uji yang membuktikan klaim,
+(3) pengaruh ke data pengguna/migrasi, (4) dokumen yang ikut berubah, (5) gaya.
+
+Bila Anda menerima permintaan perubahan, **jawab dengan commit baru** (jangan force-push
+riwayat yang sudah direview) kecuali diminta sebaliknya.
+
+## 9. Melaporkan bug & keamanan
+
+- Bug biasa: buka issue memakai template yang tersedia; sertakan langkah reproduksi,
+  keluaran `po-app doctor`, dan versi (`cargo --version`, `git log -1 --oneline`).
+- **Kerentanan keamanan: jangan lewat issue publik.** Ikuti [`SECURITY.md`](SECURITY.md).
+
+## Daftar berkas pendukung (bukan kode aplikasi)
+
+| Berkas | Fungsi | Diuji oleh |
+|---|---|---|
+| `LICENSE` | lisensi MIT yang disebut `Cargo.toml` | — |
+| `deny.toml` | kebijakan lisensi & sumber dependensi | job `lisensi & sumber dependensi` |
+| `api/openapi.yaml` | kontrak `/api/*` | `make api-validate` (juga bagian `make verify-all`) |
+| `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
+| `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |
+| `.github/dependabot.yml` | pembaruan dependensi mingguan, dikelompokkan | PR Dependabot melewati CI yang sama |
+| `CONTRIBUTING.md`, template Issue/PR | aturan kontribusi | review manusia |
+| `CHANGELOG.md` | riwayat versi | — |
+
+## 10. Lisensi kontribusi
+
+Dengan mengirim PR, Anda setuju kontribusi tersebut dilisensikan di bawah MIT
+(lihat [`LICENSE`](LICENSE)).

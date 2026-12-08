@@ -61,3 +61,9 @@ Thumbs.db
 # Python
 __pycache__/
 *.pyc
+
+# Keluaran alat kualitas lokal
+lcov.info
+*.profraw
+/coverage
+deny.log

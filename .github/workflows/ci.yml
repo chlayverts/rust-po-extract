@@ -680,3 +680,83 @@ jobs:
           fi
           git commit -m "docs(bab4): tangkapan layar dari CI (commit ${GITHUB_SHA::7})"
           git push
+
+  # ---------------------------------------------------------------------------
+  # Cakupan uji.
+  #
+  # `cargo test` menjawab "apakah uji lulus", bukan "berapa bagian kode yang diuji".
+  # Job ini mengukur yang kedua dan menyimpan `lcov.info` sebagai artefak, sehingga klaim
+  # cakupan di skripsi/dokumen bisa ditelusuri, bukan dikira-kira.
+  #
+  # Sengaja **belum** memakai ambang minimum (`--fail-under-lines`): ambang harus ditetapkan
+  # setelah angka pertamanya terlihat, bukan sebelum. Bila nanti ditetapkan, letakkan di sini
+  # dengan alasan yang tertulis — jangan menurunkan ambang demi membuat CI hijau.
+  # ---------------------------------------------------------------------------
+  cakupan:
+    name: cakupan uji (cargo-llvm-cov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Jalankan seluruh uji sambil mengukur cakupan
+        run: |
+          set -o pipefail
+          cargo llvm-cov --workspace --lcov --output-path lcov.info 2>&1 | tail -n 30
+          cargo llvm-cov report --summary-only | tee /tmp/cakupan.txt
+          {
+            echo "### Cakupan uji (baris)"
+            echo '```'
+            cat /tmp/cakupan.txt
+            echo '```'
+            echo "Angka ini yang boleh dikutip; tidak ada pembulatan manual."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah laporan lcov
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cakupan-lcov
+          path: lcov.info
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Lisensi & sumber dependensi (cargo-deny).
+  #
+  # `cargo audit` (job RUSTSEC) hanya memeriksa kerentanan. Yang tidak terjawab di sana:
+  # "apakah lisensi seluruh dependensi boleh dipakai?", "apakah ada crate duplikat yang
+  # membengkakkan biner?", "apakah semua crate datang dari crates.io?".
+  #
+  # `advisories` sengaja tidak dijalankan di sini agar tidak ada dua sumber kebenaran untuk
+  # kerentanan; pengecualian RUSTSEC tetap didaftarkan di `deny.toml` bila dijalankan manual.
+  # ---------------------------------------------------------------------------
+  lisensi-dependensi:
+    name: lisensi & sumber dependensi (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-deny
+
+      - name: Periksa lisensi, duplikasi, dan sumber crate
+        run: |
+          set -o pipefail
+          if cargo deny check licenses bans sources 2>&1 | tee /tmp/deny.log; then
+            echo "✔ lisensi, duplikasi, dan sumber dependensi sesuai kebijakan deny.toml" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### cargo-deny gagal"
+              echo '```'
+              tail -n 60 /tmp/deny.log
+              echo '```'
+              echo "Kebijakan ada di \`deny.toml\`. Menambah lisensi ke daftar izin harus"
+              echo "disertai alasan, bukan sekadar membuat job hijau."
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E "^(error|warning: license)" /tmp/deny.log | head -n 20 \
+              | sed 's/^/::error::cargo-deny: /' || true
+            exit 1
+          fi
