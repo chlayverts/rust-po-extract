@@ -112,6 +112,32 @@ Reviewer memeriksa, berurutan: (1) invariant di §1, (2) uji yang membuktikan kl
 Bila Anda menerima permintaan perubahan, **jawab dengan commit baru** (jangan force-push
 riwayat yang sudah direview) kecuali diminta sebaliknya.
 
+### Proteksi `main` (pengaturan repo, bukan berkas)
+
+`main` dilindungi oleh **ruleset** di *Settings → Rules → Rulesets*: wajib PR, **1 persetujuan**,
+riwayat linear (tanpa force-push, tanpa penghapusan branch), dan **tujuh status check wajib**:
+
+| # | Nama check |
+|---|---|
+| 1 | `build + test` |
+| 2 | `e2e web (server sungguhan + curl)` |
+| 3 | `fmt + clippy (wajib)` |
+| 4 | `RUSTSEC (cargo audit)` |
+| 5 | `lisensi & sumber dependensi (cargo-deny)` |
+| 6 | `cakupan uji (cargo-llvm-cov)` |
+| 7 | `make verify-all (tanpa Rust)` |
+
+**Tiga job sengaja TIDAK dijadikan wajib**, dan alasannya bukan kelalaian:
+
+- `build image + uji asap` hanya berjalan bila berkas yang memengaruhinya berubah
+  (`Dockerfile`, `crates/**`, `Cargo.*`, …). Menjadikannya wajib akan membuat PR dokumentasi
+  menunggu pemeriksaan yang tidak akan pernah muncul.
+- `eval E0 baseline` dan `kunci dependensi` hanya berjalan lewat *Run workflow* manual.
+
+> Bila nama job di `ci.yml` berubah, daftar di ruleset **harus diperbarui**. Kalau tidak, PR
+> akan menunggu check yang tidak pernah muncul — kegagalan yang membingungkan karena tidak
+> ada yang merah, hanya tidak ada yang selesai.
+
 ## 9. Melaporkan bug & keamanan
 
 - Bug biasa: buka issue memakai template yang tersedia; sertakan langkah reproduksi,
