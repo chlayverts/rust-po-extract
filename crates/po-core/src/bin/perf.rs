@@ -313,3 +313,78 @@ fn main() -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod tests {
+    //! Uji untuk bagian yang **tidak** butuh waktu sungguhan: statistik dan dokumen contoh.
+    //!
+    //! Tanpa ini, seluruh berkas ini berkontribusi 0 % pada cakupan dan tidak ada yang
+    //! memeriksa apakah persentil dihitung benar — angka kinerja yang salah akan tetap
+    //! terlihat masuk akal.
+
+    use super::*;
+
+    #[test]
+    fn persentil_pada_daftar_terurut() {
+        let d = [1.0, 2.0, 3.0, 4.0, 5.0];
+        assert_eq!(persentil(&d, 0.0), 1.0);
+        assert_eq!(persentil(&d, 0.5), 3.0);
+        assert_eq!(persentil(&d, 1.0), 5.0);
+    }
+
+    #[test]
+    fn persentil_daftar_kosong_tidak_panic() {
+        assert_eq!(persentil(&[], 0.5), 0.0);
+    }
+
+    #[test]
+    fn persentil_satu_nilai() {
+        assert_eq!(persentil(&[7.5], 0.95), 7.5);
+    }
+
+    #[test]
+    fn ringkas_mengurutkan_sebelum_menghitung() {
+        // Dimasukkan tidak berurutan: median harus tetap 2,0, bukan nilai tengah posisi.
+        let r = Ringkas::dari(vec![3.0, 1.0, 2.0]);
+        assert_eq!(r.p50, 2.0);
+        assert_eq!(r.maks, 3.0);
+        assert!((r.rerata - 2.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn ringkas_json_berisi_lima_kunci() {
+        let r = Ringkas::dari(vec![1.0, 2.0]);
+        let j = r.json();
+        for kunci in ["\"p50\"", "\"p95\"", "\"p99\"", "\"rerata\"", "\"maks\""] {
+            assert!(j.contains(kunci), "kunci {kunci} hilang dari {j}");
+        }
+    }
+
+    #[test]
+    fn dokumen_contoh_konsisten_secara_aritmatika() {
+        let d = dokumen(40);
+        assert_eq!(d.items.len(), 40, "jumlah item harus sesuai permintaan");
+        let jumlah_baris: i64 = d.items.iter().filter_map(|i| i.line_total).sum();
+        assert_eq!(
+            d.subtotal,
+            Some(jumlah_baris),
+            "subtotal harus sama dengan jumlah baris"
+        );
+        let subtotal = d.subtotal.expect("subtotal terisi");
+        assert_eq!(d.tax_amount, Some(subtotal / 100 * 11));
+        assert_eq!(
+            d.total_amount,
+            Some(subtotal + subtotal / 100 * 11 + d.shipping.unwrap_or(0))
+        );
+        assert!(
+            d.items.iter().all(|i| i.line_total.is_some()),
+            "setiap baris harus punya total"
+        );
+    }
+
+    #[test]
+    fn dokumen_contoh_bervariasi_antar_jumlah_item() {
+        assert_eq!(dokumen(1).items.len(), 1);
+        assert_eq!(dokumen(12).items.len(), 12);
+    }
+}

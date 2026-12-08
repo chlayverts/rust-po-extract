@@ -21,6 +21,10 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Cakupan kini punya ambang**: job `cakupan uji` membandingkan angka dengan
+  `.github/cakupan-minimum` (71,5 %) dan gagal bila di bawahnya. Sebelumnya job itu hanya
+  melaporkan, sehingga cakupan turun 72,99 % → 71,93 % tanpa satu pun job merah.
+- Klaim jumlah uji di `README.md` dan `docs/progress.md` dikoreksi 389 → 388 (angka CI).
 - **Kontras teks**: `.muted` dan `footer` memakai `#97a2b0`/`#8f9aa8` (2,59:1 dan 2,66:1) dan
   badge peringatan `#a56a00` di atas `#fdf1da` (4,03:1) — ketiganya di bawah ambang WCAG AA
   4,5:1 yang ditemukan axe-core pada keenam halaman. Diganti `#66727f` dan `#8a5900`
@@ -35,6 +39,11 @@ mengubah cara pakai.
 
 ### Added
 
+- **`docs/20-audit-sistem.md`**: audit menyeluruh — apa yang terbukti tiap job, apa yang hijau
+  tetapi tidak membuktikan, dan 14 temuan berprioritas (cakupan tanpa ambang, `COOKIE_SECURE`
+  default mati, akun seed, backup manual, jalur provider nyata tak teruji, dll).
+- Uji untuk biner `perf` (7 uji): persentil, pengurutan sebelum statistik, konsistensi
+  aritmatika dokumen contoh.
 - **Lembar kerja pilot** (`docs/19-lembar-kerja-pilot.md`): urutan kerja, anonimisasi, aturan
   *ground truth*, cara mengukur waktu tanpa bias belajar, interpretasi SUS, dan daftar
   keterbatasan yang wajib ditulis di naskah.
