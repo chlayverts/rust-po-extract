@@ -365,7 +365,11 @@ mod tests {
         let d = dokumen(40);
         assert_eq!(d.items.len(), 40, "jumlah item harus sesuai permintaan");
         let jumlah_baris: i64 = d.items.iter().filter_map(|i| i.line_total).sum();
-        assert_eq!(d.subtotal, Some(jumlah_baris), "subtotal harus sama dengan jumlah baris");
+        assert_eq!(
+            d.subtotal,
+            Some(jumlah_baris),
+            "subtotal harus sama dengan jumlah baris"
+        );
         let subtotal = d.subtotal.expect("subtotal terisi");
         assert_eq!(d.tax_amount, Some(subtotal / 100 * 11));
         assert_eq!(
