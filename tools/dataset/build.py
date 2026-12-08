@@ -138,6 +138,26 @@ def write_notes(path: Path, plan: Plan, doc: R.PoDocument, doc_id: str) -> None:
     )
 
 
+def versi_alat() -> dict[str, str]:
+    """Versi library yang benar-benar dipakai saat dataset dibangun.
+
+    Alasannya konkret: `tools/requirements.txt` memakai batas bawah (`>=`), jadi
+    Pillow/pypdf yang terpasang bergantung pada tanggal `pip install`. Tanpa versi
+    yang direkam, pertanyaan "dataset ini dibangun dengan library apa?" tidak bisa
+    dijawab — padahal justru itu yang diminta saat hasil BAB 5 dipertanyakan.
+    """
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+
+    hasil = {"python": platform.python_version()}
+    for nama in ("pillow", "pypdf", "reportlab"):
+        try:
+            hasil[nama] = version(nama)
+        except PackageNotFoundError:  # dependensi opsional tidak terpasang
+            hasil[nama] = "tidak-terpasang"
+    return hasil
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Bangun dataset PO sintetis")
     ap.add_argument("--count", type=int, default=None, help="batasi jumlah dokumen")
@@ -262,6 +282,7 @@ def main() -> int:
         json.dumps(
             {
                 "generator": "tools/dataset/build.py",
+                "toolchain": versi_alat(),
                 "seed": args.seed,
                 "count": len(manifest),
                 "categories": summary,

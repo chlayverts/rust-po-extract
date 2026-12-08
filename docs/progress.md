@@ -840,3 +840,12 @@ Dua kegagalan awal job cakupan diperbaiki dengan menambahkan Poppler (prasyarat 
 dengan job `build + test`) — bukan dengan menurunkan cakupan yang diukur. Job cargo-deny juga
 menemukan 6 *wildcard* pada dependensi internal; diperbaiki di sumbernya (`Cargo.toml`),
 bukan dengan melonggarkan kebijakan.
+
+### P2 — klaim menjadi bukti (2026-12-07)
+
+- Uji reproduksibilitas dataset dijalankan dua kali dengan lingkungan **identik**: 89 dari 602
+  berkas berbeda (88 `source.pdf` + `manifest.json`) — bukti bahwa penyebabnya timestamp, bukan
+  versi library. Antara Pillow 12.3 dan 13.0: **nol** PNG berubah.
+- `manifest.json` sekarang merekam versi library; `docs/04` §7 menjadi tabel bukti.
+- Anotasi CI ditambahkan untuk `fmt`, jumlah peringatan `clippy`, dan cakupan per crate —
+  supaya "bersih" dan "≥80 %" bisa diperiksa, bukan diasumsikan.
