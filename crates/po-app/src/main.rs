@@ -411,6 +411,37 @@ async fn run_retry_failed(cfg: &config::Config) -> Result<()> {
     Ok(())
 }
 
+/// Catat penolakan precheck sebagai job gagal **final**.
+///
+/// Tanpa baris job, lampiran tetap dianggap "belum pernah diekstrak" oleh worker dan
+/// dipungut berulang-ulang. Kegagalan di sini hanya diperingatkan: satu berkas yang gagal
+/// dicatat tidak boleh menghentikan proses berkas lain dalam antrean yang sama.
+async fn catat_penolakan(pool: &sqlx::SqlitePool, file: &std::path::Path, pesan: &str) {
+    let hasil: Result<(), String> = async {
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        let sha = pipeline::sha256_hex(&bytes);
+        let job = po_db::repo::create_job(
+            pool,
+            file.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("berkas"),
+            &file.display().to_string(),
+            &sha,
+            bytes.len() as i64,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        po_db::repo::finish_job_gagal(pool, job, pesan, false)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = hasil {
+        eprintln!("⚠ gagal mencatat penolakan: {e}");
+    }
+}
+
 /// Implementasi perintah `extract`.
 async fn run_extract(
     cfg: &config::Config,
@@ -467,6 +498,23 @@ async fn run_extract(
             continue;
         }
         println!("\n▶ {}", file.display());
+
+        // Pemeriksaan awal E6 juga di sini, bukan hanya di `run_job`.
+        //
+        // Tahap ini memanggil OCR lebih dulu untuk menampilkan progres. Tanpa precheck,
+        // berkas terenkripsi menghasilkan galat OCR mentah ("pdftotext gagal: Couldn't
+        // find trailer dictionary"), berkas dilewati, dan **tidak ada baris job** —
+        // sedangkan antrean mencari "lampiran tanpa job". Akibatnya berkas itu dipungut
+        // worker setiap putaran, selamanya, tanpa jejak yang bisa ditindaklanjuti.
+        if let po_core::robustness::Precheck::Rejected { code, message } =
+            po_core::robustness::precheck_path(file)
+        {
+            eprintln!("✘ ditolak [{code}]: {message}");
+            if let Some(pool) = &pool {
+                catat_penolakan(pool, file, &message).await;
+            }
+            continue;
+        }
 
         // Teks OCR ditampilkan/di-dump terpisah agar kesalahan OCR bisa dibedakan dari
         // kesalahan LLM saat menganalisis error (E-OCR vs E-HALL di docs/06 §4).

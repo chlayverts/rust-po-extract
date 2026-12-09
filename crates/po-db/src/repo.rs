@@ -1592,11 +1592,27 @@ mod tests {
     #[tokio::test]
     async fn jadwalkan_ulang_manual_memberi_satu_kesempatan() {
         let pool = crate::connect_memory().await.expect("db memori");
-        let job = siapkan_job(&pool).await;
-        assert!(!finish_job_gagal(&pool, job, "PDF terenkripsi", false)
-            .await
-            .expect("gagal"));
+        let j1 = siapkan_job(&pool).await;
+        assert!(
+            finish_job_gagal(&pool, j1, "gagal 1", true)
+                .await
+                .expect("g1")
+        );
+        let j2 = job_baru(&pool).await;
+        assert!(
+            finish_job_gagal(&pool, j2, "gagal 2", true)
+                .await
+                .expect("g2")
+        );
+        let j3 = job_baru(&pool).await;
+        assert!(
+            !finish_job_gagal(&pool, j3, "gagal 3", true)
+                .await
+                .expect("g3"),
+            "tiga kegagalan membuat job final"
+        );
 
+        // Operator minta satu kesempatan lagi.
         let n = jadwalkan_ulang_gagal(&pool).await.expect("jadwalkan");
         assert_eq!(n, 1);
         assert_eq!(
@@ -1604,12 +1620,14 @@ mod tests {
             1
         );
 
-        // Percobaan ulang itu juga gagal → kembali final, bukan berputar terus.
-        let job_ulang = job_baru(&pool).await;
-        let lagi = finish_job_gagal(&pool, job_ulang, "masih terenkripsi", true)
-            .await
-            .expect("gagal lagi");
-        assert!(!lagi, "kesempatan tambahan hanya satu kali");
+        // Percobaan itu juga gagal → final lagi, bukan rantai percobaan baru.
+        let j4 = job_baru(&pool).await;
+        assert!(
+            !finish_job_gagal(&pool, j4, "masih gagal", true)
+                .await
+                .expect("gagal lagi"),
+            "kesempatan tambahan hanya satu kali"
+        );
         assert!(perlu_dicoba_ulang(&pool, 10)
             .await
             .expect("antrean")
