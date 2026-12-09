@@ -67,7 +67,9 @@ services:
     # argumennya (`po-app sh -c ...`) dan container gagal start — ditemukan oleh uji asap
     # CI: app sehat, tetapi antrean tidak pernah diproses.
     entrypoint: ["sh", "-c"]
-    command: ["while true; do po-app extract-queue; sleep 60; done"]
+    # Interval 10 detik, bukan 60: biaya satu query SQLite kosong nyaris nol, sedangkan
+    # 60 detik membuat operator menunggu semenit sambil menyangka sistemnya macet.
+    command: ["while true; do po-app extract-queue; sleep 10; done"]
     # HEALTHCHECK milik image memeriksa /healthz; worker tidak menjalankan server.
     healthcheck:
       disable: true

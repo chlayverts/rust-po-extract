@@ -105,7 +105,7 @@ Peran yang tersedia: `admin`, `staf` (boleh mengoreksi & memutuskan), `pimpinan`
 👉 **http://localhost:3000** — masuk dengan email dan kata sandi di langkah 4.
 
 Untuk mengekstrak dokumen: buka **/upload**, unggah PDF/JPG/PNG, lalu biarkan layanan
-`worker` memprosesnya (interval 60 detik) — atau picu manual:
+`worker` memprosesnya otomatis (interval 10 detik) — atau picu manual:
 
 ```bash
 docker compose exec app po-app extract-queue --limit 5

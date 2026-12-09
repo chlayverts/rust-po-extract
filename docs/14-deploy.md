@@ -79,7 +79,7 @@ docker compose run --rm app doctor
 | Layanan | Isi | Catatan |
 |---|---|---|
 | `app` | `po-app serve` | port hanya `127.0.0.1:3000`; healthcheck `GET /healthz` |
-| `worker` | loop `po-app extract-queue` tiap 60 detik | menunggu `app` sehat; ekstraksi tidak menahan request HTTP |
+| `worker` | loop `po-app extract-queue` tiap 10 detik | menunggu `app` sehat; ekstraksi tidak menahan request HTTP |
 | volume `data` | `/data/app.db` + `/data/uploads` | tanpa ini **semua PO hilang setiap redeploy** |
 
 Image produksi berisi biner release, Poppler, dan Tesseract (`ind` + `eng`), berjalan

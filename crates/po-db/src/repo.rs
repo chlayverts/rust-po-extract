@@ -328,18 +328,37 @@ pub async fn create_job(
 ) -> Result<i64, DbError> {
     let mut tx = pool.begin().await?;
 
-    let att = sqlx::query(
-        "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-    )
-    .bind(file_path)
-    .bind(file_name)
-    .bind(guess_mime(file_name))
-    .bind(size_bytes)
-    .bind(sha256)
-    .execute(&mut *tx)
-    .await?;
-    let attachment_id = att.last_insert_rowid();
+    // Lampiran dengan SHA-256 yang sama dipakai ulang, tidak dibuat baru.
+    //
+    // Kenapa penting: sebelumnya setiap ekstraksi selalu menambah lampiran. Untuk berkas
+    // yang berasal dari unggahan web, `link_job_attachment` lalu memindahkan job ke lampiran
+    // unggahan, sehingga lampiran baru itu tertinggal **tanpa job** — dan `pending_uploads`
+    // (yang mencari "lampiran tanpa job") memungutnya lagi pada putaran worker berikutnya.
+    // Akibatnya berkas yang sama diekstrak terus-menerus tanpa henti, dan setiap putaran
+    // memanggil OCR + LLM lagi.
+    let ada: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1")
+            .bind(sha256)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    let attachment_id = match ada {
+        Some((id,)) => id,
+        None => {
+            let att = sqlx::query(
+                "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(file_path)
+            .bind(file_name)
+            .bind(guess_mime(file_name))
+            .bind(size_bytes)
+            .bind(sha256)
+            .execute(&mut *tx)
+            .await?;
+            att.last_insert_rowid()
+        }
+    };
 
     let job =
         sqlx::query("INSERT INTO extraction_jobs (attachment_id, status) VALUES (?1, 'queued')")
@@ -806,6 +825,12 @@ pub async fn latest_jobs(pool: &SqlitePool, limit: i64) -> Result<Vec<Extraction
 /// Kriteria: belum ada satu pun job yang menunjuk lampiran ini. Job `queued` dibuat
 /// `create_job` tepat saat ekstraksi dimulai, jadi begitu satu berkas diproses ia
 /// otomatis keluar dari antrean. Diurutkan dari unggahan tertua — antrean yang adil.
+/// Berkas unggahan yang belum pernah diekstraksi.
+///
+/// Definisi "belum" = **belum punya job**, dan itu hanya benar bila `create_job` memakai
+/// ulang lampiran dengan hash yang sama (lihat komentarnya). Bila suatu saat ada jalur lain
+/// yang membuat lampiran tanpa job, antrean ini akan memungutnya berulang-ulang — perilaku
+/// yang pernah terjadi dan diuji lewat `daftar_po_menampilkan_antrean_yang_belum_diekstraksi`.
 pub async fn pending_uploads(pool: &SqlitePool, limit: i64) -> Result<Vec<AttachmentRow>, DbError> {
     let rows = sqlx::query_as::<_, AttachmentRow>(
         "SELECT a.*
@@ -842,6 +867,23 @@ pub struct DashboardStats {
 /// Jumlah PO mendesak yang masih menunggu tinjauan — angka yang dipakai dasbor untuk
 /// memutuskan apakah perlu peringatan. Dihitung terpisah dari `list_pos` karena dasbor
 /// menampilkan **seluruh** antrean mendesak, bukan satu halaman.
+/// Jumlah berkas yang sudah diunggah tetapi belum punya job ekstraksi.
+///
+/// Angka ini dipakai halaman daftar PO supaya "kok tidak muncul di daftar" bisa dibedakan
+/// dari "worker-nya mati" — sebelumnya operator hanya punya tebakan.
+pub async fn count_pending_uploads(pool: &SqlitePool) -> Result<i64, DbError> {
+    let row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*)
+           FROM attachments a
+          WHERE NOT EXISTS (
+                SELECT 1 FROM extraction_jobs j WHERE j.attachment_id = a.id
+          )",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0)
+}
+
 pub async fn urgent_waiting(pool: &SqlitePool) -> Result<i64, DbError> {
     let row: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM purchase_orders

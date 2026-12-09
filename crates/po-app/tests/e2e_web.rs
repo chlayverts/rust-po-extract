@@ -1714,3 +1714,119 @@ async fn daftar_pengguna_tanpa_hash_dan_email_tak_dikenal_ditolak() {
         "galat harus UserNotFound, bukan {salah:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Antrean yang tidak perlu diketik operator
+// ---------------------------------------------------------------------------
+
+/// Halaman unggah harus menyatakan yang sebenarnya: ekstraksi berjalan otomatis.
+///
+/// Sebelumnya kartu "Langkah berikutnya" menyuruh operator menyalin-tempel
+/// `po-app extract /data/uploads/<berkas>.pdf`. Di Docker itu menyesatkan — service
+/// `worker` sudah memproses antrean tiap beberapa detik — dan mengundang ekstraksi ganda
+/// bila operatornya patuh mengetik.
+#[tokio::test]
+async fn halaman_unggah_menjelaskan_ekstraksi_berjalan_otomatis() {
+    let (app, _pool, _dir, cookie) = siapkan_staf("unggah-otomatis").await;
+
+    let (status, _, body) = send(&app, Method::GET, "/upload", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "halaman unggah");
+    assert!(
+        body.contains("Ekstraksi berjalan otomatis"),
+        "halaman harus menyatakan otomatis: {body}"
+    );
+    assert!(
+        body.contains("worker"),
+        "halaman harus menyebut worker: {body}"
+    );
+    assert!(
+        body.contains("extract-queue"),
+        "jalur cadangan tanpa worker tetap harus disebut: {body}"
+    );
+    assert!(
+        !body.contains("Setelah mengunggah, jalankan"),
+        "tidak boleh lagi menyuruh mengetik perintah sebagai langkah wajib: {body}"
+    );
+}
+
+/// Berkas yang menunggu diekstraksi terlihat di daftar PO, dan hilang setelah diproses.
+///
+/// Angka antrean ini yang membedakan "berkas saya tidak muncul" dari "worker-nya berhenti".
+#[tokio::test]
+async fn daftar_po_menampilkan_antrean_yang_belum_diekstraksi() {
+    let (app, pool, dir, cookie) = siapkan_staf("antrean-terlihat").await;
+
+    let (_, _, sebelum) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        !sebelum.contains("belum punya hasil ekstraksi"),
+        "antrean kosong tidak boleh memunculkan peringatan: {sebelum}"
+    );
+
+    let (ctype, body_bytes) = multipart_file("PO Antre.pdf", "application/pdf", &synthetic_pdf());
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body_bytes)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "unggah diterima: {body}");
+    assert!(
+        body.contains("Masuk antrean"),
+        "halaman konfirmasi harus menyebut antrean: {body}"
+    );
+    assert!(
+        body.contains("otomatis"),
+        "halaman konfirmasi harus menyebut proses otomatis: {body}"
+    );
+    assert!(
+        body.contains("<details>"),
+        "perintah manual harus dilipat sebagai cadangan, bukan jadi langkah wajib: {body}"
+    );
+
+    let (_, _, sesudah) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        sesudah.contains("1 berkas belum punya hasil ekstraksi"),
+        "daftar PO harus menunjukkan satu berkas menunggu: {sesudah}"
+    );
+
+    // Setelah worker (di sini: pipeline langsung) memprosesnya, hitungannya kembali nol.
+    let (att_path,): (String,) =
+        sqlx::query_as("SELECT file_path FROM attachments ORDER BY id DESC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("lampiran tercatat");
+    let stored = dir.join("uploads").join(&att_path);
+    let ocr = po_ocr::engine_from_config("mock", None).expect("mesin OCR mock");
+    let llm = po_llm::provider_from_config("mock", Some("uji"), po_llm::LlmOptions::default())
+        .expect("provider LLM mock");
+    po_app::run_job(&pool, &stored, &*ocr, &*llm, "v2")
+        .await
+        .expect("ekstraksi selesai");
+
+    // Ekstraksi tidak boleh meninggalkan lampiran kembar tanpa job: itulah yang membuat
+    // antrean memungut berkasnya sendiri berulang kali (OCR + LLM dipanggil terus).
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(
+        n, 1,
+        "satu berkas = satu lampiran; ekstraksi memakai ulang lampiran unggahan"
+    );
+    let sisa = po_db::repo::pending_uploads(&pool, 10)
+        .await
+        .expect("antrean terbaca");
+    assert!(
+        sisa.is_empty(),
+        "antrean harus kosong setelah diproses, bukan berputar lagi: {} berkas",
+        sisa.len()
+    );
+
+    let (_, _, akhir) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        !akhir.contains("belum punya hasil ekstraksi"),
+        "setelah diproses, peringatan antrean harus hilang: {akhir}"
+    );
+}

@@ -25,6 +25,13 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Antrean tidak lagi memungut hasil ekstraksinya sendiri.** Setiap ekstraksi dulu selalu
+  menambah baris `attachments`; untuk berkas hasil unggahan web, `link_job_attachment` kemudian
+  memindahkan job ke lampiran unggahan, sehingga lampiran baru tertinggal **tanpa job** — dan
+  `pending_uploads` (definisinya “lampiran tanpa job”) memungutnya lagi pada putaran worker
+  berikutnya. Artinya berkas yang sama diekstrak **berulang tanpa henti**, memanggil OCR dan LLM
+  setiap putaran. `repo::create_job` kini memakai ulang lampiran dengan SHA-256 yang sama.
+  Temuan ini muncul justru saat menghitung antrean untuk halaman daftar PO.
 - **Petunjuk di halaman login menyesatkan.** Halaman menyebut `admin@pengadaan.local` sebagai
   "akun contoh dari `db/seed.sql`" dan menyuruh mengganti "kata sandi contoh", padahal seed
   berisi `admin@example.com` dengan hash placeholder yang **tidak dapat dipakai masuk**.
@@ -41,6 +48,14 @@ mengubah cara pakai.
 
 ### Changed
 
+- **Antrean unggahan kini jelas otomatis.** Halaman `/upload` dan halaman konfirmasi tidak lagi
+  menyuruh operator menyalin-tempel `po-app extract …` seolah langkah wajib; keduanya menyatakan
+  bahwa service `worker` memproses antrean sendiri, dan perintah manual hanya muncul di
+  `<details>` sebagai jalur cadangan untuk server yang dijalankan tanpa worker. Daftar PO
+  menampilkan berapa berkas yang belum punya hasil ekstraksi
+  (`repo::count_pending_uploads`), sehingga “berkas saya tidak muncul” dapat dibedakan dari
+  “worker-nya berhenti”. Interval worker 60 → 10 detik: satu query SQLite kosong nyaris tanpa
+  biaya, sedangkan menunggu semenit membuat orang mengira sistemnya macet.
 - Proteksi `main` kini memakai ruleset **`proteksi-main`** dengan **0 persetujuan** (sebelumnya
   1). Di repo satu orang, GitHub melarang menyetujui PR sendiri, sehingga syarat 1 persetujuan
   membuat setiap PR mustahil digabung. PR wajib, tujuh check wajib, larangan force-push, dan
