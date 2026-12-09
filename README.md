@@ -241,6 +241,10 @@ make demo            # database terpisah demo/demo.db, OCR+LLM mock, server di :
 # akun: admin@pengadaan.local / demo-sidang-2026
 ```
 
+> Akun di atas **dibuat oleh `make demo`** ke database `demo/demo.db` — bukan akun bawaan
+> repo. Di container Docker (`/data/app.db`) akun itu tidak ada; buat sendiri dengan
+> `docker compose exec app po-app create-user ...` (langkah 4 di atas).
+
 Demo memakai **database sendiri** (`demo/demo.db`) yang selalu dibangun lewat migrasi, jadi
 aman dijalankan berulang kali dan tidak menyentuh data kerja Anda. Alur presentasinya:
 [`docs/12`](docs/12-panduan-demo-sidang.md).
@@ -356,6 +360,7 @@ rust-po-extract/
 | Nyalakan server | `make serve` | `cargo run -p po-app -- serve` |
 | Proses antrean unggahan | `make queue` | `cargo run -p po-app -- extract-queue` |
 | Buat akun | `make user` | `PO_PASSWORD='...' cargo run -p po-app -- create-user --email ... --role admin` |
+| Daftar akun / setel ulang sandi | — | `cargo run -p po-app -- users` · `PO_PASSWORD='...' cargo run -p po-app -- reset-password --email ...` |
 | Verifikasi tanpa Rust | `make verify-all` | `python3 tools/dataset/verify.py` + `python3 tools/db/init_sqlite.py --verify-only` |
 | Demo sidang | `make demo` | `bash tools/demo/sidang.sh` |
 

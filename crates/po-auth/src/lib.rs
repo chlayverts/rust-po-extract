@@ -40,6 +40,8 @@ pub enum AuthError {
     Forbidden,
     #[error("kesalahan database: {0}")]
     Db(#[from] po_db::DbError),
+    #[error("pengguna dengan email itu tidak ditemukan")]
+    UserNotFound,
     #[error("kesalahan internal autentikasi: {0}")]
     Internal(String),
 }
@@ -346,6 +348,89 @@ pub async fn create_user(
                 other => AuthError::Db(po_db::DbError::Sqlx(other)),
             })?;
     Ok(rec.last_insert_rowid())
+}
+
+/// Ringkasan satu pengguna untuk `po-app users` — sengaja **tanpa** hash kata sandi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserInfo {
+    pub id: i64,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+    pub is_active: bool,
+    pub created_at: String,
+}
+
+/// Hasil `reset_password`: id pengguna dan berapa sesi lamanya yang dicabut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResetOutcome {
+    pub user_id: i64,
+    pub sessions_revoked: u64,
+}
+
+/// Daftar seluruh pengguna, urut id.
+///
+/// Kenapa perlu: sebelum ini satu-satunya cara mengetahui akun mana yang ada adalah
+/// membuka berkas SQLite dengan alat lain. Akibatnya, "login gagal" tidak bisa dibedakan
+/// antara "akun tidak ada" dan "sandi salah" dari sisi operator — persis kebuntuan yang
+/// pernah terjadi saat penyiapan Docker.
+pub async fn list_users(pool: &sqlx::SqlitePool) -> Result<Vec<UserInfo>, AuthError> {
+    let baris: Vec<(i64, String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT id, email, name, role, is_active, created_at FROM users ORDER BY id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(baris
+        .into_iter()
+        .map(|(id, email, name, role, is_active, created_at)| UserInfo {
+            id,
+            email,
+            name,
+            role,
+            is_active: is_active != 0,
+            created_at,
+        })
+        .collect())
+}
+
+/// Setel ulang kata sandi pengguna yang **sudah ada**, lalu cabut seluruh sesinya.
+///
+/// Mencabut sesi bukan kemewahan: sandi diganti justru ketika pemiliknya lupa atau
+/// menduga sandi bocor. Sesi lama yang masih hidup membuat penggantian itu tidak ada
+/// gunanya — perangkat yang sudah masuk tetap masuk.
+pub async fn reset_password(
+    pool: &sqlx::SqlitePool,
+    email: &str,
+    password: &str,
+) -> Result<ResetOutcome, AuthError> {
+    let hash = hash_password(password)?;
+
+    let baris: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM users WHERE lower(email) = lower(?1)")
+            .bind(email.trim())
+            .fetch_optional(pool)
+            .await?;
+    let Some((user_id,)) = baris else {
+        return Err(AuthError::UserNotFound);
+    };
+
+    sqlx::query("UPDATE users SET password_hash = ?1 WHERE id = ?2")
+        .bind(&hash)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+    let dicabut = sqlx::query("DELETE FROM sessions WHERE user_id = ?1")
+        .bind(user_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+
+    Ok(ResetOutcome {
+        user_id,
+        sessions_revoked: dicabut,
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -1559,3 +1559,158 @@ async fn kontrak_rute_terjaga_saat_belum_login() {
         "/healthz dan /api/health harus memakai satu sumber (status_layanan)"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Petunjuk login & pengelolaan akun
+// ---------------------------------------------------------------------------
+
+/// Halaman login tidak boleh menjanjikan akun yang tidak ada.
+///
+/// Sebelumnya halaman ini menyebut `admin@pengadaan.local` sebagai "akun contoh dari
+/// `db/seed.sql`" dan menyuruh "mengganti kata sandi contoh". Keduanya keliru: seed berisi
+/// `admin@example.com` dengan hash placeholder yang tidak dapat dipakai masuk. Operator
+/// yang membaca petunjuk itu akan mencoba akun yang memang tidak pernah ada — kejadian
+/// nyata saat penyiapan Docker, dan biayanya satu jam bertanya-tanya.
+#[tokio::test]
+async fn petunjuk_login_tidak_menjanjikan_akun_yang_tidak_ada() {
+    let (dir, url) = temp_db("petunjuk-login");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, _, body) = send(&app, Method::GET, "/login", None, None).await;
+    assert_eq!(status, StatusCode::OK, "halaman login");
+    assert!(
+        body.contains("tidak dapat dipakai masuk"),
+        "petunjuk harus menyatakan akun seed tidak bisa dipakai: {body}"
+    );
+    assert!(
+        body.contains("admin@example.com"),
+        "petunjuk harus menyebut akun yang benar-benar ada di seed: {body}"
+    );
+    assert!(
+        body.contains("create-user"),
+        "petunjuk harus memberi jalan keluar (create-user): {body}"
+    );
+    assert!(
+        !body.contains("Kata sandi contoh harus diganti"),
+        "kalimat menyesatkan itu tidak boleh kembali: {body}"
+    );
+    assert!(
+        !body.contains("admin@pengadaan.local"),
+        "petunjuk tidak boleh menyebut akun yang bukan berasal dari seed: {body}"
+    );
+}
+
+/// `reset-password` mengganti sandi **dan** mencabut sesi lama.
+///
+/// Tanpa pencabutan, orang yang mengganti sandi karena menduga bocor akan tetap memasuki
+/// sistem dari perangkat yang sudah login — penggantian sandinya tidak ada gunanya.
+#[tokio::test]
+async fn reset_sandi_mengganti_kata_sandi_dan_mencabut_sesi_lama() {
+    let (dir, url) = temp_db("reset-sandi");
+    let (app, pool) = build(&dir, &url).await;
+
+    let id = po_auth::create_user(
+        &pool,
+        "reset@pengadaan.local",
+        "Pengguna Reset",
+        "sandi-lama-123",
+        po_auth::Role::Admin,
+    )
+    .await
+    .expect("akun untuk uji reset");
+
+    // Sesi yang dibuat dengan sandi lama.
+    let sesi_lama = po_auth::login(
+        &pool,
+        "reset@pengadaan.local",
+        "sandi-lama-123",
+        std::time::Duration::from_secs(600),
+    )
+    .await
+    .expect("login dengan sandi lama");
+
+    let hasil = po_auth::reset_password(&pool, "reset@pengadaan.local", "sandi-baru-456")
+        .await
+        .expect("reset sandi");
+    assert_eq!(hasil.user_id, id, "reset harus mengenai akun yang benar");
+    assert!(
+        hasil.sessions_revoked >= 1,
+        "sesi lama harus dicabut, bukan dibiarkan hidup"
+    );
+
+    // Token lama tidak boleh berlaku lagi.
+    assert!(
+        po_auth::verify_session(&pool, &sesi_lama.token)
+            .await
+            .is_err(),
+        "token sesi lama harus tidak valid setelah sandi diganti"
+    );
+
+    // Sandi lama ditolak lewat HTTP, sandi baru diterima.
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        "/login",
+        None,
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"email=reset%40pengadaan.local&password=sandi-lama-123&next=%2Fpo".to_vec(),
+        )),
+    )
+    .await;
+    assert!(status.is_redirection(), "login dengan sandi lama dialihkan");
+    let lokasi = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        lokasi.starts_with("/login?err="),
+        "sandi lama harus ditolak: {lokasi}"
+    );
+
+    let cookie = login(&app, &pool, "reset@pengadaan.local", "sandi-baru-456").await;
+    let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "sandi baru harus bisa masuk");
+}
+
+/// `list_users` menampilkan akun tanpa membocorkan hash kata sandi.
+#[tokio::test]
+async fn daftar_pengguna_tanpa_hash_dan_email_tak_dikenal_ditolak() {
+    let (dir, url) = temp_db("daftar-pengguna");
+    let (_app, pool) = build(&dir, &url).await;
+
+    po_auth::create_user(
+        &pool,
+        "satu@pengadaan.local",
+        "Satu",
+        "sandi-satu-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun pertama");
+    po_auth::create_user(
+        &pool,
+        "dua@pengadaan.local",
+        "Dua",
+        "sandi-dua-123",
+        po_auth::Role::Pimpinan,
+    )
+    .await
+    .expect("akun kedua");
+
+    let daftar = po_auth::list_users(&pool).await.expect("daftar pengguna");
+    assert_eq!(daftar.len(), 2, "dua akun harus terdaftar");
+    assert_eq!(daftar[0].email, "satu@pengadaan.local");
+    assert_eq!(daftar[1].role, "pimpinan");
+    assert!(daftar.iter().all(|u| u.is_active), "akun baru aktif");
+
+    // Email yang tidak ada → galat yang jelas, bukan diam-diam berhasil.
+    let salah = po_auth::reset_password(&pool, "tidak-ada@pengadaan.local", "sandi-baru-123")
+        .await
+        .expect_err("reset untuk email tak dikenal harus gagal");
+    assert!(
+        matches!(salah, po_auth::AuthError::UserNotFound),
+        "galat harus UserNotFound, bukan {salah:?}"
+    );
+}

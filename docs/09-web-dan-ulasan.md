@@ -249,11 +249,24 @@ Variabel lingkungan yang relevan:
 | `UPLOAD_DIR` | folder antrean unggahan | `./data/uploads` |
 | `OCR_ENGINE` | `mock` atau `tesseract` | `mock` |
 | `LLM_PROVIDER` | `mock`/`openai`/`gemini`/`groq` | `mock` |
-| `PO_PASSWORD` | kata sandi untuk `create-user`/`hash-password` | — |
+| `PO_PASSWORD` | kata sandi untuk `create-user`/`reset-password`/`hash-password` | — |
 
 **Akun contoh di `db/seed.sql` tidak dapat dipakai masuk** — hash-nya placeholder yang
 sengaja valid secara sintaks agar login menghasilkan “sandi salah”, bukan galat 500.
 Buat akun nyata dengan `create-user`.
+
+Bila kata sandi sebuah akun hilang, **jangan membuat akun kedua** — setel ulang yang sudah ada.
+Akun kembar dengan email mirip justru membuat kebingungan "akun mana yang dipakai":
+
+```bash
+cargo run -p po-app -- users      # id, email, nama, peran, aktif — tanpa hash sandi
+PO_PASSWORD='RahasiaBaru123!' cargo run -p po-app -- \
+    reset-password --email admin@pengadaan.local
+```
+
+`reset-password` juga **mencabut seluruh sesi** akun itu, sehingga perangkat yang sudah login
+harus masuk lagi — itu memang tujuannya bila sandi diganti karena diduga bocor. Di Docker,
+awali perintahnya dengan `docker compose exec app`.
 
 ---
 

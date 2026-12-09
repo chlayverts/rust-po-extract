@@ -13,6 +13,10 @@ mengubah cara pakai.
 
 ### Security
 
+- **Pembaruan darurat `serde` 1.0.229 → 1.0.230.** Versi 1.0.229 (`serde`, `serde_core`,
+  `serde_derive`) di-*yank* di crates.io, sehingga job **RUSTSEC** gagal di semua cabang —
+  termasuk `main`. Watak `deny.toml` tidak dilunakkan: yang berubah hanya versi di `Cargo.lock`,
+  dan checksum arsip barunya dicocokkan dengan arsip crates.io (lihat `serde-1.0.230.crate`).
 - Seluruh `uses:` di workflow kini menunjuk **commit SHA**, bukan tag, beserta komentar versinya.
   Tag dapat dipindahkan pemilik repo action; SHA tidak. Dijaga `make pin` (ikut `verify-all`),
   dengan satu pengecualian tertulis: `dtolnay/rust-toolchain` (nama ref = channel toolchain).
@@ -21,6 +25,11 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Petunjuk di halaman login menyesatkan.** Halaman menyebut `admin@pengadaan.local` sebagai
+  "akun contoh dari `db/seed.sql`" dan menyuruh mengganti "kata sandi contoh", padahal seed
+  berisi `admin@example.com` dengan hash placeholder yang **tidak dapat dipakai masuk**.
+  Petunjuknya kini menyebut akun yang benar dan mengarahkan ke `create-user`; `README.md`
+  menjelaskan bahwa akun demo hanya ada setelah `make demo` (database `demo/demo.db`).
 - **Cakupan kini punya ambang**: job `cakupan uji` membandingkan angka dengan
   `.github/cakupan-minimum` (71,5 %) dan gagal bila di bawahnya. Sebelumnya job itu hanya
   melaporkan, sehingga cakupan turun 72,99 % → 71,93 % tanpa satu pun job merah.
@@ -39,6 +48,14 @@ mengubah cara pakai.
 
 ### Added
 
+- **`po-app users`**: daftar id, email, nama, peran, dan status aktif — **tanpa** hash kata
+  sandi. Sebelumnya satu-satunya cara memastikan akun mana yang benar-benar ada adalah membuka
+  berkas SQLite dengan alat lain, sehingga "login gagal" tidak bisa dibedakan dari "akun tidak
+  ada" tanpa menebak.
+- **`po-app reset-password --email ... [--password ...]`** (atau `PO_PASSWORD`): menyetel ulang
+  sandi akun yang **sudah ada** dan mencabut seluruh sesinya. Pencabutan sesi bagian dari
+  gunanya: bila sandi diganti karena diduga bocor, perangkat yang sudah login tidak boleh tetap
+  masuk. Berbeda dari `create-user` yang gagal bila email sudah terdaftar.
 - **`docs/20-audit-sistem.md`**: audit menyeluruh — apa yang terbukti tiap job, apa yang hijau
   tetapi tidak membuktikan, dan 14 temuan berprioritas (cakupan tanpa ambang, `COOKIE_SECURE`
   default mati, akun seed, backup manual, jalur provider nyata tak teruji, dll).
