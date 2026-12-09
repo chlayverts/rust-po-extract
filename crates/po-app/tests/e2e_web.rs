@@ -1640,7 +1640,9 @@ async fn reset_sandi_mengganti_kata_sandi_dan_mencabut_sesi_lama() {
 
     // Token lama tidak boleh berlaku lagi.
     assert!(
-        po_auth::verify_session(&pool, &sesi_lama.token).await.is_err(),
+        po_auth::verify_session(&pool, &sesi_lama.token)
+            .await
+            .is_err(),
         "token sesi lama harus tidak valid setelah sandi diganti"
     );
 
