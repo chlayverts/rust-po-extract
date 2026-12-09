@@ -11,6 +11,10 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
+_Belum ada perubahan sejak 0.2.0._
+
+## [0.2.0] — 2026-12-09
+
 ### Security
 
 - **Pembaruan darurat `serde` 1.0.229 → 1.0.230.** Versi 1.0.229 (`serde`, `serde_core`,
