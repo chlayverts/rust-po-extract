@@ -184,7 +184,10 @@ fn retry_failed_pada_database_bersih_tidak_berbuat_apa_apa() {
     let out = jalankan(&dir, &["retry-failed"], None);
     assert!(out.status.success(), "retry gagal: {}", stderr(&out));
     let teks = stdout(&out);
-    assert!(teks.contains("tidak ada job ekstraksi gagal final"), "{teks}");
+    assert!(
+        teks.contains("tidak ada job ekstraksi gagal final"),
+        "{teks}"
+    );
 }
 
 /// Alur lengkap yang dulu mustahil: berkas ditolak → job tercatat sebagai gagal (bukan

@@ -602,10 +602,7 @@ pub struct RetryEntry {
 ///
 /// Hanya job terakhir per lampiran yang dipertimbangkan: kalau percobaan ulang sudah
 /// berhasil, job lama yang gagal tidak boleh menghidupkan kembali antrean.
-pub async fn perlu_dicoba_ulang(
-    pool: &SqlitePool,
-    limit: i64,
-) -> Result<Vec<RetryEntry>, DbError> {
+pub async fn perlu_dicoba_ulang(pool: &SqlitePool, limit: i64) -> Result<Vec<RetryEntry>, DbError> {
     let rows: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
         "SELECT j.id, a.id, a.file_name, a.file_path,
                 (SELECT COUNT(*) FROM extraction_jobs x
@@ -624,13 +621,15 @@ pub async fn perlu_dicoba_ulang(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(job_id, attachment_id, file_name, file_path, kegagalan)| RetryEntry {
-            job_id,
-            attachment_id,
-            file_name,
-            file_path,
-            kegagalan,
-        })
+        .map(
+            |(job_id, attachment_id, file_name, file_path, kegagalan)| RetryEntry {
+                job_id,
+                attachment_id,
+                file_name,
+                file_path,
+                kegagalan,
+            },
+        )
         .collect())
 }
 
@@ -1523,7 +1522,10 @@ mod tests {
             "next_attempt_at harus terisi"
         );
         assert!(
-            perlu_dicoba_ulang(&pool, 10).await.expect("antrean").is_empty(),
+            perlu_dicoba_ulang(&pool, 10)
+                .await
+                .expect("antrean")
+                .is_empty(),
             "jeda belum lewat: job tidak boleh langsung dipungut"
         );
 
@@ -1548,13 +1550,19 @@ mod tests {
     async fn kegagalan_ketiga_menjadi_final() {
         let pool = crate::connect_memory().await.expect("db memori");
         let j1 = siapkan_job(&pool).await;
-        assert!(finish_job_gagal(&pool, j1, "gagal 1", true).await.expect("g1"));
+        assert!(finish_job_gagal(&pool, j1, "gagal 1", true)
+            .await
+            .expect("g1"));
 
         let j2 = job_baru(&pool).await;
-        assert!(finish_job_gagal(&pool, j2, "gagal 2", true).await.expect("g2"));
+        assert!(finish_job_gagal(&pool, j2, "gagal 2", true)
+            .await
+            .expect("g2"));
 
         let j3 = job_baru(&pool).await;
-        let akan_ulang = finish_job_gagal(&pool, j3, "gagal 3", true).await.expect("g3");
+        let akan_ulang = finish_job_gagal(&pool, j3, "gagal 3", true)
+            .await
+            .expect("g3");
         assert!(!akan_ulang, "kegagalan ketiga harus final");
         assert_eq!(
             next_attempt(&pool, j3).await,
@@ -1574,7 +1582,10 @@ mod tests {
             .expect("tandai gagal");
         assert!(!akan_ulang);
         assert_eq!(next_attempt(&pool, job).await, None);
-        assert!(perlu_dicoba_ulang(&pool, 10).await.expect("antrean").is_empty());
+        assert!(perlu_dicoba_ulang(&pool, 10)
+            .await
+            .expect("antrean")
+            .is_empty());
     }
 
     /// Perintah operator memberi tepat satu kesempatan lagi; bila gagal, final lagi.
@@ -1582,7 +1593,9 @@ mod tests {
     async fn jadwalkan_ulang_manual_memberi_satu_kesempatan() {
         let pool = crate::connect_memory().await.expect("db memori");
         let job = siapkan_job(&pool).await;
-        assert!(!finish_job_gagal(&pool, job, "PDF terenkripsi", false).await.expect("gagal"));
+        assert!(!finish_job_gagal(&pool, job, "PDF terenkripsi", false)
+            .await
+            .expect("gagal"));
 
         let n = jadwalkan_ulang_gagal(&pool).await.expect("jadwalkan");
         assert_eq!(n, 1);
@@ -1597,7 +1610,10 @@ mod tests {
             .await
             .expect("gagal lagi");
         assert!(!lagi, "kesempatan tambahan hanya satu kali");
-        assert!(perlu_dicoba_ulang(&pool, 10).await.expect("antrean").is_empty());
+        assert!(perlu_dicoba_ulang(&pool, 10)
+            .await
+            .expect("antrean")
+            .is_empty());
     }
 
     /// Job lama yang gagal tidak boleh menghidupkan antrean bila percobaan berikutnya
@@ -1606,7 +1622,9 @@ mod tests {
     async fn job_terakhir_yang_menentukan_antrean() {
         let pool = crate::connect_memory().await.expect("db memori");
         let lama = siapkan_job(&pool).await;
-        assert!(finish_job_gagal(&pool, lama, "gagal", true).await.expect("gagal"));
+        assert!(finish_job_gagal(&pool, lama, "gagal", true)
+            .await
+            .expect("gagal"));
         sqlx::query("UPDATE extraction_jobs SET next_attempt_at = datetime('now', '-1 minute') WHERE id = ?1")
             .bind(lama)
             .execute(&pool)
@@ -1621,7 +1639,10 @@ mod tests {
             .expect("job baru sukses");
 
         assert!(
-            perlu_dicoba_ulang(&pool, 10).await.expect("antrean").is_empty(),
+            perlu_dicoba_ulang(&pool, 10)
+                .await
+                .expect("antrean")
+                .is_empty(),
             "job gagal lama tidak boleh dipungut setelah job terakhir berhasil"
         );
     }
