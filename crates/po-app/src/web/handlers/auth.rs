@@ -218,7 +218,18 @@ pub async fn login_form(
     ));
     body.push_str("<button class=\"btn primary\" type=\"submit\">Masuk</button>");
     body.push_str("</form>");
-    body.push_str("<p class=\"hint\">Akun contoh dari <code>db/seed.sql</code>: <code>admin@pengadaan.local</code>. Kata sandi contoh harus diganti sebelum sistem dipakai sungguhan.</p>");
+    // Petunjuk ini sebelumnya menyebut `admin@pengadaan.local` seolah berasal dari
+    // `db/seed.sql`, padahal berkas itu berisi `admin@example.com` dengan hash placeholder.
+    // Akibatnya nyata: operator mengira cukup "mengganti sandi contoh", padahal akunnya
+    // memang tidak pernah ada — dan satu-satunya akun yang bisa masuk adalah yang dibuat
+    // lewat `create-user`.
+    body.push_str(
+        "<p class=\"hint\">Belum punya akun? Akun contoh di <code>db/seed.sql</code> \
+         (<code>admin@example.com</code>) memakai kata sandi placeholder dan \
+         <strong>tidak dapat dipakai masuk</strong>. Buat akun nyata dengan \
+         <code>po-app create-user --email anda@contoh.id --name \"Nama\" --role admin</code> \
+         (di Docker: <code>docker compose exec app po-app create-user ...</code>).</p>",
+    );
     body.push_str("</section>");
 
     Ok(Html(layout("Masuk", view.as_ref(), "", &body)))

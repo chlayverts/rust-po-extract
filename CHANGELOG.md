@@ -21,6 +21,11 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Petunjuk di halaman login menyesatkan.** Halaman menyebut `admin@pengadaan.local` sebagai
+  "akun contoh dari `db/seed.sql`" dan menyuruh mengganti "kata sandi contoh", padahal seed
+  berisi `admin@example.com` dengan hash placeholder yang **tidak dapat dipakai masuk**.
+  Petunjuknya kini menyebut akun yang benar dan mengarahkan ke `create-user`; `README.md`
+  menjelaskan bahwa akun demo hanya ada setelah `make demo` (database `demo/demo.db`).
 - **Cakupan kini punya ambang**: job `cakupan uji` membandingkan angka dengan
   `.github/cakupan-minimum` (71,5 %) dan gagal bila di bawahnya. Sebelumnya job itu hanya
   melaporkan, sehingga cakupan turun 72,99 % → 71,93 % tanpa satu pun job merah.
@@ -39,6 +44,14 @@ mengubah cara pakai.
 
 ### Added
 
+- **`po-app users`**: daftar id, email, nama, peran, dan status aktif — **tanpa** hash kata
+  sandi. Sebelumnya satu-satunya cara memastikan akun mana yang benar-benar ada adalah membuka
+  berkas SQLite dengan alat lain, sehingga "login gagal" tidak bisa dibedakan dari "akun tidak
+  ada" tanpa menebak.
+- **`po-app reset-password --email ... [--password ...]`** (atau `PO_PASSWORD`): menyetel ulang
+  sandi akun yang **sudah ada** dan mencabut seluruh sesinya. Pencabutan sesi bagian dari
+  gunanya: bila sandi diganti karena diduga bocor, perangkat yang sudah login tidak boleh tetap
+  masuk. Berbeda dari `create-user` yang gagal bila email sudah terdaftar.
 - **`docs/20-audit-sistem.md`**: audit menyeluruh — apa yang terbukti tiap job, apa yang hijau
   tetapi tidak membuktikan, dan 14 temuan berprioritas (cakupan tanpa ambang, `COOKIE_SECURE`
   default mati, akun seed, backup manual, jalur provider nyata tak teruji, dll).

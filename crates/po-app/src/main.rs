@@ -125,6 +125,12 @@ async fn main() -> Result<()> {
         } => {
             run_create_user(&cfg, &email, &name, &role, password.as_deref()).await?;
         }
+        Command::Users => {
+            run_users(&cfg).await?;
+        }
+        Command::ResetPassword { email, password } => {
+            run_reset_password(&cfg, &email, password.as_deref()).await?;
+        }
     }
 
     Ok(())
@@ -276,6 +282,69 @@ async fn run_create_user(
     if role == po_auth::Role::Pimpinan {
         println!("  Peran pimpinan hanya dapat melihat data — tidak bisa mengoreksi PO.");
     }
+    Ok(())
+}
+
+/// Implementasi perintah `users`.
+async fn run_users(cfg: &config::Config) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    let daftar = po_auth::list_users(&pool)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    if daftar.is_empty() {
+        println!("belum ada pengguna.");
+        println!("Buat akun dengan: po-app create-user --email ... --name ... --role admin");
+        return Ok(());
+    }
+
+    println!(
+        "{:<4} {:<34} {:<22} {:<10} {:<6} {}",
+        "id", "email", "nama", "peran", "aktif", "dibuat"
+    );
+    println!("{}", "-".repeat(104));
+    for u in &daftar {
+        let aktif = if u.is_active { "ya" } else { "tidak" };
+        println!(
+            "{:<4} {:<34} {:<22} {:<10} {:<6} {}",
+            u.id, u.email, u.name, u.role, aktif, u.created_at
+        );
+    }
+    println!("\n{} pengguna", daftar.len());
+    Ok(())
+}
+
+/// Implementasi perintah `reset-password`.
+async fn run_reset_password(
+    cfg: &config::Config,
+    email: &str,
+    password: Option<&str>,
+) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    // Sama seperti `create-user`: argumen meninggalkan jejak di riwayat shell, env tidak.
+    let password = match password {
+        Some(p) if !p.trim().is_empty() => p.to_string(),
+        _ => std::env::var("PO_PASSWORD")
+            .context("kata sandi tidak diberikan: pakai --password atau set PO_PASSWORD")?,
+    };
+
+    let hasil = po_auth::reset_password(&pool, email, &password)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    println!(
+        "✔ kata sandi disetel ulang: {} (id {})",
+        email.trim().to_lowercase(),
+        hasil.user_id
+    );
+    println!(
+        "  sesi lama dicabut: {} — perangkat yang sudah masuk harus masuk lagi",
+        hasil.sessions_revoked
+    );
     Ok(())
 }
 

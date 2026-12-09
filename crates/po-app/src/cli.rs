@@ -111,6 +111,23 @@ pub enum Command {
         password: Option<String>,
     },
 
+    /// Daftar pengguna (id, email, nama, peran) — tanpa hash kata sandi.
+    Users,
+
+    /// Setel ulang kata sandi pengguna yang sudah ada, dan cabut seluruh sesinya.
+    ///
+    /// Berbeda dari `create-user` yang gagal bila email sudah terdaftar: perintah ini
+    /// memang untuk akun yang **sudah ada** dan sandinya tidak diketahui lagi.
+    ResetPassword {
+        /// Email pengguna yang sandinya disetel ulang.
+        #[arg(long)]
+        email: String,
+
+        /// Kata sandi baru. Bila kosong, dibaca dari environment `PO_PASSWORD`.
+        #[arg(long)]
+        password: Option<String>,
+    },
+
     /// Cetak hash argon2id untuk sebuah kata sandi (tanpa menyimpan apa pun).
     ///
     /// Berguna bila hash perlu ditempel manual ke `db/seed.sql` atau untuk
