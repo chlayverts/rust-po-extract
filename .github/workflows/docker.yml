@@ -55,6 +55,9 @@ jobs:
   image:
     name: build image + uji asap
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -281,3 +284,21 @@ jobs:
           echo "--- build (30 baris) ---"; tail -n 30 /tmp/up.log 2>/dev/null || true
           echo "--- doctor ---"; tail -n 30 /tmp/doctor.log 2>/dev/null || true
           echo "--- ocr ---"; tail -n 20 /tmp/ocr.log 2>/dev/null || true
+
+      # Publikasikan hanya image yang sudah lulus seluruh uji asap di main.
+      - name: Login ke GitHub Container Registry
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Publikasikan image ke GHCR
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag po-extract:latest "$image:latest"
+          docker tag po-extract:latest "$image:sha-${GITHUB_SHA::7}"
+          docker push "$image:latest"
+          docker push "$image:sha-${GITHUB_SHA::7}"
