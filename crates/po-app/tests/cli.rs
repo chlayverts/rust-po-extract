@@ -165,6 +165,7 @@ fn reset_password_tanpa_sandi_berhenti_dengan_petunjuk() {
         pesan.contains("PO_PASSWORD"),
         "petunjuk harus menyebut PO_PASSWORD: {pesan}"
     );
+}
 
 /// PDF terproteksi kata sandi — ditolak precheck E6, tanpa memanggil OCR/LLM.
 fn berkas_terenkripsi(dir: &Path) -> PathBuf {
