@@ -949,3 +949,30 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - **Masalah (ekosistem)**: `serde` 1.0.229 di-*yank* sehingga job RUSTSEC merah di semua cabang;
   dinaikkan ke 1.0.230 tanpa melunakkan `deny.toml`.
 - Rilis: tag `v0.2.0` beserta catatan rilis yang merangkum 0.1.0 → 0.2.0.
+
+## 2026-12-09 (lanjutan) — README diselaraskan, CSP `'none'`, HSTS, uji lapisan CLI
+
+- **Pemicu**: analisa menyeluruh dimulai dari README (bukan dari kode). Enam klaim tidak cocok
+  dengan kenyataan: jumlah uji, jumlah job CI, angka cakupan + "ambang belum ditetapkan", CSP
+  yang disebut lebih ketat dari aslinya, Leptos 0.6 (aslinya 0.8), dan daftar dokumen 00–17
+  (aslinya 00–20).
+- **Dilakukan**:
+  - README dikoreksi dengan angka dari anotasi CI: **408 uji**, `ci.yml` **13 job** (+
+    `docker.yml`, + CodeQL), cakupan **73,32 % baris** / 75,29 % fungsi / 72,42 % region dengan
+    ambang **71,5 %** yang memblokir.
+  - **Resep cadangan diperbaiki.** `docker compose cp app:/data/app.db` berbahaya: database
+    berjalan dalam WAL, commit terakhir bisa masih di `app.db-wal`, jadi salinan itu bisa
+    kehilangan data tanpa galat. Diganti: `stop app worker` → `tar` seluruh volume → `start`.
+  - CSP `script-src 'self' 'unsafe-inline'` → **`'none'`** (aplikasi 0 KB JS: tidak ada
+    `<script>`, `onclick`, maupun `javascript:` di template produksi).
+  - **HSTS** dipasang `deploy/Caddyfile` (`max-age=31536000`, tanpa `includeSubDomains`).
+    Aplikasi tidak dapat memasangnya sendiri: ia tidak tahu apakah diakses lewat HTTPS.
+  - `serve` kini **memperingatkan** bila `COOKIE_SECURE` mati padahal bind bukan loopback;
+    `secure_flag()` dan peringatan membaca satu fungsi (`auth_mw::secure_aktif`).
+  - **Uji lapisan CLI** (`tests/cli.rs` + parsing clap): `main.rs`/`cli.rs` sebelumnya 0 %
+    cakupan — perintah operator tidak pernah dieksekusi uji. Hasil: `main.rs` 0 % → 28,12 %,
+    `cli.rs` 0 % → 40 %, total uji 400 → 408.
+- **Keputusan**: dokumen audit [`20`](20-audit-sistem.md) tidak ditulis ulang — ia bukti
+  bertanggal; angka barunya ditambahkan sebagai §7 di dokumen itu, bukan menimpa §1.
+- **Selanjutnya**: backup terjadwal + uji *restore*; jadikan aksesibilitas & kinerja wajib;
+  uji konkurensi dua penulis (lihat `docs/20` §5).
