@@ -131,6 +131,9 @@ async fn main() -> Result<()> {
         Command::ResetPassword { email, password } => {
             run_reset_password(&cfg, &email, password.as_deref()).await?;
         }
+        Command::RetryFailed => {
+            run_retry_failed(&cfg).await?;
+        }
     }
 
     Ok(())
@@ -147,14 +150,27 @@ async fn run_extract_queue(
     po_db::run_migrations(&pool).await?;
 
     let pending = po_db::repo::pending_uploads(&pool, limit).await?;
-    if pending.is_empty() {
+    // Job yang gagal sesaat dijadwalkan ulang oleh `finish_job_gagal`; worker memungutnya
+    // begitu jedanya lewat. Tanpa langkah ini, jadwal ulang itu tidak pernah dijalankan
+    // siapa pun — janji di database yang tidak ditepati.
+    let ulang = po_db::repo::perlu_dicoba_ulang(&pool, limit).await?;
+
+    if pending.is_empty() && ulang.is_empty() {
         println!("✔ antrean kosong — tidak ada berkas unggahan yang belum diekstraksi");
         return Ok(());
     }
 
-    println!("▶ {} berkas di antrean\n", pending.len());
+    if !pending.is_empty() {
+        println!("▶ {} berkas baru di antrean\n", pending.len());
+    }
+    if !ulang.is_empty() {
+        println!(
+            "↻ {} berkas dicoba ulang (kegagalan sebelumnya)\n",
+            ulang.len()
+        );
+    }
 
-    let mut files: Vec<std::path::PathBuf> = Vec::with_capacity(pending.len());
+    let mut files: Vec<std::path::PathBuf> = Vec::with_capacity(pending.len() + ulang.len());
     for att in &pending {
         let full = std::path::Path::new(&cfg.upload_dir).join(&att.file_path);
         println!(
@@ -166,6 +182,23 @@ async fn run_extract_queue(
                 ""
             } else {
                 "(hilang dari disk)"
+            }
+        );
+        if full.exists() {
+            files.push(full);
+        }
+    }
+    for item in &ulang {
+        let full = std::path::Path::new(&cfg.upload_dir).join(&item.file_path);
+        println!(
+            "  #{:<3} {:<40} percobaan ke-{}{}",
+            item.attachment_id,
+            item.file_name.as_str(),
+            item.kegagalan + 1,
+            if full.exists() {
+                ""
+            } else {
+                "  (hilang dari disk)"
             }
         );
         if full.exists() {
@@ -354,6 +387,27 @@ async fn run_reset_password(
         "  sesi lama dicabut: {} — perangkat yang sudah masuk harus masuk lagi",
         hasil.sessions_revoked
     );
+    Ok(())
+}
+
+/// Implementasi perintah `retry-failed`.
+///
+/// Job yang gagal **final** tidak dipungut worker lagi — itu disengaja, supaya berkas
+/// yang tidak bisa diproses tidak memutar antrean selamanya. Perintah ini memberi satu
+/// kesempatan lagi atas keputusan operator, misalnya setelah API key diperbaiki.
+async fn run_retry_failed(cfg: &config::Config) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    let jumlah = po_db::repo::jadwalkan_ulang_gagal(&pool).await?;
+    if jumlah == 0 {
+        println!("✔ tidak ada job ekstraksi gagal final yang perlu dijadwalkan ulang");
+        println!("  (job yang masih menunggu jadwal otomatis diproses worker sendiri)");
+    } else {
+        println!("▶ {jumlah} job dijadwalkan ulang");
+        println!("  worker memprosesnya dalam ≤10 detik; pantau dengan:");
+        println!("  docker compose logs -f worker");
+    }
     Ok(())
 }
 

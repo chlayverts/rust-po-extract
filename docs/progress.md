@@ -1003,3 +1003,25 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   Diperbaiki: komentar dibuang sebelum pemeriksaan isi.
 - **Selanjutnya**: kebijakan coba-ulang job ekstraksi yang gagal (`docs/20` §5), lalu uji
   konkurensi dua penulis.
+
+## 2026-12-09 (lanjutan) — Job ekstraksi yang gagal tidak lagi buntu
+
+- **Pemicu**: menemukan bahwa kegagalan ekstraksi bersifat final. `pending_uploads` hanya
+  memilih lampiran yang belum punya job, dan `finish_job(..., 'failed')` membuat job permanen.
+  Kegagalan sesaat (LLM 503 setelah retry internalnya habis) berarti berkas itu tidak akan
+  pernah diproses lagi; operator hanya melihat "1 pekerjaan ekstraksi gagal" tanpa jalan keluar.
+- **Dilakukan**:
+  - Migrasi `0005_job_retry.sql`: kolom `extraction_jobs.next_attempt_at` + indeks
+    `(status, next_attempt_at)`; `db/schema.sql` diselaraskan (paritas diperiksa alat).
+  - `finish_job_gagal(pesan, boleh_ulang)`: kegagalan **layak ulang** (LLM 429/5xx, OCR
+    kehabisan sumber daya) dijadwalkan 30 detik lalu 2 menit, berhenti setelah tiga kegagalan;
+    kegagalan **permanen** (PDF terenkripsi, teks OCR terlalu pendek, keluaran model tidak
+    sesuai skema) tidak diulang otomatis sama sekali.
+  - Worker memungut job yang jatuh tempo (`perlu_dicoba_ulang`) dan mencetak "percobaan ke-N".
+  - `po-app retry-failed`: satu kesempatan lagi per permintaan; dasbor menyebut perintah ini.
+- **Bug lain yang ikut tertutup**: penolakan precheck E6 terjadi **sebelum** job dibuat,
+  sehingga berkas terenkripsi dipungut worker setiap 10 detik selamanya. Job kini dicatat lebih
+  dulu — penolakan pun punya jejak.
+- **Keputusan**: jumlah kegagalan tidak disimpan sebagai kolom, melainkan dihitung dari riwayat
+  job per lampiran. Satu sumber kebenaran yang tidak bisa menyimpang dari baris yang ada.
+- **Selanjutnya**: uji konkurensi dua penulis; fixture respons provider nyata.

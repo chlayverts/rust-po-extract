@@ -373,6 +373,7 @@ rust-po-extract/
 | Proses antrean unggahan | `make queue` | `cargo run -p po-app -- extract-queue` |
 | Buat akun | `make user` | `PO_PASSWORD='...' cargo run -p po-app -- create-user --email ... --role admin` |
 | Daftar akun / setel ulang sandi | — | `cargo run -p po-app -- users` · `PO_PASSWORD='...' cargo run -p po-app -- reset-password --email ...` |
+| Ekstraksi gagal | — | `cargo run -p po-app -- retry-failed` — satu kesempatan lagi per permintaan; kegagalan sesaat sudah dicoba otomatis 2× dulu |
 | Verifikasi tanpa Rust | `make verify-all` | `python3 tools/dataset/verify.py` + `python3 tools/db/init_sqlite.py --verify-only` |
 | Demo sidang | `make demo` | `bash tools/demo/sidang.sh` |
 
