@@ -153,3 +153,27 @@ grep -rn "todo!\|unimplemented!" crates eval --include=*.rs   # harus kosong
 # proteksi branch benar-benar berlaku
 gh api repos/<owner>/<repo>/rules/branches/main --jq '.[].type'
 ```
+
+---
+
+## 7. Pembaruan 2026-12-09 — setelah PR #31
+
+§1 sengaja **tidak** ditulis ulang: dokumen ini bukti bertanggal, dan angka yang berubah setiap
+minggu membuatnya tidak dapat dipercaya sebagai bukti. Yang berubah dicatat di sini.
+
+| Butir | Saat audit (§1) | Sekarang | Sumber |
+|---|---|---|---|
+| Uji | 388 | **408** | anotasi `build + test` |
+| Cakupan baris | 71,93 % | **73,32 %** | job `cakupan uji` |
+| Cakupan fungsi | 73,61 % | **75,29 %** | idem |
+| `po-app/src/main.rs` | **0,00 %** | **28,12 %** | idem |
+| `po-app/src/cli.rs` | **0,00 %** | **40,00 %** | idem |
+| CSP | `script-src 'self' 'unsafe-inline'` (klaim README: `'self'`) | **`script-src 'none'`** | `web/mod.rs` |
+| HSTS | tidak ada, juga tidak di Caddy | **`deploy/Caddyfile`, `max-age=31536000`** | `deploy/Caddyfile` |
+| `COOKIE_SECURE` kosong | senyap | **peringatan saat `serve`** bila bind non-loopback | `config::peringatan_cookie_secure` |
+| Resep cadangan README | `compose cp app.db` (bocor WAL) | `stop` + `tar` seluruh volume | `README.md`, `docs/14` |
+
+Yang **tetap** ada di §5 dan belum dikerjakan: backup terjadwal + uji *restore*, aksesibilitas
+dan kinerja sebagai job wajib, uji konkurensi dua penulis, dan fixture respons provider nyata.
+Celah `main.rs`/`cli.rs` yang tadinya 0 % sudah ditutup — itulah satu-satunya temuan P0 §3 yang
+hilang dari daftar ini.
