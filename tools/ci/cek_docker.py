@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pemeriksa statis berkas despliegue: `Dockerfile`, `.dockerignore`,
-`docker-compose.yml`, dan `deploy/Caddyfile`.
+`docker-compose.yml`, `deploy/Caddyfile`, dan skrip cadangan `deploy/*.sh`.
 
 Mengapa perlu: berkas-berkas itu tidak dikompilasi dan tidak punya uji unit, tetapi
 kesalahannya baru muncul di VPS — saat tidak ada yang bisa melihatnya. Yang paling
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import os
 import re
 import shutil
 import sys
@@ -431,12 +432,54 @@ def salin_dockerfile(root: Path) -> list[tuple[str, str]]:
     return out
 
 
+def _tanpa_komentar(teks: str) -> str:
+    """Baris komentar dibuang sebelum pemeriksaan isi skrip.
+
+    Tanpa ini, pemeriksa akan menuduh `deploy/backup.sh` karena **komentarnya** menyebut
+    `cp /data/app.db` sebagai contoh yang salah — memeriksa dokumentasi, bukan perilaku.
+    """
+    return "\n".join(b for b in teks.splitlines() if not b.lstrip().startswith("#"))
+
+
+# --------------------------------------------------------- skrip cadangan
+def periksa_cadangan(root: Path, h: Hasil) -> None:
+    """`deploy/backup.sh` dan `deploy/restore.sh` tidak dikompilasi dan tidak punya uji
+    unit, padahal kesalahannya baru terlihat saat cadangan justru dibutuhkan.
+
+    Yang diperiksa hanya hal yang membuat cadangan bisa dipercaya, bukan gaya penulisan:
+    penulis berhenti dulu (WAL ter-checkpoint), yang disalin seluruh volume (bukan
+    `app.db` saja), arsip diverifikasi bisa dibaca, layanan hidup lagi lewat trap, dan
+    pemulihan menolak menimpa data tanpa izin eksplisit.
+    """
+    cadangan = root / "deploy" / "backup.sh"
+    restore = root / "deploy" / "restore.sh"
+    if not h.cek("S1", cadangan.is_file() and restore.is_file(), "deploy/backup.sh & restore.sh ada"):
+        return
+    # Komentar tidak dihitung: skrip ini menjelaskan "kenapa bukan `cp /data/app.db`" di
+    # kepalanya, dan penjelasan itu justru hal yang membuatnya dapat dipercaya.
+    b = _tanpa_komentar(cadangan.read_text(encoding="utf-8"))
+    r = _tanpa_komentar(restore.read_text(encoding="utf-8"))
+    h.cek("S2", os.access(cadangan, os.X_OK), "backup.sh dapat dieksekusi")
+    h.cek("S3", "docker compose stop" in b, "backup menghentikan penulis dulu (WAL ter-checkpoint)")
+    h.cek("S4", "tar czf" in b and "cp /data/app.db" not in b, "backup menyalin seluruh volume, bukan app.db saja")
+    h.cek("S5", "tar tzf" in b, "isi arsip cadangan diverifikasi terbaca")
+    h.cek("S6", re.search(r"trap\s+\w+\s+EXIT", b) is not None, "layanan dihidupkan lagi lewat trap")
+    h.cek("S7", "--paksa" in r and "tidak kosong" in r, "restore menolak menimpa volume berisi tanpa --paksa")
+    h.cek("S8", "app.db" in r, "restore memastikan app.db ada setelah pemulihan")
+
+    docs = root / "docs" / "14-deploy.md"
+    teks = docs.read_text(encoding="utf-8") if docs.is_file() else ""
+    h.cek("S9", "deploy/backup.sh" in teks and "deploy/restore.sh" in teks,
+          "docs/14 menunjuk kedua skrip (dokumentasi tidak bercerita lain)")
+
+
 def periksa(root: Path) -> Hasil:
     h = Hasil()
     periksa_dockerfile(root, h)
     periksa_dockerignore(root, h, salin_dockerfile(root))
     kunci = periksa_compose(root, h)
     periksa_caddy(root, h)
+    periksa_cadangan(root, h)
     periksa_environment(root, h, kunci)
     return h
 
@@ -579,10 +622,33 @@ fn main() {
 """
 
 
+CADANGAN_BAIK = """\
+#!/bin/sh
+set -eu
+docker compose stop app worker
+docker run --rm -v data:/data:ro alpine tar czf /backup/a.tar.gz -C /data .
+docker run --rm -v b:/backup:ro alpine tar tzf /backup/a.tar.gz
+pulihkan() { docker compose start app worker; }
+trap pulihkan EXIT
+"""
+
+PULIHKAN_BAIK = """\
+#!/bin/sh
+set -eu
+echo "volume tidak kosong; pakai --paksa bila memang itu yang diinginkan" >&2
+docker run --rm -v data:/data alpine test -f /data/app.db
+"""
+
+DOCS14_BAIK = """\
+# 14 — Deploy
+Cadangan: `sh deploy/backup.sh`. Pemulihan: `sh deploy/restore.sh`.
+"""
+
+
 def _repo_palsu(tmp: Path) -> None:
     (tmp / "crates" / "po-app" / "src").mkdir(parents=True)
     (tmp / "crates" / "po-app" / "static").mkdir(parents=True)
-    for d in ("eval", "migrations", "prompts", "templates", "db", "deploy"):
+    for d in ("eval", "migrations", "prompts", "templates", "db", "deploy", "docs"):
         (tmp / d).mkdir()
     (tmp / "crates" / "po-app" / "src" / "main.rs").write_text(KODE_BAIK)
     (tmp / "crates" / "po-app" / "static" / "app.css").write_text("body{}")
@@ -596,6 +662,10 @@ def _repo_palsu(tmp: Path) -> None:
     (tmp / "docker-compose.yml").write_text(COMPOSE_BAIK)
     (tmp / ".dockerignore").write_text(IGNORE_BAIK)
     (tmp / "deploy" / "Caddyfile").write_text(CADDY_BAIK)
+    (tmp / "deploy" / "backup.sh").write_text(CADANGAN_BAIK)
+    (tmp / "deploy" / "backup.sh").chmod(0o755)
+    (tmp / "deploy" / "restore.sh").write_text(PULIHKAN_BAIK)
+    (tmp / "docs" / "14-deploy.md").write_text(DOCS14_BAIK)
     (tmp / ".env.example").write_text(ENV_BAIK)
 
 
@@ -621,6 +691,11 @@ def uji_sendiri() -> int:
         ("C18", "worker tanpa override ENTRYPOINT", lambda t: t.write_text(t.read_text().replace('    entrypoint: ["sh", "-c"]\n', ""))),
         ("P1", "Caddy ke alamat lain", lambda t: t.write_text(t.read_text().replace("127.0.0.1:3000", "127.0.0.1:8080"))),
         ("P2", "Caddy mendefinisikan ulang header", lambda t: t.write_text(t.read_text().replace("encode zstd gzip", "header X-Frame-Options DENY"))),
+        ("S3", "backup tanpa menghentikan penulis", lambda t: t.write_text(t.read_text().replace("docker compose stop app worker\n", ""))),
+        ("S4", "backup menyalin app.db saja", lambda t: t.write_text(t.read_text().replace("tar czf /backup", "cp /data/app.db /backup"))),
+        ("S5", "arsip tidak diverifikasi", lambda t: t.write_text(t.read_text().replace("tar tzf /backup/a.tar.gz", "true"))),
+        ("S7", "restore menimpa tanpa --paksa", lambda t: t.write_text(t.read_text().replace("pakai --paksa", "pakai apa saja"))),
+        ("S9", "docs/14 tidak menunjuk skrip", lambda t: t.write_text(t.read_text().replace("sh deploy/restore.sh", "restore manual"))),
         ("E1", "kunci env baru tak terdokumentasi", lambda t: t.write_text(t.read_text().replace('env::var("RUST_LOG")', 'env::var("RUST_LOG");\n    let _ = std::env::var("FITUR_BARU")'))),
         ("E2", "kunci basi di .env.example", lambda t: t.write_text(t.read_text() + "KUNCI_BASI=1\n")),
     ]
@@ -649,6 +724,10 @@ def uji_sendiri() -> int:
                 target = berkas.get(kode[0], t2 / "Dockerfile")
                 if kode == "E1":
                     target = t2 / "crates" / "po-app" / "src" / "main.rs"
+                if kode.startswith("S"):
+                    target = t2 / "deploy" / ("restore.sh" if kode in ("S7", "S8") else "backup.sh")
+                if kode == "S9":
+                    target = t2 / "docs" / "14-deploy.md"
                 ubah(target)
                 hh = periksa(t2)
                 ketemu = any(g.startswith(kode + " ") for g in hh.galat)
