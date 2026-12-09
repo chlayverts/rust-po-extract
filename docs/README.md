@@ -32,7 +32,7 @@ Dokumen ini adalah pintu masuk. Bacalah berurutan sesuai nomor file.
 | [`docs/18-kontrak-api-json.md`](18-kontrak-api-json.md) | **Kontrak `/api/*`**: rute, bentuk galat, tiga keputusan bentuk data, dan cara dijaga otomatis (`make api-validate`) | Saat membangun klien/integrasi, atau menjawab "bagaimana API-nya diuji" |
 | [19](19-lembar-kerja-pilot.md) | Lembar kerja pilot: PO nyata, SUS, waktu |
 | [20](20-audit-sistem.md) | Audit status: apa yang terbukti, apa yang tidak |
-| [`docs/17-spike-leptos-wasm.md`](17-spike-leptos-wasm.md) | **Spike WASM**: `spike/leptos/` (Leptos 0.6 CSR, baca-saja), `tools/spike/leptos.sh`, lembar ukur, langkah promosi | Saat menguji kelayakan/ menjawab pertanyaan WASM |
+| [`docs/17-spike-leptos-wasm.md`](17-spike-leptos-wasm.md) | **Spike WASM**: `spike/leptos/` (Leptos 0.8 CSR, baca-saja), `tools/spike/leptos.sh`, lembar ukur, langkah promosi | Saat menguji kelayakan/ menjawab pertanyaan WASM |
 | [`docs/16-keputusan-web-axum-ssr.md`](16-keputusan-web-axum-ssr.md) | **Keputusan**: lapisan web = Axum 0.7 SSR + JSON API, tanpa JS/WASM; Leptos ditunda beserta pemicu & rencananya | Saat menulis BAB 3/4, saat penguji bertanya "kenapa bukan Leptos" |
 | [`docs/15-qa-security-checkpoint.md`](15-qa-security-checkpoint.md) | Laporan QA & security: status per task, 14 temuan + perbaikannya, bukti build/test dan uji image produksi | Sebelum merge / saat sidang ditanya keamanan |
 | [`db/schema.sql`](../db/schema.sql) | DDL lengkap (users, suppliers, purchase_orders, po_items, extraction_jobs, extraction_fields, audit_entries) | Saat migrasi DB |

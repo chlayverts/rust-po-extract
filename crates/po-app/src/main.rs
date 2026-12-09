@@ -250,6 +250,12 @@ async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<
         cfg.trust_proxy,
     );
     let bind = bind_override.unwrap_or(&cfg.bind_addr);
+    // Salah setel keamanan harus berisik saat start, bukan ditemukan saat audit.
+    if let Some(pesan) =
+        config::peringatan_cookie_secure(bind, po_app::web::auth_mw::secure_aktif())
+    {
+        eprintln!("⚠  {pesan}");
+    }
     web::server::serve(state, bind).await
 }
 

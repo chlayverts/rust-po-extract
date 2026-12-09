@@ -244,3 +244,61 @@ async fn print_priority_summary(pool: &SqlitePool) -> Result<()> {
     println!("mendesak & belum selesai: {outstanding}");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn urai(args: &[&str]) -> Result<Cli, clap::Error> {
+        let mut argv = vec!["po-app"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv)
+    }
+
+    /// `users` adalah perintah tanpa argumen: salah mendefinisikan bentuknya berarti operator
+    /// melihat galat "unrecognized subcommand" untuk hal yang seharusnya sederhana.
+    #[test]
+    fn perintah_users_dikenali_tanpa_argumen() {
+        let cli = urai(&["users"]).expect("users harus sah");
+        assert!(matches!(cli.command, Command::Users));
+    }
+
+    #[test]
+    fn reset_password_menerima_sandi_lewat_argumen_atau_environment() {
+        let cli = urai(&["reset-password", "--email", "a@pengadaan.local"]).expect("sah");
+        match cli.command {
+            Command::ResetPassword { email, password } => {
+                assert_eq!(email, "a@pengadaan.local");
+                assert!(
+                    password.is_none(),
+                    "tanpa --password harus None supaya PO_PASSWORD yang dipakai"
+                );
+            }
+            lain => panic!("perintah salah: {lain:?}"),
+        }
+
+        let cli = urai(&[
+            "reset-password",
+            "--email",
+            "a@pengadaan.local",
+            "--password",
+            "sandi-baru-123",
+        ])
+        .expect("sah");
+        match cli.command {
+            Command::ResetPassword { password, .. } => {
+                assert_eq!(password.as_deref(), Some("sandi-baru-123"));
+            }
+            lain => panic!("perintah salah: {lain:?}"),
+        }
+    }
+
+    /// Tanpa `--email`, clap harus menolak — bukan diam-diam memakai string kosong dan
+    /// menghasilkan galat "pengguna tidak ditemukan" yang menyesatkan.
+    #[test]
+    fn reset_password_tanpa_email_ditolak_clap() {
+        let galat = urai(&["reset-password"]).expect_err("--email wajib");
+        let teks = galat.to_string();
+        assert!(teks.contains("--email"), "{teks}");
+    }
+}

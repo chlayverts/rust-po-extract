@@ -119,10 +119,20 @@ pub fn clear_cookie() -> String {
 /// cookie sesi ikut terkirim pada permintaan HTTP polos dan dapat disadap di jaringan
 /// bersama.
 pub fn secure_flag() -> &'static str {
-    match std::env::var("COOKIE_SECURE") {
-        Ok(v) if v == "1" || v.eq_ignore_ascii_case("true") => "; Secure",
-        _ => "",
+    if secure_aktif() {
+        "; Secure"
+    } else {
+        ""
     }
+}
+
+/// Apakah `COOKIE_SECURE` aktif. Dipakai `secure_flag()` **dan** peringatan saat `serve`
+/// start, supaya keduanya tidak pernah berbeda tafsir soal nilai environment yang sama.
+pub fn secure_aktif() -> bool {
+    matches!(
+        std::env::var("COOKIE_SECURE"),
+        Ok(v) if v == "1" || v.eq_ignore_ascii_case("true")
+    )
 }
 
 #[cfg(test)]

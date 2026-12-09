@@ -93,7 +93,7 @@ berbeda), hasil tiap tahap disimpan agar bisa dianalisis di BAB 5.
 |---|---|---|---|
 | Bahasa | **Rust** (edition 2021) | Satu binary, memori kecil, aman; nilai tambah rekayasa | Python (umum, tapi deployment & performa lebih berat) |
 | Web framework | **Axum 0.7** (`0.7.9` terpasang) | Async, ringan, ekosistem `tower`; satu binary tanpa runtime tambahan | Actix-web (setara; Axum lebih dekat ke `hyper`/`tower` yang sudah dipakai) |
-| Antarmuka | **SSR HTML dari server** (`templates.rs`) + **JSON API** `/api/*`; **tanpa JS/WASM** | Formulir HTML tetap berfungsi tanpa JavaScript, CSP ketat (`script-src 'self'`), uji e2e cukup dengan `curl` | Leptos SSR (menulis ulang ±4 k baris), Leptos WASM (melonggarkan CSP, butuh `trunk`/`wasm-bindgen`, e2e harus Playwright) — **ditunda**, lihat [`docs/16`](16-keputusan-web-axum-ssr.md) |
+| Antarmuka | **SSR HTML dari server** (`templates.rs`) + **JSON API** `/api/*`; **tanpa JS/WASM** | Formulir HTML tetap berfungsi tanpa JavaScript, CSP ketat (`script-src 'none'`), uji e2e cukup dengan `curl` | Leptos SSR (menulis ulang ±4 k baris), Leptos WASM (melonggarkan CSP, butuh `trunk`/`wasm-bindgen`, e2e harus Playwright) — **ditunda**, lihat [`docs/16`](16-keputusan-web-axum-ssr.md) |
 | OCR | **Tesseract via `leptess`** | Gratis, offline, native Rust binding, tersedia `ind.traineddata` | PaddleOCR (akurasi tabel lebih baik, tapi butuh sidecar Python), Cloud OCR (biaya + internet) |
 | LLM | **Cloud API dengan trait `LlmProvider`** | Kualitas JSON terbaik, tanpa GPU; abstraksi agar bisa ganti provider saat sidang | Lokal (butuh 8–16 GB RAM, lambat), tanpa abstraksi (terkunci 1 vendor) |
 | DB | **SQLite (dev) → PostgreSQL (produksi opsional)** via `sqlx` | Mudah dibawa saat demo; `sqlx` compile-time query check | ORM berat (Diesel) — `sqlx` lebih transparan untuk skripsi |
@@ -165,4 +165,4 @@ ditampilkan eksplisit).
   proyek" publik, bisa dideploy terpisah, tapi sistem utamanya di VPS/container.
 - **Keamanan:** API key LLM hanya di server (env var), tidak pernah dikirim ke browser.
   Karena tidak ada JavaScript di halaman, tidak ada bundel klien yang bisa membocorkan
-  variabel lingkungan; CSP `script-src 'self'` tetap berlaku ketat.
+  variabel lingkungan; CSP `script-src 'none'` tetap berlaku ketat.
