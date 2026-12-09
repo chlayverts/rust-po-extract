@@ -1805,6 +1805,25 @@ async fn daftar_po_menampilkan_antrean_yang_belum_diekstraksi() {
         .await
         .expect("ekstraksi selesai");
 
+    // Ekstraksi tidak boleh meninggalkan lampiran kembar tanpa job: itulah yang membuat
+    // antrean memungut berkasnya sendiri berulang kali (OCR + LLM dipanggil terus).
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(
+        n, 1,
+        "satu berkas = satu lampiran; ekstraksi memakai ulang lampiran unggahan"
+    );
+    let sisa = po_db::repo::pending_uploads(&pool, 10)
+        .await
+        .expect("antrean terbaca");
+    assert!(
+        sisa.is_empty(),
+        "antrean harus kosong setelah diproses, bukan berputar lagi: {} berkas",
+        sisa.len()
+    );
+
     let (_, _, akhir) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
     assert!(
         !akhir.contains("belum punya hasil ekstraksi"),

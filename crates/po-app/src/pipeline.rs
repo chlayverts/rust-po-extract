@@ -347,12 +347,10 @@ pub async fn run_job(
         }
     };
 
-    // Kaitkan job ke lampiran yang sudah tercatat (unggahan web) bila ada. Lihat
-    // `repo::link_job_attachment` untuk alasannya.
-    // `create_job` baru saja membuat lampiran dengan hash yang sama, jadi hasil
-    // pencarian bisa berupa lampiran milik job ini sendiri. Pilih yang **paling lama**
-    // (id terkecil, yaitu unggahan pertama) agar pratinjau menunjuk berkas asli, bukan
-    // salinan yang dibuat ulang setiap ekstraksi.
+    // Kaitkan job ke lampiran unggahan bila ada. Lihat `repo::link_job_attachment`.
+    // `create_job` sudah memakai ulang lampiran dengan hash yang sama, tetapi bila berkas
+    // yang sama pernah diunggah beberapa kali, pilih yang **paling lama** (id terkecil)
+    // agar pratinjau menunjuk unggahan pertama, bukan salinan berikutnya.
     match po_db::repo::oldest_attachment_by_sha(pool, &sha).await {
         Ok(Some(att)) => {
             if let Err(e) = po_db::repo::link_job_attachment(pool, job_id, att).await {
