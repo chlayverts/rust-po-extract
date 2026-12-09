@@ -61,11 +61,7 @@ fn buat_admin(dir: &Path) {
         ],
         Some("SandiKuat2026!"),
     );
-    assert!(
-        out.status.success(),
-        "create-user gagal: {}",
-        stderr(&out)
-    );
+    assert!(out.status.success(), "create-user gagal: {}", stderr(&out));
 }
 
 /// Database kosong: `users` harus memberi jalan keluar, bukan tabel kosong tanpa petunjuk.
@@ -153,7 +149,11 @@ fn reset_password_tanpa_sandi_berhenti_dengan_petunjuk() {
     let dir = dir_uji("tanpa-sandi");
     buat_admin(&dir);
 
-    let out = jalankan(&dir, &["reset-password", "--email", "admin@pengadaan.local"], None);
+    let out = jalankan(
+        &dir,
+        &["reset-password", "--email", "admin@pengadaan.local"],
+        None,
+    );
     assert!(!out.status.success(), "tanpa sandi harus gagal");
     let pesan = stderr(&out);
     assert!(

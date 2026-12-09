@@ -150,7 +150,10 @@ mod tests {
             let pesan = peringatan_cookie_secure(bind, false)
                 .unwrap_or_else(|| panic!("{bind} harus memunculkan peringatan"));
             assert!(pesan.contains("COOKIE_SECURE"), "{pesan}");
-            assert!(pesan.contains(bind), "pesan harus menyebut alamatnya: {pesan}");
+            assert!(
+                pesan.contains(bind),
+                "pesan harus menyebut alamatnya: {pesan}"
+            );
         }
     }
 }
