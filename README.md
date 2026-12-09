@@ -383,7 +383,7 @@ rust-po-extract/
 | Perintah | Yang dibuktikan | Butuh Rust? |
 |---|---|---|
 | `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy | ❌ |
-| `cargo test --workspace` | **388 uji** unit & integrasi di 7 crate | ✅ |
+| `cargo test --workspace` | **408 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
 | `make api-validate` | `api/openapi.yaml` sah **dan** cocok dengan rute `/api/*` yang terpasang | ❌ |
 | `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |
@@ -464,10 +464,11 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | Dataset sintetis 200 PO (150 normal / 50 mendesak) | ✅ terverifikasi |
 | Pipeline OCR→LLM→validasi→skor + antrean | ✅ |
 | Web: SSR, sesi, RBAC, CSRF, pembatas login, review HITL | ✅ uji e2e |
+| CLI: `users`, `reset-password`, `create-user`, parsing argumen | ✅ biner sungguhan ([`tests/cli.rs`](crates/po-app/tests/cli.rs)) — `main.rs` 0 % → 28 %, `cli.rs` 0 % → 40 % cakupan |
 | `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
 | Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
 | Kebijakan lisensi dependensi (`cargo-deny`) + kontrak API (`openapi.yaml`) | ✅ tertaut ke CI |
-| Cakupan uji (`cargo-llvm-cov`, seluruh workspace) | 📊 **73,0 % baris** · 74,2 % fungsi · 71,0 % region — diukur CI, ambang minimum belum ditetapkan |
+| Cakupan uji (`cargo-llvm-cov`, seluruh workspace) | 📊 **73,32 % baris** · 75,29 % fungsi · 72,42 % region — diukur CI, dengan ambang **71,5 %** yang memblokir (`.github/cakupan-minimum`) |
 | Antarmuka Leptos (WASM) | 🧪 spike baca-saja di `spike/leptos/` — belum dipromosikan ([`docs/16`](docs/16-keputusan-web-axum-ssr.md)) |
 | Uji coba pilot dengan pengguna nyata | ⬜ belum dijalankan ([`docs/12`](docs/12-panduan-demo-sidang.md) §9) |
 

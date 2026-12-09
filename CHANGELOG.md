@@ -40,6 +40,8 @@ mengubah cara pakai.
   diketik operator. Uji baru menjalankan **biner sungguhan** (`CARGO_BIN_EXE_po-app`) terhadap
   SQLite sementara: `users` pada database kosong, akun tampil tanpa hash, `reset-password`
   berhasil/gagal dengan pesan jelas, dan penolakan saat sandi tidak diberikan.
+  Hasilnya terukur: `po-app/src/main.rs` 0 % → 28,12 %, `cli.rs` 0 % → 40 %; total uji CI
+  400 → 408 dan cakupan baris 72,43 % → 73,32 % (ambang tetap 71,5 %).
 
 ## [0.2.0] — 2026-12-09
 
