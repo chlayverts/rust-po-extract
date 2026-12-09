@@ -116,13 +116,13 @@ docker compose exec app po-app extract-queue --limit 5
 ```bash
 docker compose exec app po-app status          # ringkasan PO per status
 
-# Cadangan: hentikan penulis, lalu salin SELURUH volume — bukan app.db saja.
-# Database berjalan dalam WAL, jadi commit terakhir bisa masih berada di app.db-wal;
-# menyalin app.db sendirian menghasilkan cadangan yang diam-diam kehilangan data terbaru.
-docker compose stop app worker
-docker run --rm -v po-extract_data:/data:ro -v "${PWD}:/backup" alpine \
-    tar czf /backup/data.tar.gz -C /data .
-docker compose start app worker
+# Cadangan: satu perintah. Skripnya menghentikan penulis, menyalin SELURUH volume
+# (bukan app.db saja — database berjalan dalam WAL), memverifikasi arsip, lalu
+# menghidupkan layanan lagi lewat trap.
+sh deploy/backup.sh                             # → backup/data-<UTC>.tar.gz
+
+# Pemulihan (menolak menimpa volume berisi tanpa --paksa):
+# sh deploy/restore.sh backup/data-<UTC>.tar.gz
 
 docker compose down                            # berhenti (data tetap ada di volume)
 docker compose down -v                         # ⚠️ berhenti DAN menghapus semua data

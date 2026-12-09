@@ -976,3 +976,30 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   bertanggal; angka barunya ditambahkan sebagai §7 di dokumen itu, bukan menimpa §1.
 - **Selanjutnya**: backup terjadwal + uji *restore*; jadikan aksesibilitas & kinerja wajib;
   uji konkurensi dua penulis (lihat `docs/20` §5).
+
+## 2026-12-09 (lanjutan) — Cadangan yang benar-benar pernah dipulihkan
+
+- **Pemicu**: `docs/14` masih menandai pemulihan ⬜ *"belum diuji: yang diuji hanya pembuatan
+  cadangan"*. Cadangan yang belum pernah dipulihkan bukan cadangan, melainkan asumsi — dan
+  README sempat menyuruh `docker compose cp app:/data/app.db`, yang justru kehilangan data
+  karena WAL.
+- **Dilakukan**:
+  - `deploy/backup.sh`: hentikan penulis → salin **seluruh** volume → verifikasi arsip bisa
+    dibaca dan memuat `app.db` → hidupkan lagi lewat `trap`; rotasi 7 arsip (`SIMPAN`).
+    Nama volume diambil dari `docker compose config`, bukan `basename $PWD` — di CI keduanya
+    berbeda (`rust-po-extract` vs `po-extract`), dan volume yang salah menghasilkan arsip
+    kosong yang tetap terlihat berhasil.
+  - `deploy/restore.sh`: menolak menimpa volume berisi tanpa `--paksa`, memulihkan ke volume
+    kosong, memastikan `app.db` ada setelah ekstraksi.
+  - **Uji di CI** (workflow `docker-image`): buat akun → cadangkan → **hapus volume** →
+    pulihkan → akun harus ada lagi; pemulihan kedua harus ditolak tanpa `--paksa`.
+  - `cek_docker.py` memeriksa skrip (S1–S9) dengan mutasi di `--self-test` (24 mutasi),
+    supaya aturannya tidak bisa membusuk diam-diam.
+- **Keputusan**: arsip tetap tinggal di mesin yang sama — skrip hanya mengingatkan untuk
+  menyalinnya keluar. Menyalin otomatis ke object storage akan menambah kredensial dan
+  ketergantungan yang tidak dapat diuji di sini.
+- **Masalah (ditemukan saat menulis uji)**: pemeriksa statis menuduh `backup.sh` menyalin
+  `app.db` karena **komentarnya** menyebut `cp /data/app.db` sebagai contoh yang salah.
+  Diperbaiki: komentar dibuang sebelum pemeriksaan isi.
+- **Selanjutnya**: kebijakan coba-ulang job ekstraksi yang gagal (`docs/20` §5), lalu uji
+  konkurensi dua penulis.

@@ -173,7 +173,40 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 
 ---
 
-## 7. Yang belum dikerjakan (jujur)
+## 7. Cadangan dan pemulihan
+
+Dua skrip, satu alasan: cadangan yang **belum pernah dipulihkan** bukan cadangan.
+
+```bash
+sh deploy/backup.sh                                  # → backup/data-<UTC>.tar.gz
+TUJUAN=/mnt/luar SIMPAN=14 sh deploy/backup.sh       # ke disk/mount lain, simpan 14
+sh deploy/restore.sh backup/data-20261209T023000Z.tar.gz
+sh deploy/restore.sh arsip.tar.gz --paksa            # volume sudah berisi data lama
+```
+
+**Kenapa bukan `cp /data/app.db`.** Database berjalan dalam mode WAL, jadi commit terakhir
+bisa masih berada di `app.db-wal` dan belum masuk ke `app.db`. Salinan berkas utama saja
+terbuka normal, tampak sehat, dan tetap kehilangan transaksi terbaru. Karena itu
+`backup.sh`: hentikan penulis → salin **seluruh** volume → verifikasi isi arsip → hidupkan
+lagi (lewat `trap`, sehingga layanan kembali walau penyalinan gagal).
+
+Jadwal harian (crontab host, bukan di dalam container):
+
+```cron
+30 2 * * * cd /srv/po-extract && sh deploy/backup.sh >> /var/log/po-backup.log 2>&1
+```
+
+Yang **tetap** perlu Anda pikirkan: arsip itu berada di mesin yang sama dengan datanya.
+Disk mati berarti keduanya hilang. Salin `backup/` ke tempat lain (`rsync`, object storage,
+atau disk eksternal) — `backup.sh` mengingatkan hal ini di akhir keluarannya, tetapi tidak
+melakukannya untuk Anda.
+
+Pemulihan diuji di CI (workflow `docker-image`): buat akun → cadangkan → **hapus volume** →
+pulihkan → akun harus ada lagi. Itu sebabnya statusnya di §8 kini ✅, bukan ⬜.
+
+---
+
+## 8. Yang belum dikerjakan (jujur)
 
 | Hal | Status |
 |---|---|
@@ -186,14 +219,16 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 | Pemeriksa statis berkas despliegue | ✅ `tools/ci/cek_docker.py`, ikut `make verify-all` |
 | Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses; perlu Redis bila lebih dari satu replika `app` |
 | HSTS (`Strict-Transport-Security`) | ✅ dipasang `deploy/Caddyfile` (max-age 1 tahun, tanpa `includeSubDomains`); aplikasi tidak dapat menambahkannya karena tidak tahu apakah diakses lewat HTTPS |
-| Pemulihan bencana (restore dari cadangan) | ⬜ belum diuji: yang diuji hanya pembuatan cadangan |
+| Cadangan aman-WAL (`deploy/backup.sh`) + rotasi | ✅ menyalin seluruh volume setelah penulis berhenti; arsip diverifikasi |
+| Pemulihan bencana (`deploy/restore.sh`) | ✅ **diuji** di CI: buat akun → cadangkan → hapus volume → pulihkan → akun ada lagi |
+| Cadangan disalin ke luar mesin | ⬜ tetap tugas operator (`rsync`/object storage); skrip hanya mengingatkan |
 
 Catatan: butir "belum ada `Dockerfile`" di bagian ini sebelumnya benar untuk keadaan
 lama; tabel ini diperbarui setelah berkas-berkas itu dibuat.
 
 ---
 
-## 8. Ringkas untuk dijawab saat ditanya penguji
+## 9. Ringkas untuk dijawab saat ditanya penguji
 
 > "Sistem ini satu biner Rust dengan SQLite dan Tesseract, jadi butuh proses server dan
 > disk yang persisten. Untuk sidang dijalankan lokal tanpa internet; untuk URL publik

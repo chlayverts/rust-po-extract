@@ -242,15 +242,63 @@ jobs:
           grep -qi '^set-cookie:.*Secure' /tmp/login.h \
             && lulus "cookie sesi: Secure (COOKIE_SECURE=1)" || gagalkan "cookie sesi tanpa Secure"
 
-          # 12. Cadangan volume. Dokumen deploy menyebut perintah ini; kalau tidak
-          #     dijalankan di sini, "backup" hanya teori.
+          # 12. Cadangan + PEMULIHAN memakai skrip yang benar-benar dipakai operator.
+          #     Bukan "apakah `tar` bisa membuat arsip", melainkan: akun ada → cadangkan →
+          #     hapus volume → pulihkan → akun ada lagi. Cadangan yang belum pernah
+          #     dipulihkan hanyalah asumsi, dan `docs/14` dulu menandainya ⬜.
           mkdir -p /tmp/backup
-          docker run --rm -v po-extract_data:/data:ro -v /tmp/backup:/backup alpine \
-            tar czf /backup/data.tar.gz -C /data . > /tmp/backup.log 2>&1; rc=$?
-          if [ "$rc" -eq 0 ] && tar tzf /tmp/backup/data.tar.gz 2>/dev/null | grep -q 'app.db'; then
-            lulus "cadangan volume: $(du -h /tmp/backup/data.tar.gz | cut -f1) berisi app.db"
+          docker compose exec -T app po-app users > /tmp/users-sebelum.log 2>&1 || true
+          grep -q 'uji@pengadaan.local' /tmp/users-sebelum.log \
+            && lulus "pra-cadangan: akun uji ada di database" \
+            || gagalkan "pra-cadangan: akun uji tidak ditemukan"
+
+          SIMPAN=3 TUJUAN=/tmp/backup sh deploy/backup.sh > /tmp/backup.log 2>&1; rc=$?
+          arsip=$(ls -1t /tmp/backup/data-*.tar.gz 2>/dev/null | head -n 1)
+          if [ "$rc" -eq 0 ] && [ -n "$arsip" ]; then
+            lulus "deploy/backup.sh: $(basename "$arsip") ($(du -h "$arsip" | cut -f1))"
           else
-            gagalkan "cadangan volume gagal"; potong /tmp/backup.log 5
+            gagalkan "deploy/backup.sh gagal (exit $rc)"; potong /tmp/backup.log 12
+          fi
+
+          # Pemulihan harus menolak menimpa volume yang masih berisi data.
+          sh deploy/restore.sh "$arsip" > /tmp/restore-tolak.log 2>&1; rc=$?
+          if [ "$rc" -ne 0 ] && grep -q -- '--paksa' /tmp/restore-tolak.log; then
+            lulus "restore menolak menimpa data yang masih ada (tanpa --paksa)"
+          else
+            gagalkan "restore tidak menolak menimpa data (exit $rc)"; potong /tmp/restore-tolak.log 8
+          fi
+
+          # Hancurkan volume — bukan sekadar menghapus berkas: yang diuji adalah pemulihan
+          # di mesin yang datanya benar-benar hilang.
+          docker compose down -v > /tmp/down.log 2>&1 || true
+          if docker volume inspect po-extract_data > /dev/null 2>&1; then
+            gagalkan "volume masih ada setelah 'down -v' — uji pemulihan tidak sah"
+          else
+            lulus "volume dihapus (data benar-benar hilang)"
+          fi
+
+          sh deploy/restore.sh "$arsip" > /tmp/restore.log 2>&1; rc=$?
+          [ "$rc" -eq 0 ] && lulus "deploy/restore.sh memulihkan arsip ke volume kosong" \
+            || { gagalkan "deploy/restore.sh gagal (exit $rc)"; potong /tmp/restore.log 12; }
+
+          docker compose up -d --no-build > /tmp/up2.log 2>&1 \
+            || { gagalkan "compose up setelah pemulihan gagal"; potong /tmp/up2.log 10; }
+          cid=$(docker compose ps -q app)
+          sehat=""
+          for i in $(seq 1 60); do
+            sehat=$(docker inspect --format '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo "")
+            [ "$sehat" = healthy ] && break
+            sleep 2
+          done
+          [ "$sehat" = healthy ] && lulus "app sehat setelah pemulihan" \
+            || gagalkan "app tidak sehat setelah pemulihan (status: ${sehat:-tidak diketahui})"
+
+          docker compose exec -T app po-app users > /tmp/users-sesudah.log 2>&1 || true
+          if grep -q 'uji@pengadaan.local' /tmp/users-sesudah.log; then
+            lulus "PEMULIHAN BERHASIL: akun uji ada lagi setelah volume dipulihkan"
+          else
+            gagalkan "pemulihan gagal: akun uji hilang dari database"
+            potong /tmp/users-sesudah.log 8
           fi
 
           docker compose down -v > /tmp/down.log 2>&1 || true

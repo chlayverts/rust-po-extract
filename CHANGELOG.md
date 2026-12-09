@@ -35,6 +35,20 @@ mengubah cara pakai.
 
 ### Added
 
+- **`deploy/backup.sh` + `deploy/restore.sh`** — cadangan aman-WAL dan pemulihannya.
+  Database berjalan dalam mode WAL, jadi menyalin `app.db` saja bisa kehilangan commit
+  terakhir sambil tetap terlihat berhasil; skrip menghentikan penulis dulu, menyalin
+  **seluruh** volume, memverifikasi isi arsip, lalu menghidupkan layanan lagi lewat `trap`.
+  Rotasi menyimpan 7 arsip terbaru (dapat diatur lewat `SIMPAN`).
+- **Pemulihan diuji di CI, bukan hanya didokumentasikan.** Workflow `docker-image` kini
+  membuat akun → mencadangkan → **menghapus volume** → memulihkan → memastikan akun itu ada
+  lagi, dan memastikan pemulihan kedua ditolak tanpa `--paksa`. Status di `docs/14` naik
+  dari ⬜ menjadi ✅.
+- **`cek_docker.py` memeriksa skrip cadangan** (S1–S9): penulis berhenti sebelum menyalin,
+  `app.db` sendirian bukan cadangan, arsip diverifikasi, layanan hidup lagi, dan `docs/14`
+  benar-benar menunjuk kedua skrip. Setiap aturan punya mutasi di `--self-test` (24 mutasi),
+  sehingga pemeriksa itu sendiri tidak bisa membusuk diam-diam.
+
 - **Uji lapisan CLI** (`crates/po-app/tests/cli.rs` + uji parsing di `cli.rs`). Sebelumnya
   `main.rs`/`cli.rs` bercakupan **0 %**: semua uji menyentuh fungsi pustaka, bukan perintah yang
   diketik operator. Uji baru menjalankan **biner sungguhan** (`CARGO_BIN_EXE_po-app`) terhadap
