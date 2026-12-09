@@ -18,5 +18,14 @@
 	# Header keamanan (CSP, X-Frame-Options, nosniff, Referrer-Policy) sudah dipasang
 	# aplikasi pada setiap jawaban, jadi tidak diulang di sini — duplikasi justru
 	# berisiko tidak sinkron dengan kode.
+	#
+	# KECUALI HSTS: aplikasi tidak dapat memasangnya dengan jujur, karena aplikasi tidak
+	# tahu apakah ia sedang diakses lewat HTTPS (itu urusan proxy). Caddy **tidak**
+	# menambahkannya otomatis, jadi kunjungan pertama tetap bisa di-downgrade ke HTTP.
+	#
+	# `includeSubDomains` sengaja TIDAK dipakai: bila ada subdomain lain yang belum
+	# ber-HTTPS, penambahan itu akan mengunci pengunjung keluar dari subdomain tersebut.
+	header Strict-Transport-Security "max-age=31536000"
+
 	reverse_proxy 127.0.0.1:3000
 }

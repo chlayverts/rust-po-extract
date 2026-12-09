@@ -51,7 +51,7 @@ yang kini menandai statusnya).
 1. **Bukti human-in-the-loop harus bisa dibuka tanpa asumsi.** Formulir HTML murni bekerja
    walau JavaScript gagal, diblokir penguji, atau peramban di ruang sidang berbeda versi.
    Justru inti penilaian (koreksi field + Approve/Reject) tidak boleh bergantung pada hidrasi.
-2. **CSP tetap ketat.** Server hanya memakai `script-src 'self'`; tidak perlu
+2. **CSP tetap ketat.** Server hanya memakai `script-src 'none'`; tidak perlu
    `'wasm-unsafe-eval'` yang wajib ada agar WebAssembly dapat dikompilasi peramban. Untuk
    aplikasi yang memegang nilai PO, ini pengurangan permukaan serangan yang nyata dan bisa
    dikutip di BAB 6.

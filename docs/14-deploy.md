@@ -185,6 +185,7 @@ sudah cukup dan biayanya di bawah Rp 100 ribu.
 | Lockfile dependensi (`Cargo.lock`) | ✅ ada (302 paket); image dibangun dengan `--locked` |
 | Pemeriksa statis berkas despliegue | ✅ `tools/ci/cek_docker.py`, ikut `make verify-all` |
 | Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses; perlu Redis bila lebih dari satu replika `app` |
+| HSTS (`Strict-Transport-Security`) | ✅ dipasang `deploy/Caddyfile` (max-age 1 tahun, tanpa `includeSubDomains`); aplikasi tidak dapat menambahkannya karena tidak tahu apakah diakses lewat HTTPS |
 | Pemulihan bencana (restore dari cadangan) | ⬜ belum diuji: yang diuji hanya pembuatan cadangan |
 
 Catatan: butir "belum ada `Dockerfile`" di bagian ini sebelumnya benar untuk keadaan

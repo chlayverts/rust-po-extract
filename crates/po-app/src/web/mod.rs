@@ -354,7 +354,7 @@ async fn header_keamanan(req: Request, next: middleware::Next) -> Response {
             h,
             header::CONTENT_SECURITY_POLICY,
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
-             script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; \
+             script-src 'none'; form-action 'self'; frame-ancestors 'none'; \
              base-uri 'none'; object-src 'none'",
         );
     }
@@ -485,7 +485,7 @@ mod tests {
         // Nilai CSP adalah bagian dari kontrak keamanan; perubahan tak sengaja (mis.
         // menambah `*` saat mengejar bug tampilan) harus terlihat di uji, bukan di audit.
         let csp = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
-                   script-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; \
+                   script-src 'none'; form-action 'self'; frame-ancestors 'none'; \
                    base-uri 'none'; object-src 'none'";
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("form-action 'self'"));

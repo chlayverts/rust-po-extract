@@ -11,7 +11,35 @@ mengubah cara pakai.
 
 ## [Unreleased]
 
-_Belum ada perubahan sejak 0.2.0._
+### Security
+
+- **CSP diperketat: `script-src 'none'`.** Sebelumnya `'self' 'unsafe-inline'`, padahal aplikasi
+  ini tidak memuat JavaScript sama sekali — `'unsafe-inline'` mencabut pertahanan termurah
+  terhadap XSS tanpa memberi manfaat apa pun. Uji `csp_tidak_mengizinkan_sumber_luar` ikut
+  diperbarui.
+- **HSTS dipasang reverse proxy.** Aplikasi tidak dapat memasangnya dengan jujur (tidak tahu
+  apakah diakses lewat HTTPS); `deploy/Caddyfile` kini memasang `Strict-Transport-Security`
+  `max-age=31536000` tanpa `includeSubDomains` — subdomain lain mungkin belum ber-HTTPS.
+- **Peringatan saat start** bila `COOKIE_SECURE` tidak disetel padahal `BIND_ADDR` bukan loopback
+  (`config::peringatan_cookie_secure`). Sebelumnya salah setel ini senyap; `secure_flag()` dan
+  peringatan kini membaca satu fungsi yang sama (`auth_mw::secure_aktif`).
+
+### Fixed
+
+- **README menyalahi kenyataan di enam tempat**: jumlah uji, jumlah job CI, angka cakupan +
+  "ambang belum ditetapkan" (padahal 71,5 % memblokir sejak 0.2.0), CSP yang disebut lebih ketat
+  dari aslinya, Leptos 0.6 (aslinya 0.8), dan daftar dokumen 00–17 (aslinya 00–20).
+- **Resep cadangan di README bisa kehilangan data.** `docker compose cp app:/data/app.db`
+  hanya menyalin berkas utama, padahal database berjalan dalam WAL — commit terakhir bisa masih
+  berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
+
+### Added
+
+- **Uji lapisan CLI** (`crates/po-app/tests/cli.rs` + uji parsing di `cli.rs`). Sebelumnya
+  `main.rs`/`cli.rs` bercakupan **0 %**: semua uji menyentuh fungsi pustaka, bukan perintah yang
+  diketik operator. Uji baru menjalankan **biner sungguhan** (`CARGO_BIN_EXE_po-app`) terhadap
+  SQLite sementara: `users` pada database kosong, akun tampil tanpa hash, `reset-password`
+  berhasil/gagal dengan pesan jelas, dan penolakan saat sandi tidak diberikan.
 
 ## [0.2.0] — 2026-12-09
 
