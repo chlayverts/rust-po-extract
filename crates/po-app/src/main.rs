@@ -338,11 +338,9 @@ async fn run_reset_password(
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    println!(
-        "✔ kata sandi disetel ulang: {} (id {})",
-        email.trim().to_lowercase(),
-        hasil.user_id
-    );
+    // `id` sengaja tidak dicetak: email sudah `UNIQUE`, jadi id tidak menambah
+    // informasi apa pun bagi operator — ia hanya menambah satu baris identitas di log.
+    println!("✔ kata sandi disetel ulang untuk {}", email.trim().to_lowercase());
     println!(
         "  sesi lama dicabut: {} — perangkat yang sudah masuk harus masuk lagi",
         hasil.sessions_revoked
