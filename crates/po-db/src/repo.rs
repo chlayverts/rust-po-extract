@@ -1593,17 +1593,13 @@ mod tests {
     async fn jadwalkan_ulang_manual_memberi_satu_kesempatan() {
         let pool = crate::connect_memory().await.expect("db memori");
         let j1 = siapkan_job(&pool).await;
-        assert!(
-            finish_job_gagal(&pool, j1, "gagal 1", true)
-                .await
-                .expect("g1")
-        );
+        assert!(finish_job_gagal(&pool, j1, "gagal 1", true)
+            .await
+            .expect("g1"));
         let j2 = job_baru(&pool).await;
-        assert!(
-            finish_job_gagal(&pool, j2, "gagal 2", true)
-                .await
-                .expect("g2")
-        );
+        assert!(finish_job_gagal(&pool, j2, "gagal 2", true)
+            .await
+            .expect("g2"));
         let j3 = job_baru(&pool).await;
         assert!(
             !finish_job_gagal(&pool, j3, "gagal 3", true)
