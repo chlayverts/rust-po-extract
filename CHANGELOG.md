@@ -13,6 +13,10 @@ mengubah cara pakai.
 
 ### Security
 
+- **Pembaruan darurat `serde` 1.0.229 → 1.0.230.** Versi 1.0.229 (`serde`, `serde_core`,
+  `serde_derive`) di-*yank* di crates.io, sehingga job **RUSTSEC** gagal di semua cabang —
+  termasuk `main`. Watak `deny.toml` tidak dilunakkan: yang berubah hanya versi di `Cargo.lock`,
+  dan checksum arsip barunya dicocokkan dengan arsip crates.io (lihat `serde-1.0.230.crate`).
 - Seluruh `uses:` di workflow kini menunjuk **commit SHA**, bukan tag, beserta komentar versinya.
   Tag dapat dipindahkan pemilik repo action; SHA tidak. Dijaga `make pin` (ikut `verify-all`),
   dengan satu pengecualian tertulis: `dtolnay/rust-toolchain` (nama ref = channel toolchain).
