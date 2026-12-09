@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "eval"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1426,7 +1426,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "po-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1451,7 +1451,7 @@ dependencies = [
 
 [[package]]
 name = "po-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "po-db",
@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "po-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "po-db"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "po-core",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "po-llm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "po-ocr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "leptess",

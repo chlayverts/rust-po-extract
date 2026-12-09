@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: rust-po-extract — JSON API
-  version: 0.1.0
+  version: 0.2.0
   summary: Kontrak mesin-ke-mesin untuk daftar Purchase Order dan tinjauan manusia.
   description: |
     API ini **bukan** API publik. Semua rute kecuali `/api/health` memerlukan cookie sesi
@@ -228,7 +228,7 @@ components:
           examples: ["mock-uji", "gpt-4o-mini"]
         version:
           type: string
-          examples: ["0.1.0"]
+          examples: ["0.2.0"]
 
     Statistik:
       type: object

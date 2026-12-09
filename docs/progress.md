@@ -812,8 +812,8 @@ dan `susun.py` tidak membaca `out/fixture/experiments` sehingga E6b tak pernah s
 
 - **Lisensi**: `LICENSE` (MIT) ditambahkan; `Cargo.toml` kini juga memuat `repository` &
   `homepage`. Sebelumnya lisensi hanya disebut, tidak ada berkasnya.
-- **Riwayat versi**: `CHANGELOG.md` (Keep a Changelog) dengan entri `0.1.0` yang merangkum
-  fitur, perbaikan, dan keamanan — dasar untuk tag/rilis.
+- **Riwayat versi**: `CHANGELOG.md` (Keep a Changelog) dengan entri `0.1.0` dan `0.2.0` yang
+  merangkum fitur, perbaikan, dan keamanan — dasar untuk tag/rilis.
 - **Kontribusi**: `CONTRIBUTING.md`, `pull_request_template.md`, dua template Issue +
   `config.yml`, dan `dependabot.yml` (cargo, spike, pip, actions, docker).
 - **Higiene repo**: `.gitattributes` (LF + binary/diff) dan `.editorconfig`.
@@ -928,3 +928,24 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - Uji untuk biner `perf` ditambahkan (statistik persentil, konsistensi aritmatika dokumen
   contoh) supaya penurunan cakupan tidak "diperbaiki" dengan menurunkan ambang.
 - Klaim jumlah uji di README/progress dikoreksi 389 → 388 sesuai hitungan CI.
+
+## 2026-12-09 — Rilis 0.2.0: kelola akun dari CLI & antrean otomatis
+
+- **Petunjuk login diperbaiki.** Halaman login menyebut `admin@pengadaan.local` sebagai "akun
+  contoh dari `db/seed.sql`" dan menyuruh mengganti "kata sandi contoh"; seed sebenarnya berisi
+  `admin@example.com` dengan hash placeholder yang tidak bisa dipakai masuk. Kejadian nyata saat
+  penyiapan Docker: satu jam dihabiskan mencoba akun yang tidak pernah ada.
+- **CLI akun**: `po-app users` (tanpa hash sandi) dan `po-app reset-password --email …`
+  (mencabut seluruh sesi akun itu). Sebelumnya satu-satunya cara memeriksa akun adalah membuka
+  berkas SQLite dengan alat lain — tidak tersedia di image runtime.
+- **Antrean jelas otomatis.** Halaman `/upload` tidak lagi menyuruh menyalin-tempel perintah
+  `po-app extract …`; worker (`docker compose`) memproses antrean, interval 60 → 10 detik.
+  Daftar PO menampilkan berapa berkas yang belum punya hasil ekstraksi.
+- **Masalah (ditemukan oleh uji baru)**: setiap ekstraksi dulu menambah baris `attachments`;
+  untuk berkas hasil unggahan web, job dipindahkan ke lampiran unggahan sehingga lampiran baru
+  tertinggal tanpa job — dan `pending_uploads` memungutnya lagi tiap putaran worker. Berkas yang
+  sama diekstrak berulang tanpa henti. Diperbaiki: `repo::create_job` memakai ulang lampiran
+  dengan SHA-256 sama.
+- **Masalah (ekosistem)**: `serde` 1.0.229 di-*yank* sehingga job RUSTSEC merah di semua cabang;
+  dinaikkan ke 1.0.230 tanpa melunakkan `deny.toml`.
+- Rilis: tag `v0.2.0` beserta catatan rilis yang merangkum 0.1.0 → 0.2.0.

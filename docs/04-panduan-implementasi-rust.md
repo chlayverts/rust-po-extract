@@ -17,7 +17,7 @@ members = ["crates/po-core", "crates/po-ingest", "crates/po-ocr",
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0"
+version = "0.2.0"
 
 [workspace.dependencies]
 serde      = { version = "1", features = ["derive"] }
