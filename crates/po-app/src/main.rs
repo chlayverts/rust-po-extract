@@ -300,9 +300,11 @@ async fn run_users(cfg: &config::Config) -> Result<()> {
         return Ok(());
     }
 
+    // Label kolom terakhir ditulis di dalam format string: `clippy::print_literal`
+    // menolak literal yang dipasangkan dengan `{}` kosong.
     println!(
-        "{:<4} {:<34} {:<22} {:<10} {:<6} {}",
-        "id", "email", "nama", "peran", "aktif", "dibuat"
+        "{:<4} {:<34} {:<22} {:<10} {:<6} dibuat",
+        "id", "email", "nama", "peran", "aktif"
     );
     println!("{}", "-".repeat(104));
     for u in &daftar {
