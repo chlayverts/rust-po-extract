@@ -64,6 +64,9 @@ pub async fn po_list(
     filter.priority = priority;
 
     let total = po_db::repo::count_pos(&state.db, &filter).await?;
+    // Berapa berkas yang belum punya hasil ekstraksi. Tanpa angka ini, "berkas saya tidak
+    // muncul" tidak bisa dibedakan dari "worker antrean berhenti".
+    let menunggu = po_db::repo::count_pending_uploads(&state.db).await?;
     let rows = po_db::repo::list_pos(&state.db, &filter).await?;
     let pages = if total == 0 {
         1
@@ -77,6 +80,15 @@ pub async fn po_list(
         "<p class=\"sub\">{} dokumen cocok dengan filter.</p></section>",
         total
     ));
+
+    if menunggu > 0 {
+        body.push_str(&format!(
+            "<p class=\"hint\">{} berkas belum punya hasil ekstraksi — worker antrean \
+             memprosesnya otomatis. Bila angka ini tidak berubah, periksa service \
+             <code>worker</code> (<code>docker compose logs --tail=20 worker</code>).</p>",
+            menunggu
+        ));
+    }
 
     // Form filter. Metode GET agar hasil bisa di-bookmark dan dibagikan.
     body.push_str("<form class=\"card filters\" method=\"get\" action=\"/po\">");

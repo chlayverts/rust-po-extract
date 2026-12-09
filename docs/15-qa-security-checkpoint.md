@@ -195,7 +195,7 @@ image yang dijalankan, bukan dari rencana.
 | Berkas | Isi |
 |---|---|
 | `Dockerfile` | Multi-stage: build Rust → runtime Debian slim + Poppler + Tesseract (`ind`+`eng`), user non-root uid 10001, volume `/data`, healthcheck `/healthz`. `db/seed.sql` sengaja tidak ikut |
-| `docker-compose.yml` | `app` (server) + `worker` (loop `extract-queue` 60 dtk, menunggu app sehat), volume `data`, port hanya `127.0.0.1:3000`, `COOKIE_SECURE` bawaan 1 |
+| `docker-compose.yml` | `app` (server) + `worker` (loop `extract-queue` 10 dtk, menunggu app sehat), volume `data`, port hanya `127.0.0.1:3000`, `COOKIE_SECURE` bawaan 1 |
 | `deploy/Caddyfile` | Reverse proxy TLS di host; tidak mendefinisikan ulang header keamanan |
 | `.dockerignore` | Mengecualikan `.env`, `.git`, `target`, `data`, `docs`, `tools` |
 | `tools/ci/cek_docker.py` | 78 aturan statis tanpa Docker; self-test merusak 19 hal dan memastikan semuanya terdeteksi |

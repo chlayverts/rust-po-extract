@@ -842,6 +842,23 @@ pub struct DashboardStats {
 /// Jumlah PO mendesak yang masih menunggu tinjauan — angka yang dipakai dasbor untuk
 /// memutuskan apakah perlu peringatan. Dihitung terpisah dari `list_pos` karena dasbor
 /// menampilkan **seluruh** antrean mendesak, bukan satu halaman.
+/// Jumlah berkas yang sudah diunggah tetapi belum punya job ekstraksi.
+///
+/// Angka ini dipakai halaman daftar PO supaya "kok tidak muncul di daftar" bisa dibedakan
+/// dari "worker-nya mati" — sebelumnya operator hanya punya tebakan.
+pub async fn count_pending_uploads(pool: &SqlitePool) -> Result<i64, DbError> {
+    let row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*)
+           FROM attachments a
+          WHERE NOT EXISTS (
+                SELECT 1 FROM extraction_jobs j WHERE j.attachment_id = a.id
+          )",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0)
+}
+
 pub async fn urgent_waiting(pool: &SqlitePool) -> Result<i64, DbError> {
     let row: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM purchase_orders

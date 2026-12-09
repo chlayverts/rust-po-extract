@@ -80,13 +80,16 @@ impl AppState {
         &self.upload_dir
     }
 
-    /// Petunjuk perintah lanjutan setelah unggah. Dikembalikan sebagai `Option` agar
-    /// halaman tidak menampilkan perintah yang tidak relevan.
-    pub fn pending_queue_hint(&self) -> Option<String> {
-        Some(format!(
-            "po-app extract {}/<berkas>.pdf",
+    /// Perintah manual untuk mengekstrak **satu** berkas di folder unggahan.
+    ///
+    /// Halaman tidak lagi menyajikannya sebagai langkah wajib: di Docker ada service
+    /// `worker` yang memproses antrean sendiri, sehingga perintah ini hanya jalur cadangan
+    /// ketika server dijalankan tanpa worker (`cargo run -p po-app -- serve`).
+    pub fn manual_extract_command(&self) -> String {
+        format!(
+            "po-app extract {}/<berkas>",
             self.upload_dir.trim_end_matches('/')
-        ))
+        )
     }
 }
 

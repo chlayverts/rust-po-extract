@@ -41,6 +41,14 @@ mengubah cara pakai.
 
 ### Changed
 
+- **Antrean unggahan kini jelas otomatis.** Halaman `/upload` dan halaman konfirmasi tidak lagi
+  menyuruh operator menyalin-tempel `po-app extract …` seolah langkah wajib; keduanya menyatakan
+  bahwa service `worker` memproses antrean sendiri, dan perintah manual hanya muncul di
+  `<details>` sebagai jalur cadangan untuk server yang dijalankan tanpa worker. Daftar PO
+  menampilkan berapa berkas yang belum punya hasil ekstraksi
+  (`repo::count_pending_uploads`), sehingga “berkas saya tidak muncul” dapat dibedakan dari
+  “worker-nya berhenti”. Interval worker 60 → 10 detik: satu query SQLite kosong nyaris tanpa
+  biaya, sedangkan menunggu semenit membuat orang mengira sistemnya macet.
 - Proteksi `main` kini memakai ruleset **`proteksi-main`** dengan **0 persetujuan** (sebelumnya
   1). Di repo satu orang, GitHub melarang menyetujui PR sendiri, sehingga syarat 1 persetujuan
   membuat setiap PR mustahil digabung. PR wajib, tujuh check wajib, larangan force-push, dan
