@@ -1128,3 +1128,20 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   karakter.
 - **Selanjutnya**: `#8` uji `router()` in-process; `#9` `/metrics` + request-id; `#10` E1–E4
   provider nyata.
+
+## 2026-12-10 (lanjutan) — `server.rs` akhirnya dijalankan, bukan hanya dikompilasi
+
+- **Celah**: `tests/e2e_web.rs` memakai `tower::oneshot` — cepat dan deterministik, tetapi
+  **tidak** membuka socket. Akibatnya tiga hal di `web/server.rs` tidak pernah dieksekusi:
+  pengikatan `BIND_ADDR`, `into_make_service_with_connect_info`, dan
+  `with_graceful_shutdown`. Yang kedua diam-diam mematikan pembatas login per IP: tanpa
+  `ConnectInfo`, semua klien dianggap `"lokal"`.
+- **Refaktor**: `serve` = `alamat_bind()` + `bind` + `sajikan(listener, app, mati)`. Future
+  "kapan berhenti" disuntikkan, karena Ctrl+C tidak bisa dikirim ke satu tugas di dalam
+  proses uji tanpa mematikan seluruh proses uji.
+- **Uji**: pesan galat `BIND_ADDR` (menyebut nilai salah **dan** contoh yang benar), bentuk
+  alamat sah, dan uji socket sungguhan — `ConnectInfo` berisi `127.0.0.1`, server berhenti
+  setelah sinyal buatan, port tidak lagi menerima koneksi.
+- **Biaya**: fitur tokio `io-util` + `sync` (tanpa crate baru); tidak ada dependensi uji
+  tambahan — klien HTTP-nya ditulis seadanya di berkas uji.
+- **Selanjutnya**: `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata + 30 PO ground truth.
