@@ -49,6 +49,15 @@ mengubah cara pakai.
 
 ### Added
 
+- **`gerbang kualitas (wajib)`**: satu check yang mewakili `aksesibilitas (axe-core)` dan
+  `kinerja p50/p95 (inti domain)`. Ia memeriksa `needs.*.result` dan menolak apa pun selain
+  `success` — termasuk job `skipped`, yang oleh GitHub dianggap lulus saat dipakai sebagai
+  required check. Menandainya wajib cukup satu klik admin di ruleset; token otomasi ditolak
+  `403`, dan itu dicatat apa adanya di `CONTRIBUTING.md` alih-alih diklaim beres.
+- **Anggaran kinerja dibuktikan menggigit**: job kinerja menjalankan harness dengan anggaran
+  negatif dan memastikan keluarannya kode 1. Sebelumnya ambang p95 hanya berupa komentar —
+  tidak ada yang menjaga angka itu tetap bermakna.
+
 - **Fixture bentuk respons penyedia nyata** (`crates/po-llm/tests/fixtures/`). Semua uji
   `po-llm` sebelumnya memakai JSON yang kita tulis sendiri dari bentuk yang kita kira; kalau
   OpenAI menambah medan atau Gemini mengirim `promptFeedback` alih-alih `candidates`, semuanya
