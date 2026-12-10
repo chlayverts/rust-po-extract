@@ -40,7 +40,35 @@ pub struct LoginLimiter {
     jendela: std::time::Duration,
     maks: usize,
     catatan: std::sync::Mutex<std::collections::HashMap<String, Vec<std::time::Instant>>>,
+    /// Jumlah penyisipan sejak penyapuan terakhir.
+    ///
+    /// Penyapuan **tidak** dijalankan setiap kali peta melewati ambang: dengan peta yang penuh
+    /// entri yang masih hidup, pemeriksaan `len() > ambang` bernilai benar terus-menerus dan
+    /// seluruh peta dipindai pada **setiap** percobaan login — biaya O(n) per permintaan yang
+    /// justru bisa dipicu penyerang. Menyapu sekali per `SAPU_SETIAP` sisipan membuat biayanya
+    /// teramortisasi, berapa pun besar petanya.
+    sisip_sejak_sapu: std::sync::atomic::AtomicUsize,
 }
+
+/// Batas jumlah kunci yang disimpan.
+///
+/// Kuncinya adalah `ip|email`: keduanya datang dari permintaan, jadi jumlah kunci sepenuhnya
+/// ditentukan penyerang. Tanpa batas, peta bisa tumbuh sampai kehabisan memori hanya dengan
+/// mengirim banyak email berbeda — dan karena kunci disimpan 15 menit, pertumbuhannya tidak
+/// melambat sendiri.
+const MAKS_KUNCI: usize = 8_192;
+
+/// Penyapuan dilakukan sekali per sekian sisipan (lihat `sisip_sejak_sapu`).
+const SAPU_SETIAP: usize = 512;
+
+/// Panjang maksimum email yang masuk kunci pembatas.
+///
+/// Formulir memasang `maxlength="120"`, tetapi itu hanya berlaku di peramban; permintaan HTTP
+/// bisa membawa email sepanjang apa pun. Tanpa pemotongan di sisi server, satu permintaan
+/// dengan email 100 KB meninggalkan kunci 100 KB di memori selama 15 menit — dan 8.192 kunci
+/// seperti itu berarti ratusan megabita. Email sepanjang ini tidak pernah cocok dengan akun
+/// mana pun, jadi memotongnya tidak mengubah keputusan autentikasi.
+const MAKS_EMAIL_DI_KUNCI: usize = 120;
 
 impl Default for LoginLimiter {
     fn default() -> Self {
@@ -58,7 +86,18 @@ impl LoginLimiter {
             jendela,
             maks,
             catatan: std::sync::Mutex::new(std::collections::HashMap::new()),
+            sisip_sejak_sapu: std::sync::atomic::AtomicUsize::new(0),
         }
+    }
+
+    /// Jumlah kunci yang sedang disimpan.
+    ///
+    /// Dipakai uji untuk membuktikan petanya terbatas, dan nanti oleh `/metrics` (metrik
+    /// sebesar ini yang tidak diukur akan menjadi kebocoran memori yang tidak terlihat).
+    pub fn jumlah_kunci(&self) -> usize {
+        // `map_or`, bukan `map(..).unwrap_or(..)`: clippy menandai bentuk terakhir dan CI
+        // menjalankan clippy dengan `-D warnings`.
+        self.catatan.lock().map_or(0, |p| p.len())
     }
 
     /// Catat satu kegagalan. Mengembalikan `true` bila IP ini sudah melewati batas.
@@ -73,19 +112,27 @@ impl LoginLimiter {
         let Ok(mut peta) = self.catatan.lock() else {
             return false;
         };
-        // Pembersihan oportunistik: tanpa ini, peta tumbuh seumur proses dan setiap
-        // percobaan dari IP baru meninggalkan satu vektor kosong selamanya.
-        if peta.len() > 4_096 {
-            let jendela = self.jendela;
-            peta.retain(|_, v| {
-                v.retain(|t| sekarang.duration_since(*t) < jendela);
-                !v.is_empty()
-            });
+        // Penyapuan teramortisasi + batas keras. Lihat `sisip_sejak_sapu`: memeriksa
+        // `len() > ambang` setiap panggilan akan memindai seluruh peta terus-menerus begitu
+        // isinya penuh entri yang masih hidup — tepat keadaan yang bisa dipicu penyerang.
+        let ke = self
+            .sisip_sejak_sapu
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if ke % SAPU_SETIAP == 0 || peta.len() > MAKS_KUNCI {
+            sapu(&mut peta, sekarang, self.jendela);
         }
         let v = peta.entry(ip.to_string()).or_default();
         v.retain(|t| sekarang.duration_since(*t) < self.jendela);
         v.push(sekarang);
         v.len() > self.maks
+    }
+
+    /// Banyaknya kegagalan tercatat untuk satu kunci (untuk uji penyapuan).
+    #[cfg(test)]
+    fn jumlah_gagal(&self, kunci: &str) -> usize {
+        self.catatan
+            .lock()
+            .map_or(0, |p| p.get(kunci).map_or(0, |v| v.len()))
     }
 
     /// Apakah IP ini sedang diblokir (tanpa menambah hitungan).
@@ -108,6 +155,40 @@ impl LoginLimiter {
         if let Ok(mut peta) = self.catatan.lock() {
             peta.remove(ip);
         }
+    }
+}
+
+/// Buang catatan kedaluwarsa; bila masih terlalu banyak, buang yang paling lama.
+///
+/// Dua tahap, bukan satu: tahap pertama yang murah (kedaluwarsa) menyelesaikan hampir semua
+/// keadaan nyata. Tahap kedua hanya berjalan bila penyerang memang menahan ribuan kunci
+/// **hidup** sekaligus — dan di situ pilihannya cuma membuang yang paling lama atau membiarkan
+/// memori tumbuh tanpa batas. Yang dibuang adalah kegagalan terlama, jadi blokir terbaru (yang
+/// paling relevan untuk keamanan) bertahan.
+fn sapu(
+    peta: &mut std::collections::HashMap<String, Vec<std::time::Instant>>,
+    sekarang: std::time::Instant,
+    jendela: std::time::Duration,
+) {
+    peta.retain(|_, v| {
+        v.retain(|t| sekarang.duration_since(*t) < jendela);
+        !v.is_empty()
+    });
+    if peta.len() <= MAKS_KUNCI {
+        return;
+    }
+    let mut umur: Vec<(std::time::Instant, &str)> = peta
+        .iter()
+        .filter_map(|(k, v)| v.last().map(|t| (*t, k.as_str())))
+        .collect();
+    umur.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let buang: Vec<String> = umur
+        .into_iter()
+        .take(peta.len() - MAKS_KUNCI)
+        .map(|(_, k)| k.to_string())
+        .collect();
+    for k in buang {
+        peta.remove(&k);
     }
 }
 
@@ -180,7 +261,16 @@ fn entri_xff_terakhir(xff: &str) -> Option<String> {
 /// berbeda antar-akun) dan membuka *lockout* yang ditargetkan. Pasangan keduanya tetap
 /// membatasi tebakan per akun tanpa memblokir rekan satu kantor.
 pub fn kunci_pembatas(ip: &str, email: &str) -> String {
-    format!("{ip}|{}", email.trim().to_ascii_lowercase())
+    // Panjang dibatasi di sini, bukan hanya di formulir: `maxlength` hanya berlaku di
+    // peramban, sedangkan kunci ini disimpan di memori selama jendela berlaku.
+    let email: String = email
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .take(MAKS_EMAIL_DI_KUNCI)
+        .collect();
+    let ip: String = ip.chars().take(64).collect();
+    format!("{ip}|{email}")
 }
 
 pub async fn login_form(
@@ -504,6 +594,77 @@ mod tests {
         let _ = l.catat_gagal_pada("10.0.0.3", t0);
         l.lupakan("10.0.0.3");
         assert!(!l.catat_gagal_pada("10.0.0.3", t0 + Duration::from_secs(1)));
+    }
+
+    /// Peta pembatas dibatasi keras. Sebelumnya pembersihan hanya berjalan bila `len() >
+    /// 4.096`, dan yang dibuang hanya entri **kedaluwarsa** — penyerang yang mengirim ribuan
+    /// kunci baru dalam hitungan detik menahan semuanya tetap hidup, sehingga pemindaian
+    /// seluruh peta berjalan pada setiap percobaan login dan memorinya tumbuh tanpa batas.
+    #[test]
+    fn peta_pembatas_tidak_tumbuh_tanpa_batas() {
+        use std::time::{Duration, Instant};
+        let l = LoginLimiter::dengan_batas(Duration::from_secs(600), 10);
+        let t0 = Instant::now();
+
+        // 3× batas: cukup untuk melewati beberapa kali penyapuan.
+        for i in 0..(MAKS_KUNCI * 3) {
+            l.catat_gagal_pada(&format!("kunci-{i}"), t0);
+        }
+
+        // Batas kerasnya `MAKS_KUNCI`; penyapuan berjalan **sebelum** kunci baru disisipkan,
+        // jadi satu kunci bisa lewat sesaat sebelum penyapuan berikutnya.
+        assert!(
+            l.jumlah_kunci() <= MAKS_KUNCI + 1,
+            "peta harus berhenti di batas keras, dapat {}",
+            l.jumlah_kunci()
+        );
+    }
+
+    /// Saat peta penuh entri **hidup**, yang dibuang adalah yang paling lama — blokir terbaru
+    /// (yang paling relevan untuk keamanan) harus bertahan.
+    #[test]
+    fn penyapuan_membuang_kunci_terlama_bukan_terbaru() {
+        use std::time::{Duration, Instant};
+        let l = LoginLimiter::dengan_batas(Duration::from_secs(3_600), 10);
+        let t0 = Instant::now();
+
+        // Isi melewati batas; semuanya masih di dalam jendela (jendela 1 jam), jadi tahap
+        // "buang yang kedaluwarsa" tidak menolong dan tahap kedua yang harus bekerja.
+        // Waktunya dibuat naik satu milidetik per kunci supaya urutan "paling lama" pasti.
+        for i in 0..(MAKS_KUNCI + 1_000) {
+            l.catat_gagal_pada(&format!("lama-{i}"), t0 + Duration::from_millis(i as u64));
+        }
+        // Kegagalan terbaru, setelah semua kunci lama itu.
+        assert!(!l.catat_gagal_pada("terbaru", t0 + Duration::from_secs(60)));
+
+        assert!(
+            l.jumlah_gagal("terbaru") == 1,
+            "kegagalan terbaru tidak boleh ikut terbuang"
+        );
+        assert_eq!(
+            l.jumlah_gagal("lama-0"),
+            0,
+            "kunci paling lama seharusnya dibuang lebih dulu"
+        );
+    }
+
+    /// Kunci pembatas disimpan di memori; panjangnya tidak boleh ditentukan permintaan.
+    /// `maxlength="120"` di formulir hanya berlaku di peramban.
+    #[test]
+    fn kunci_pembatas_panjangnya_terbatas() {
+        let email_panjang = "a".repeat(100_000);
+        let kunci = kunci_pembatas("203.0.113.9", &email_panjang);
+        assert!(
+            kunci.len() <= 64 + 1 + MAKS_EMAIL_DI_KUNCI,
+            "kunci {} karakter, seharusnya <= {}",
+            kunci.len(),
+            64 + 1 + MAKS_EMAIL_DI_KUNCI
+        );
+        // Email normal tidak terpotong, dan besar-kecil huruf tidak membedakan kunci.
+        assert_eq!(
+            kunci_pembatas("203.0.113.9", "  Budi@Contoh.ID "),
+            "203.0.113.9|budi@contoh.id"
+        );
     }
 
     /// Di belakang Caddy semua permintaan datang dari `127.0.0.1`. Tanpa membaca
