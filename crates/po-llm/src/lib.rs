@@ -76,7 +76,9 @@ pub enum LlmError {
     /// Kuota **habis** (bukan sekadar lambat): `insufficient_quota`, tagihan belum dibayar,
     /// atau langganan berakhir. Mencoba ulang hanya menghabiskan waktu worker — berkas lain
     /// di antrean menunggu tanpa alasan.
-    #[error("kuota API habis: {0} — percobaan ulang tidak akan menolong, periksa tagihan/langganan")]
+    #[error(
+        "kuota API habis: {0} — percobaan ulang tidak akan menolong, periksa tagihan/langganan"
+    )]
     Quota(String),
 
     /// Model atau filter penyedia menolak menjawab (refusal OpenAI, `blockReason` Gemini).

@@ -440,11 +440,7 @@ impl LlmProvider for GeminiProvider {
             message: format!("jawaban bukan JSON: {e}"),
         })?;
 
-        parse_gemini_response(
-            &parsed,
-            &self.model,
-            started.elapsed().as_millis() as i64,
-        )
+        parse_gemini_response(&parsed, &self.model, started.elapsed().as_millis() as i64)
     }
 
     async fn extract_image(&self, image: &[u8], _mime: &str) -> Result<ExtractionOutput, LlmError> {
@@ -475,11 +471,7 @@ impl LlmProvider for GeminiProvider {
             message: format!("jawaban bukan JSON: {e}"),
         })?;
 
-        parse_gemini_response(
-            &parsed,
-            &self.model,
-            started.elapsed().as_millis() as i64,
-        )
+        parse_gemini_response(&parsed, &self.model, started.elapsed().as_millis() as i64)
     }
 }
 
@@ -782,7 +774,11 @@ mod tests {
             out.model, "gpt-4o-mini-2024-07-18",
             "model diambil dari jawaban, bukan dari konfigurasi"
         );
-        assert_eq!(out.tokens_used, Some(1538), "total_tokens dipakai apa adanya");
+        assert_eq!(
+            out.tokens_used,
+            Some(1538),
+            "total_tokens dipakai apa adanya"
+        );
         assert_eq!(out.finish_reason.as_deref(), Some("stop"));
         assert!(!out.truncated());
         assert!(out.raw.starts_with("{\"po_number\":\"PO/2026/00123\""));
@@ -881,10 +877,8 @@ mod tests {
     async fn kuota_habis_tidak_dicoba_ulang() {
         use std::sync::atomic::Ordering;
 
-        let (url, hitungan) = server_uji(
-            429,
-            include_str!("../tests/fixtures/openai_429_kuota.json"),
-        );
+        let (url, hitungan) =
+            server_uji(429, include_str!("../tests/fixtures/openai_429_kuota.json"));
         let client = reqwest::Client::new();
         let options = LlmOptions {
             timeout_secs: 5,
@@ -934,10 +928,8 @@ mod tests {
     async fn galat_400_diteruskan_tanpa_percobaan_ulang() {
         use std::sync::atomic::Ordering;
 
-        let (url, hitungan) = server_uji(
-            400,
-            include_str!("../tests/fixtures/gemini_400_kunci.json"),
-        );
+        let (url, hitungan) =
+            server_uji(400, include_str!("../tests/fixtures/gemini_400_kunci.json"));
         let client = reqwest::Client::new();
         let options = LlmOptions {
             timeout_secs: 5,
