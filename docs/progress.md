@@ -1096,3 +1096,18 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - **Masuk** `make verify-all` (check wajib) — tanpa Rust, jadi tidak menambah waktu runner.
 - **Selanjutnya**: `#6` `LoginLimiter` tanpa pembersihan; `#8` uji `router()` in-process;
   `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata.
+
+## 2026-12-10 (lanjutan) — Check wajib yang merah karena cermin apt, bukan karena kode
+
+- **Gejala**: PR #42 tidak bisa digabung karena `cakupan uji (cargo-llvm-cov)` merah. Penyebabnya
+  bukan uji: langkah `Alat pendukung (Poppler)` (`sudo apt-get update && install poppler-utils`)
+  gagal sementara; langkah sesudahnya bahkan tidak dijalankan. Kejadian serupa sudah sekali
+  menimpa `e2e web`.
+- **Perbaikan**: keenam langkah Poppler di `ci.yml` kini (1) **melewati** pemasangan bila
+  `pdftoppm` sudah ada di image runner, dan (2) mencoba ulang tiga kali dengan jeda 10/20/30
+  detik sebelum gagal. Pesan `::warning::` menandai percobaan yang gagal supaya flake tetap
+  terlihat, tidak disembunyikan sebagai sukses.
+- **Kenapa ini penting**: check wajib yang merah karena infrastruktur melatih orang menekan
+  "rerun" tanpa membaca — kebiasaan yang suatu hari akan melewatkan kegagalan sungguhan.
+- **Selanjutnya**: `#6` `LoginLimiter` tanpa pembersihan; `#8` uji `router()` in-process;
+  `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata.
