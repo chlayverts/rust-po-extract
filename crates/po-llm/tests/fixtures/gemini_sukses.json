@@ -1,0 +1,28 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\"po_number\":\"PO/2026/00125\",\"po_date\":\"2026-11-04\",\"supplier\":\"CV Alfa\",\"currency\":\"IDR\",\"items\":[{\"name\":\"Bola lampu LED 12W\",\"qty\":24,\"unit\":\"pcs\",\"unit_price\":38000,\"line_total\":912000}],\"total_amount\":912000}"
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0,
+      "safetyRatings": [
+        { "category": "HARM_CATEGORY_HATE_SPEECH", "probability": "NEGLIGIBLE" },
+        { "category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "NEGLIGIBLE" }
+      ]
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 1387,
+    "candidatesTokenCount": 104,
+    "totalTokenCount": 1491,
+    "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 1387 }]
+  },
+  "modelVersion": "gemini-2.0-flash-001",
+  "responseId": "kJbCZd3wF8iP4-EP7Yy1qAc"
+}

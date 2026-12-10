@@ -80,6 +80,11 @@ dan `OCR_ENGINE=mock` — keputusan yang benar (tanpa API key, tanpa biaya), tet
 pembacaan respons OpenAI/Gemini hanya diuji terhadap fixture. Perubahan format API provider baru
 akan terdeteksi saat dipakai, bukan saat commit.
 
+> **Diperbarui 2026-12-09:** ditutup — `crates/po-llm/tests/fixtures/` berisi bentuk respons
+> dari dokumentasi resmi (termasuk medan yang tidak kita pakai), dan uji HTTP lokal
+> membuktikan kebijakan retry: kuota habis tidak diulang, 429 sementara diulang, 4xx
+> diteruskan apa adanya.
+
 **7. Tidak ada uji beban/konkurensi.** WAL + `busy_timeout 10 s` (`po-db/src/lib.rs:42`) dirancang
 untuk dua proses (web + `extract-queue`) menulis bersamaan, tetapi tidak ada uji yang menjalankan
 dua penulis sungguhan.
