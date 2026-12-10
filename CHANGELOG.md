@@ -49,6 +49,28 @@ mengubah cara pakai.
 
 ### Added
 
+- **Fixture bentuk respons penyedia nyata** (`crates/po-llm/tests/fixtures/`). Semua uji
+  `po-llm` sebelumnya memakai JSON yang kita tulis sendiri dari bentuk yang kita kira; kalau
+  OpenAI menambah medan atau Gemini mengirim `promptFeedback` alih-alih `candidates`, semuanya
+  tetap hijau dan kegagalan baru muncul di server. Fixture kini disalin dari bentuk respons
+  dokumentasi resmi — termasuk medan yang **tidak** kita pakai, karena itulah yang berubah
+  lebih dulu — dan uji HTTP lokal (tanpa jaringan luar, tanpa kunci API) membuktikan kebijakan
+  retry: kuota habis tidak diulang, 429 sementara diulang, 4xx diteruskan apa adanya.
+- Dua jenis kegagalan kini punya nama sendiri: `LlmError::Quota` (kuota habis — percobaan ulang
+  tidak menolong) dan `LlmError::Refused` (model/filter menolak menjawab, beserta alasannya).
+
+### Fixed
+
+- **Kuota habis tidak lagi dicoba ulang.** 429 dengan `insufficient_quota`/billing selalu dicoba
+  ulang 3 kali dengan tidur 1+2+4 detik — tujuh detik per berkas, untuk kegagalan yang pasti
+  berulang, sementara berkas lain di antrean menunggu.
+- **Penolakan model tidak lagi tampil sebagai "jawaban kosong".** OpenAI mengirim `content: null`
+  + `refusal: "…"`; Gemini mengirim `promptFeedback.blockReason` atau `finishReason` tanpa
+  `parts`. Sebelumnya semuanya menjadi `LlmError::Empty`, yang membuat operator menyimpulkan
+  promptnya rusak padahal penyedia yang menolak. Sekarang alasannya ikut disebut.
+- Jalur teks dan gambar Gemini memakai **satu** fungsi parsing (`parse_gemini_response`);
+  sebelumnya dua salinan, dan salinan selalu menyimpang.
+
 - **Uji konkurensi dua penulis** (`crates/po-db/tests/konkurensi.rs`). Klaim arsitektur — "WAL +
   `busy_timeout` 10 detik membuat `app` dan `worker` bisa menulis ke satu file SQLite" — selama
   ini hanya penalaran; tidak satu pun uji menjalankan dua penulis bersamaan. Empat skenario diuji

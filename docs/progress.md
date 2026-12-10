@@ -1040,3 +1040,24 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - **Keputusan**: uji berjalan di `cargo test` (job `build + test`), bukan job terpisah — biayanya
   beberapa detik, dan kegagalannya harus memblokir PR seperti uji lain.
 - **Selanjutnya**: fixture respons provider nyata; aksesibilitas & kinerja dijadikan wajib.
+
+## 2026-12-09 (lanjutan) — Bentuk respons penyedia LLM akhirnya diuji apa adanya
+
+- **Pemicu**: seluruh uji `po-llm` memakai JSON yang kita tulis sendiri, dari bentuk yang kita
+  kira. Kalau OpenAI menambah medan atau Gemini mengirim `promptFeedback` alih-alih `candidates`,
+  semuanya tetap hijau dan kegagalan baru muncul di server — saat dipakai, bukan saat commit.
+- **Dilakukan**:
+  - `crates/po-llm/tests/fixtures/*.json`: bentuk respons dari dokumentasi resmi
+    (`chat.completions` dan `generateContent`), termasuk medan yang tidak kita pakai —
+    `logprobs`, `service_tier`, `system_fingerprint`, `safetyRatings`, `promptTokensDetails`.
+    Justru medan itu yang berubah lebih dulu.
+  - Uji HTTP lokal (server TCP sekali pakai): membuktikan **kebijakan retry**, bukan
+    konektivitas — tanpa jaringan luar dan tanpa kunci API.
+  - Dua galat baru: `LlmError::Quota` (kuota habis, percobaan ulang tidak menolong) dan
+    `LlmError::Refused` (model/filter menolak, beserta alasannya).
+  - `parse_gemini_response` menyatukan jalur teks dan gambar yang sebelumnya dua salinan.
+- **Temuan**: 429 `insufficient_quota` dulu dicoba ulang 3× dengan tidur 1+2+4 detik — tujuh
+  detik per berkas untuk kegagalan yang pasti berulang. Penolakan model (`refusal`,
+  `blockReason`) dulu tampil sebagai "jawaban model kosong", menyesatkan operator.
+- **Selanjutnya**: aksesibilitas & kinerja dijadikan job wajib; `#![forbid(unsafe_code)]`;
+  pembersihan `LoginLimiter`; metrik/request-id.

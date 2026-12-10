@@ -73,6 +73,18 @@ pub enum LlmError {
     #[error("kuota/rate limit tercapai (HTTP {0}); coba lagi beberapa saat")]
     RateLimited(u16),
 
+    /// Kuota **habis** (bukan sekadar lambat): `insufficient_quota`, tagihan belum dibayar,
+    /// atau langganan berakhir. Mencoba ulang hanya menghabiskan waktu worker — berkas lain
+    /// di antrean menunggu tanpa alasan.
+    #[error("kuota API habis: {0} — percobaan ulang tidak akan menolong, periksa tagihan/langganan")]
+    Quota(String),
+
+    /// Model atau filter penyedia menolak menjawab (refusal OpenAI, `blockReason` Gemini).
+    /// Ini bukan galat jaringan dan bukan bug kita; operator perlu tahu **apa** yang menolak
+    /// supaya bisa memutuskan: lewati berkas, atau buang kolom yang memicu penolakan.
+    #[error("penyedia menolak menjawab: {0}")]
+    Refused(String),
+
     #[error("permintaan ditolak penyedia (HTTP {status}): {message}")]
     BadRequest { status: u16, message: String },
 

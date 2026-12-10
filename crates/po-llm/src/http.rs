@@ -211,6 +211,11 @@ where
             200..=299 => return Ok((status, text)),
             401 | 403 => return Err(LlmError::Auth),
             429 | 500..=599 => {
+                // Kuota habis bukan gangguan sesaat: 429 yang sama akan datang lagi
+                // setelah tidur 1+2+4 detik, sementara berkas lain di antrean menunggu.
+                if status == 429 && kuota_habis(&text) {
+                    return Err(LlmError::Quota(truncate(&text, 240)));
+                }
                 if attempt >= options.max_retries {
                     if status == 429 {
                         return Err(LlmError::RateLimited(429));
@@ -271,6 +276,16 @@ fn parse_openai_response(
     model_fallback: &str,
     latency_ms: i64,
 ) -> Result<ExtractionOutput, LlmError> {
+    // Penolakan model datang sebagai `content: null` + `refusal: "..."`. Tanpa cabang ini,
+    // operator hanya melihat "jawaban model kosong" dan menyimpulkan promptnya rusak —
+    // padahal modelnya memang menolak, dan itu keputusan yang berbeda.
+    if let Some(tolak) = parsed["choices"][0]["message"]["refusal"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Err(LlmError::Refused(truncate(tolak, 300)));
+    }
+
     let content = parsed["choices"][0]["message"]["content"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
@@ -425,24 +440,11 @@ impl LlmProvider for GeminiProvider {
             message: format!("jawaban bukan JSON: {e}"),
         })?;
 
-        let content = parsed["candidates"][0]["content"]["parts"][0]["text"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or(LlmError::Empty)?;
-
-        let finish_reason = parsed["candidates"][0]["finishReason"]
-            .as_str()
-            .map(str::to_string);
-
-        Ok(ExtractionOutput {
-            raw: crate::strip_code_fence(content).to_string(),
-            model: self.model.clone(),
-            provider: "gemini".to_string(),
-            // Gemini tidak selalu mengirim usage; `totalTokenCount` opsional.
-            tokens_used: parsed["usageMetadata"]["totalTokenCount"].as_i64(),
-            latency_ms: started.elapsed().as_millis() as i64,
-            finish_reason,
-        })
+        parse_gemini_response(
+            &parsed,
+            &self.model,
+            started.elapsed().as_millis() as i64,
+        )
     }
 
     async fn extract_image(&self, image: &[u8], _mime: &str) -> Result<ExtractionOutput, LlmError> {
@@ -473,22 +475,79 @@ impl LlmProvider for GeminiProvider {
             message: format!("jawaban bukan JSON: {e}"),
         })?;
 
-        let content = parsed["candidates"][0]["content"]["parts"][0]["text"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or(LlmError::Empty)?;
-
-        Ok(ExtractionOutput {
-            raw: crate::strip_code_fence(content).to_string(),
-            model: self.model.clone(),
-            provider: "gemini".to_string(),
-            tokens_used: parsed["usageMetadata"]["totalTokenCount"].as_i64(),
-            latency_ms: started.elapsed().as_millis() as i64,
-            finish_reason: parsed["candidates"][0]["finishReason"]
-                .as_str()
-                .map(str::to_string),
-        })
+        parse_gemini_response(
+            &parsed,
+            &self.model,
+            started.elapsed().as_millis() as i64,
+        )
     }
+}
+
+/// Ambil isi jawaban dari bentuk `generateContent` Gemini.
+///
+/// Dipakai jalur teks **dan** gambar: dua salinan sebelumnya, dan salinan selalu menyimpang.
+/// Yang ditangani di sini bukan hanya "teks ada atau tidak", tetapi juga dua sebab penolakan
+/// yang dikirim penyedia tanpa teks sama sekali:
+///
+/// - `promptFeedback.blockReason` — permintaan diblokir sebelum model dijalankan;
+/// - `candidates[0].finishReason` (`SAFETY`, `RECITATION`, `MAX_TOKENS`, …) tanpa `parts`.
+///
+/// Keduanya dulu tampil sebagai "jawaban model kosong", yang menyesatkan: prompt tidak salah,
+/// penyedia yang menolak.
+fn parse_gemini_response(
+    parsed: &Value,
+    model_fallback: &str,
+    latency_ms: i64,
+) -> Result<ExtractionOutput, LlmError> {
+    if let Some(alasan) = parsed["promptFeedback"]["blockReason"].as_str() {
+        return Err(LlmError::Refused(format!(
+            "permintaan diblokir filter penyedia ({alasan})"
+        )));
+    }
+
+    let kandidat = &parsed["candidates"][0];
+    let finish_reason = kandidat["finishReason"].as_str().map(str::to_string);
+
+    let content = match kandidat["content"]["parts"][0]["text"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(c) => c,
+        None => {
+            return match finish_reason.as_deref() {
+                Some(alasan) => Err(LlmError::Refused(format!(
+                    "kandidat dihentikan penyedia ({alasan}) tanpa teks"
+                ))),
+                None => Err(LlmError::Empty),
+            }
+        }
+    };
+
+    Ok(ExtractionOutput {
+        raw: crate::strip_code_fence(content).to_string(),
+        model: parsed["modelVersion"]
+            .as_str()
+            .unwrap_or(model_fallback)
+            .to_string(),
+        provider: "gemini".to_string(),
+        // Gemini tidak selalu mengirim usage; `totalTokenCount` opsional.
+        tokens_used: parsed["usageMetadata"]["totalTokenCount"].as_i64(),
+        latency_ms,
+        finish_reason,
+    })
+}
+
+/// Apakah 429 ini berarti **kuota habis**, bukan sedang sibuk?
+///
+/// OpenAI memakai `insufficient_quota` / "exceeded your current quota"; Gemini memakai
+/// `RESOURCE_EXHAUSTED` yang bisa berarti rate limit per menit (masih layak dicoba ulang)
+/// atau kuota harian habis. Karena itu hanya penanda yang jelas permanen yang dikenali —
+/// menebak terlalu jauh akan mematikan percobaan ulang yang sebenarnya berguna.
+fn kuota_habis(body: &str) -> bool {
+    let b = body.to_lowercase();
+    b.contains("insufficient_quota")
+        || b.contains("exceeded your current quota")
+        || b.contains("billing")
 }
 
 fn truncate(s: &str, limit: usize) -> String {
@@ -690,6 +749,214 @@ mod tests {
         };
         let hasil = send_with_retry(&options, || client.post("http://127.0.0.1:1/uji")).await;
         assert!(matches!(hasil, Err(LlmError::Network(_))));
+    }
+
+    // -------------------------------------------------- fixture respons penyedia nyata
+    //
+    // Semua uji `po-llm` sebelumnya memakai JSON yang **kita** tulis sendiri, dari bentuk
+    // yang **kita** kira. Kalau OpenAI menambah/mengubah medan, atau Gemini mengirim
+    // `promptFeedback` alih-alih `candidates`, semuanya tetap hijau dan kegagalannya baru
+    // muncul di VPS. Berkas di `tests/fixtures/` disalin dari bentuk respons dokumentasi
+    // resmi (chat.completions dan generateContent), termasuk medan yang tidak kita pakai —
+    // justru medan itulah yang berubah lebih dulu.
+
+    fn fixture(nama: &str) -> Value {
+        // `include_str!` membuat berkas fixture ikut dikompilasi: uji tidak bisa "lulus"
+        // karena berkasnya hilang saat dijalankan di runner lain.
+        serde_json::from_str(match nama {
+            "openai_sukses" => include_str!("../tests/fixtures/openai_sukses.json"),
+            "openai_terpotong" => include_str!("../tests/fixtures/openai_terpotong.json"),
+            "openai_menolak" => include_str!("../tests/fixtures/openai_menolak.json"),
+            "gemini_sukses" => include_str!("../tests/fixtures/gemini_sukses.json"),
+            "gemini_diblokir" => include_str!("../tests/fixtures/gemini_diblokir.json"),
+            lain => panic!("fixture tidak dikenal: {lain}"),
+        })
+        .expect("fixture harus JSON valid")
+    }
+
+    #[test]
+    fn fixture_openai_sukses_terbaca_utuh() {
+        let out = parse_openai_response(fixture("openai_sukses"), "openai", "gpt-4o-mini", 7)
+            .expect("respons sukses harus terbaca");
+        assert_eq!(
+            out.model, "gpt-4o-mini-2024-07-18",
+            "model diambil dari jawaban, bukan dari konfigurasi"
+        );
+        assert_eq!(out.tokens_used, Some(1538), "total_tokens dipakai apa adanya");
+        assert_eq!(out.finish_reason.as_deref(), Some("stop"));
+        assert!(!out.truncated());
+        assert!(out.raw.starts_with("{\"po_number\":\"PO/2026/00123\""));
+        assert_eq!(out.latency_ms, 7);
+    }
+
+    #[test]
+    fn fixture_openai_terpotong_ditandai_bukan_diam_diam() {
+        let out = parse_openai_response(fixture("openai_terpotong"), "openai", "m", 1)
+            .expect("terpotong tetap menghasilkan keluaran");
+        assert_eq!(out.finish_reason.as_deref(), Some("length"));
+        assert!(
+            out.truncated(),
+            "jawaban terpotong harus terlihat oleh pemanggil, bukan dianggap JSON rusak saja"
+        );
+    }
+
+    #[test]
+    fn fixture_openai_menolak_menyebut_alasan_penolakan() {
+        let err = parse_openai_response(fixture("openai_menolak"), "openai", "m", 1)
+            .expect_err("penolakan model harus menjadi galat");
+        match err {
+            LlmError::Refused(pesan) => assert!(
+                pesan.contains("tidak dapat membantu"),
+                "pesan harus memuat penolakan aslinya: {pesan}"
+            ),
+            lain => panic!("harus Refused, dapat {lain}"),
+        }
+    }
+
+    #[test]
+    fn fixture_gemini_sukses_terbaca_utuh() {
+        let out = parse_gemini_response(&fixture("gemini_sukses"), "gemini-2.0-flash", 3)
+            .expect("respons sukses harus terbaca");
+        assert_eq!(out.model, "gemini-2.0-flash-001", "modelVersion diutamakan");
+        assert_eq!(out.tokens_used, Some(1491));
+        assert_eq!(out.finish_reason.as_deref(), Some("STOP"));
+    }
+
+    #[test]
+    fn fixture_gemini_diblokir_menyebut_alasannya() {
+        let err = parse_gemini_response(&fixture("gemini_diblokir"), "gemini-2.0-flash", 3)
+            .expect_err("permintaan yang diblokir tidak boleh dianggap sukses");
+        match err {
+            LlmError::Refused(pesan) => assert!(
+                pesan.contains("SAFETY"),
+                "alasan pemblokiran harus disebut: {pesan}"
+            ),
+            lain => panic!("harus Refused, dapat {lain}"),
+        }
+    }
+
+    /// Server HTTP sekali pakai: menjawab satu status + body tetap, dan menghitung
+    /// permintaan yang datang. Dipakai untuk membuktikan **kebijakan retry**, bukan
+    /// konektivitas — tanpa jaringan luar dan tanpa kunci API.
+    fn server_uji(
+        status: u16,
+        body: &'static str,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let hitungan = Arc::new(AtomicUsize::new(0));
+        let pencatat = Arc::clone(&hitungan);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port uji");
+        let addr = listener.local_addr().expect("alamat uji");
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let mut sock = match sock {
+                    Ok(s) => s,
+                    Err(_) => break,
+                };
+                // Baca sampai klien selesai mengirim. Body permintaan (prompt PO) bisa
+                // lebih besar dari satu buffer; menutup soket dengan sisa data yang belum
+                // dibaca membuat klien menerima RST, bukan jawaban — dan uji ini jadi flaky.
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(100)));
+                let mut buf = [0u8; 4096];
+                while matches!(sock.read(&mut buf), Ok(n) if n > 0) {}
+                pencatat.fetch_add(1, Ordering::SeqCst);
+                let jawab = format!(
+                    "HTTP/1.1 {status} Uji\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(jawab.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        (format!("http://{addr}/uji"), hitungan)
+    }
+
+    /// Kuota habis bukan gangguan sesaat. Sebelum ini, 429 selalu dicoba ulang 3 kali
+    /// dengan tidur 1+2+4 detik — 7 detik per berkas, untuk kegagalan yang pasti berulang.
+    #[tokio::test]
+    async fn kuota_habis_tidak_dicoba_ulang() {
+        use std::sync::atomic::Ordering;
+
+        let (url, hitungan) = server_uji(
+            429,
+            include_str!("../tests/fixtures/openai_429_kuota.json"),
+        );
+        let client = reqwest::Client::new();
+        let options = LlmOptions {
+            timeout_secs: 5,
+            max_retries: 3,
+            ..LlmOptions::default()
+        };
+        let hasil = send_with_retry(&options, || client.post(&url)).await;
+        let err = hasil.expect_err("kuota habis harus menjadi galat");
+        assert!(matches!(&err, LlmError::Quota(_)), "dapat {err}");
+        assert_eq!(
+            hitungan.load(Ordering::SeqCst),
+            1,
+            "kuota habis tidak boleh dicoba ulang"
+        );
+    }
+
+    /// 429 biasa (rate limit sementara) **tetap** dicoba ulang: perbaikannya tidak boleh
+    /// ikut mematikan perilaku yang berguna.
+    #[tokio::test]
+    async fn rate_limit_sementara_tetap_dicoba_ulang() {
+        use std::sync::atomic::Ordering;
+
+        let (url, hitungan) = server_uji(
+            429,
+            r#"{"error":{"message":"Rate limit reached for gpt-4o-mini","type":"requests","code":"rate_limit_exceeded"}}"#,
+        );
+        let client = reqwest::Client::new();
+        let options = LlmOptions {
+            timeout_secs: 5,
+            max_retries: 1,
+            ..LlmOptions::default()
+        };
+        let hasil = send_with_retry(&options, || client.post(&url)).await;
+        assert!(
+            matches!(&hasil, Err(LlmError::RateLimited(429))),
+            "harus menjadi RateLimited, dapat {hasil:?}"
+        );
+        assert_eq!(
+            hitungan.load(Ordering::SeqCst),
+            2,
+            "rate limit sementara harus dicoba ulang sekali"
+        );
+    }
+
+    /// Galat 4xx (mis. API key tidak valid) diteruskan apa adanya dan **tidak** dicoba ulang.
+    #[tokio::test]
+    async fn galat_400_diteruskan_tanpa_percobaan_ulang() {
+        use std::sync::atomic::Ordering;
+
+        let (url, hitungan) = server_uji(
+            400,
+            include_str!("../tests/fixtures/gemini_400_kunci.json"),
+        );
+        let client = reqwest::Client::new();
+        let options = LlmOptions {
+            timeout_secs: 5,
+            max_retries: 3,
+            ..LlmOptions::default()
+        };
+        let (status, body) = send_with_retry(&options, || client.post(&url))
+            .await
+            .expect("400 bukan galat jaringan");
+        assert_eq!(status, 400);
+        assert!(
+            body.contains("INVALID_ARGUMENT"),
+            "body penyedia harus diteruskan utuh: {body}"
+        );
+        assert_eq!(
+            hitungan.load(Ordering::SeqCst),
+            1,
+            "galat 4xx tidak boleh dicoba ulang"
+        );
     }
 
     #[test]

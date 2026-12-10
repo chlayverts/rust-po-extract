@@ -1,0 +1,19 @@
+{
+  "id": "chatcmpl-B9v3kQ2m8sT1rW4xY6zA0bC3dE5fG7j",
+  "object": "chat.completion",
+  "created": 1765000002,
+  "model": "gpt-4o-mini-2024-07-18",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "refusal": "Saya tidak dapat membantu mengekstrak dokumen yang memuat data pribadi tanpa izin."
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": { "prompt_tokens": 1420, "completion_tokens": 24, "total_tokens": 1444 }
+}
