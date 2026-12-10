@@ -1162,3 +1162,23 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   unik & sah sebagai header, middleware menghitung 2xx/4xx/5xx) dan 2 uji e2e (`/metrics` 200
   tanpa sesi + `x-request-id` unik; pemblokiran login terlihat di metrik).
 - **Selanjutnya**: `#10` E1–E4 provider nyata + 30 PO ground truth.
+
+## 2026-12-10 (lanjutan) — #10: yang bisa dikerjakan tanpa kunci API dan tanpa anotator
+
+- **Kenyataan yang harus ditulis**: E1–E4 "provider nyata" butuh kunci API (tidak ada di sandbox
+  ini dan tidak boleh dipalsukan), dan "30 PO ground truth" adalah **kerja manusia** — dokumen
+  komersial yang dianonimkan lalu diisi manual, sengaja tidak di-commit. Keduanya tidak bisa
+  diselesaikan dari sini, jadi tidak diklaim selesai.
+- **Yang dikerjakan**: alat yang membuat sisanya terukur —
+  `tools/eval/cek_ground_truth.py` (`make eval-siap`, `make eval-kesepakatan`).
+  - menolak ground truth yang "JSON sah tetapi salah": uang float, tanggal non-ISO,
+    `confidence` tersalin dari keluaran sistem, `po_number` duplikat;
+  - melaporkan kesiapan E1–E4 baris per baris (dokumen vs sasaran 30, pasangan anotasi, kunci
+    API, dataset sintetis) sehingga yang tersisa adalah daftar pekerjaan, bukan tebakan;
+  - menghitung kesepakatan antar-anotator + Cohen's kappa, aturan yang sudah ditulis di
+    `docs/06` tetapi belum punya alat.
+- **Uji**: self-test membangun pohon ground truth palsu (sehat, float, tanggal salah,
+  `confidence`, duplikat) dan pasangan anotasi (sepakat penuh → κ=1; setengah → 50%, κ=0;
+  konstan → κ tak terdefinisi). Masuk `make verify-all`.
+- **Sisa pekerjaan #10 (manusia/lingkungan)**: anonimkan ±30 PO nyata, isi `expected.json`,
+  anotasi kedua untuk 5 dokumen, lalu jalankan E1–E4 dengan kunci API sungguhan.

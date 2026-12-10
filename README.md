@@ -387,6 +387,7 @@ rust-po-extract/
 | `cargo test --workspace` | **408 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
 | `make atribut-crate` | setiap akar crate (`lib`, `main`, `bin/*`) memasang `#![forbid(unsafe_code)]` | ❌ |
+| `make eval-siap` | ground truth layak pakai (skema, uang integer, tanggal ISO, nomor unik) + kesiapan E1–E4 | ❌ |
 | `make api-validate` | `api/openapi.yaml` sah **dan** cocok dengan rute `/api/*` yang terpasang | ❌ |
 | `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |
 | `cargo run -p eval -- --provider mock` | metrik akurasi E1 per field (tanpa API key) | ✅ |

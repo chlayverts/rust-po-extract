@@ -39,10 +39,12 @@ mengubah cara pakai.
      email 100 KB dulu meninggalkan kunci 100 KB.
 
 - **Langkah pemasangan Poppler di CI tidak lagi gagal karena cermin apt.** `sudo apt-get
-  update && install poppler-utils` dijalankan apa adanya di enam job; dua kali sesi ini langkah
+  update && install poppler-utils` dijalankan apa adanya di enam job; tiga kali sesi ini langkah
   itu gagal sementara (bukan karena kode) dan menahan PR karena ia bagian dari check wajib —
-  `e2e web` sekali, `cakupan uji` sekali. Sekarang: lewati bila `pdftoppm` sudah ada di image
-  runner, dan coba ulang tiga kali dengan jeda sebelum menyerah.
+  `e2e web`, `cakupan uji`, lalu `build + test` & `tangkapan layar` sekaligus. Sekarang: lewati
+  bila `pdftoppm` sudah ada di image runner, coba **pasang tanpa `update`** lebih dulu (kalau
+  yang bermasalah hanya indeks paket), baru menyegarkan indeks, dengan `Acquire::Retries=3` dan
+  lima percobaan berjeda sebelum menyerah.
 
 - **Transaksi tulis memakai `BEGIN IMMEDIATE`** (`po_db::transaksi_tulis`). Uji konkurensi
   menemukan cacat nyata: `pool.begin()` memakai `BEGIN DEFERRED`, dan transaksi yang sudah
@@ -66,6 +68,18 @@ mengubah cara pakai.
   berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
 
 ### Added
+
+- **`make eval-siap` / `make eval-kesepakatan`** (`tools/eval/cek_ground_truth.py`). Ground
+  truth yang salah akan tampil sebagai mesin yang buruk: `total_amount` berupa float, tanggal
+  `02/11/2026`, atau `confidence` yang ikut tersalin dari keluaran sistem semuanya tetap "JSON
+  sah", jadi pemeriksaan *parse* tidak menangkapnya. Pemeriksa ini menolak ketiganya, memeriksa
+  `po_number` unik antar dokumen, kategori & anotator di `notes.md`, lalu melaporkan kesiapan
+  E1–E4 (jumlah dokumen vs sasaran 30, pasangan anotasi, kunci API, dataset sintetis).
+  `--kesepakatan` menghitung persentase kesepakatan **dan Cohen's kappa** untuk pasangan
+  `expected.json` + `expected.<inisial>.json` — aturan "5 dokumen dianotasi dua orang" di
+  `docs/06` §1 kini bisa dijalankan, bukan hanya ditulis.
+  Self-test-nya masuk `make verify-all`; pemeriksaan dokumennya sendiri tidak, karena
+  `data/ground_truth/` berisi data komersial yang tidak di-commit.
 
 - **`GET /metrics`** — eksposisi teks format Prometheus: jumlah permintaan per kelas status
   (`2xx`…`5xx`, tanpa kode per rute agar kardinalitasnya terkendali), umur proses, jumlah

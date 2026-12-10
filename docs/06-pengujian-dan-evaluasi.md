@@ -25,6 +25,15 @@ data/ground_truth/PO-001/
 Aturan anotasi: 2 orang mengisi 5 dokumen yang sama → hitung kesepakatan (inter-annotator);
 catat di metodologi bahwa ground truth diverifikasi, bukan asal ketik satu orang.
 
+> **Diperbarui 2026-12-10:** dua aturan itu kini punya alatnya.
+> `make eval-siap` (`tools/eval/cek_ground_truth.py`) memeriksa berkas wajib, skema
+> `RawExtraction`, uang harus **integer**, tanggal **ISO-8601**, tidak boleh ada `confidence`,
+> `po_number` unik antar dokumen, serta kategori/anotator di `notes.md` — lalu melaporkan
+> kesiapan E1–E4 (jumlah dokumen, pasangan anotasi, kunci API, dataset sintetis).
+> `make eval-kesepakatan` menghitung **persentase kesepakatan dan Cohen's kappa** untuk pasangan
+> `expected.json` + `expected.<inisial>.json`. Alasannya sederhana: "JSON valid" bukan jaminan
+> jawabannya benar, dan ground truth yang salah akan tampil sebagai mesin yang buruk.
+
 ## 2. Eksperimen yang Harus Ada (agar BAB 5 kuat)
 
 | No | Variabel yang diuji | Pembanding | Yang diukur |
