@@ -26,6 +26,12 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Langkah pemasangan Poppler di CI tidak lagi gagal karena cermin apt.** `sudo apt-get
+  update && install poppler-utils` dijalankan apa adanya di enam job; dua kali sesi ini langkah
+  itu gagal sementara (bukan karena kode) dan menahan PR karena ia bagian dari check wajib —
+  `e2e web` sekali, `cakupan uji` sekali. Sekarang: lewati bila `pdftoppm` sudah ada di image
+  runner, dan coba ulang tiga kali dengan jeda sebelum menyerah.
+
 - **Transaksi tulis memakai `BEGIN IMMEDIATE`** (`po_db::transaksi_tulis`). Uji konkurensi
   menemukan cacat nyata: `pool.begin()` memakai `BEGIN DEFERRED`, dan transaksi yang sudah
   membaca lalu ingin menulis harus naik dari snapshot baca ke kunci tulis — di titik itu SQLite

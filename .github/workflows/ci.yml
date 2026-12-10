@@ -64,7 +64,25 @@ jobs:
       # karena kodenya salah. Di laptop pengguna alat yang sama dipasang lewat apt/brew
       # (lihat docs/07). Tesseract tetap TIDAK dipasang: uji memakai OCR mock.
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
       # yang memerlukannya harus melewati diri sendiri (`po_ocr::tesseract::available`).
@@ -364,7 +382,25 @@ jobs:
       # tanpa peramban oleh `make verify-all` → `aksesibilitas.py --self-test`. Tidak diulang
       # di sini: uji yang sama dua kali tidak menambah bukti, hanya menambah waktu runner.
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       - name: Chromium headless + axe-core
         run: |
@@ -687,7 +723,25 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       - name: Bangun biner po-app
         run: cargo build -p po-app --bin po-app
@@ -811,7 +865,25 @@ jobs:
       # text layer PDF (dokumen digital). Dokumen scan otomatis dilewati, dan itu
       # dicatat di manifest sebagai peringatan — bukan disembunyikan.
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -904,7 +976,25 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       - name: Chromium headless (Playwright, tanpa Node project)
         run: |
@@ -1001,7 +1091,25 @@ jobs:
       # Prasyarat sama dengan job `build + test`: uji jalur PDF memerlukan Poppler.
       # Tanpa ini, pengukuran cakupan gagal karena alatnya tidak ada, bukan karena kodenya.
       - name: Alat pendukung (Poppler)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
+          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
+          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
+          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          if command -v pdftoppm >/dev/null 2>&1; then
+            echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+              echo "poppler terpasang pada percobaan $i"
+              exit 0
+            fi
+            echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
+            sleep $((i * 10))
+          done
+          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          exit 1
 
       - name: Jalankan seluruh uji sambil mengukur cakupan
         run: |
