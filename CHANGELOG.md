@@ -41,6 +41,15 @@ mengubah cara pakai.
 
 ### Added
 
+- **Uji konkurensi dua penulis** (`crates/po-db/tests/konkurensi.rs`). Klaim arsitektur — "WAL +
+  `busy_timeout` 10 detik membuat `app` dan `worker` bisa menulis ke satu file SQLite" — selama
+  ini hanya penalaran; tidak satu pun uji menjalankan dua penulis bersamaan. Empat skenario diuji
+  dengan dua pool terpisah (SQLite mengunci di tingkat berkas, bukan proses): penulisan
+  autocommit, transaksi tulis, transaksi **baca-lalu-tulis** (bentuk `repo::create_job`, yang
+  paling rawan karena harus naik dari snapshot baca ke kunci tulis), dan pembaca yang tetap
+  berjalan saat penulis aktif. Tidak ada `SQLITE_BUSY`, tidak ada baris hilang atau transaksi
+  setengah jadi.
+
 - **Job ekstraksi yang gagal kini dicoba ulang.** Sebelumnya kegagalan bersifat final:
   `pending_uploads` hanya memilih lampiran yang belum punya job, dan `finish_job(..., 'failed')`
   membuat job permanen. Kegagalan sesaat — LLM menjawab 503 setelah retry internalnya habis —

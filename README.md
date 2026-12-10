@@ -466,6 +466,7 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | Pipeline OCR→LLM→validasi→skor + antrean | ✅ |
 | Web: SSR, sesi, RBAC, CSRF, pembatas login, review HITL | ✅ uji e2e |
 | CLI: `users`, `reset-password`, `create-user`, parsing argumen | ✅ biner sungguhan ([`tests/cli.rs`](crates/po-app/tests/cli.rs)) — `main.rs` 0 % → 28 %, `cli.rs` 0 % → 40 % cakupan |
+| Konkurensi dua penulis (web + worker, satu file SQLite) | ✅ `crates/po-db/tests/konkurensi.rs`: autocommit, transaksi tulis, dan pola `create_job` (baca-lalu-tulis) — 0 `SQLITE_BUSY`, 0 baris hilang |
 | `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
 | Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
 | Kebijakan lisensi dependensi (`cargo-deny`) + kontrak API (`openapi.yaml`) | ✅ tertaut ke CI |

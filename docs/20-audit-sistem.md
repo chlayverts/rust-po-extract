@@ -84,6 +84,10 @@ akan terdeteksi saat dipakai, bukan saat commit.
 untuk dua proses (web + `extract-queue`) menulis bersamaan, tetapi tidak ada uji yang menjalankan
 dua penulis sungguhan.
 
+> **Diperbarui 2026-12-09:** temuan ini sudah ditutup — `crates/po-db/tests/konkurensi.rs`
+> menjalankan dua penulis bersamaan dalam empat skenario (lihat §7). Teks aslinya dibiarkan utuh
+> karena dokumen ini bukti bertanggal.
+
 **8. `eval/src/main.rs` cakupan 41,48 %** — terendah di repo. Ironisnya, biner inilah yang
 menghasilkan angka BAB 5, jadi kesalahan di sana paling mahal.
 
@@ -172,8 +176,10 @@ minggu membuatnya tidak dapat dipercaya sebagai bukti. Yang berubah dicatat di s
 | HSTS | tidak ada, juga tidak di Caddy | **`deploy/Caddyfile`, `max-age=31536000`** | `deploy/Caddyfile` |
 | `COOKIE_SECURE` kosong | senyap | **peringatan saat `serve`** bila bind non-loopback | `config::peringatan_cookie_secure` |
 | Resep cadangan README | `compose cp app.db` (bocor WAL) | `stop` + `tar` seluruh volume | `README.md`, `docs/14` |
+| Uji konkurensi dua penulis | tidak ada | **4 uji** di `crates/po-db/tests/konkurensi.rs` | job `build + test` |
 
-Yang **tetap** ada di §5 dan belum dikerjakan: backup terjadwal + uji *restore*, aksesibilitas
-dan kinerja sebagai job wajib, uji konkurensi dua penulis, dan fixture respons provider nyata.
+Yang **tetap** ada di §5 dan belum dikerjakan: aksesibilitas dan kinerja sebagai job wajib,
+serta fixture respons provider nyata. Backup + uji *restore* (PR #34) dan uji konkurensi dua
+penulis (PR berikutnya) sudah ditutup sejak audit ini ditulis.
 Celah `main.rs`/`cli.rs` yang tadinya 0 % sudah ditutup — itulah satu-satunya temuan P0 §3 yang
 hilang dari daftar ini.

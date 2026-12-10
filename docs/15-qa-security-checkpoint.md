@@ -111,7 +111,8 @@ Ini penting dicatat supaya audit berikutnya tidak mengulang pekerjaan yang sama.
 - **Kebocoran galat**: `WebError::Internal` tidak menampilkan detail internal ke pengguna.
 - **`parse_rupiah("100.000")` = 100000** — ini **perilaku yang diinginkan** (titik + 3 digit
   = pemisah ribuan, konvensi Indonesia) dan diuji; bukan bug.
-- **Penguncian SQLite**: `busy_timeout` 10 dtk + 5 koneksi → risiko `database is locked` rendah.
+- **Penguncian SQLite**: `busy_timeout` 10 dtk + 5 koneksi → risiko `database is locked` rendah,
+  dan **dibuktikan** `crates/po-db/tests/konkurensi.rs` (dua penulis, empat skenario, 0 galat).
 - **Image produksi**: tidak ada rahasia literal di `ENV`/`ARG` (aturan D14), `db/seed.sql`
   tidak ikut (D7 — dibuktikan uji asap: perintah `seed` ditolak), container berjalan sebagai
   uid 10001 (D12), port hanya `127.0.0.1` (C8), dan `deploy/Caddyfile` tidak mendefinisikan
@@ -345,6 +346,9 @@ Tambahan di luar daftar di atas:
   tanpa timeout bawaan tetap tidak menggantung.
 - **WAL**: `connect()` memakai `journal_mode=WAL` + `synchronous=NORMAL`, supaya server web dan
   worker `extract-queue` dapat memakai satu berkas database tanpa saling mengunci.
+  Klaim ini tidak lagi hanya penalaran: `tests/konkurensi.rs` menjalankan dua pool (mewakili
+  `app` + `worker`) menulis bersamaan — autocommit, transaksi tulis, dan bentuk
+  `create_job` (baca-lalu-tulis) — tanpa satu galat `SQLITE_BUSY` dan tanpa baris hilang.
 - **`cargo audit` memblokir** di CI (job `audit`, `--deny warnings`), bukan hanya fmt/clippy
   sebagai penasihat.
 - **`SECURITY.md`** tidak lagi templat GitHub: berisi versi yang didukung, kanal pelaporan,
