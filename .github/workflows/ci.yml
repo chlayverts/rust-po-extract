@@ -66,22 +66,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       # Tesseract/Poppler tidak dipasang: fitur `tesseract` sengaja opsional, dan test
@@ -384,22 +393,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       - name: Chromium headless + axe-core
@@ -725,22 +743,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       - name: Bangun biner po-app
@@ -867,22 +894,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -978,22 +1014,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       - name: Chromium headless (Playwright, tanpa Node project)
@@ -1093,22 +1138,31 @@ jobs:
       - name: Alat pendukung (Poppler)
         run: |
           # `ubuntu-latest` sering **sudah** membawa Poppler, dan cermin apt kadang menolak
-          # sementara — dua kali sesi ini sebuah PR tertahan karena langkah ini, bukan karena
-          # kode. Periksa dulu, lalu coba ulang dengan jeda sebelum menyerah. Langkah yang
-          # gagal di sini menjadi check wajib yang merah tanpa ada yang salah di repo.
+          # sementara — tiga kali sesi ini check wajib tersandung di langkah ini tanpa satu
+          # baris kode pun salah. Urutannya dibuat makin murah: (1) pakai yang sudah ada,
+          # (2) pasang tanpa `update` (daftar paket image biasanya masih segar), (3) baru
+          # `update` + pasang, dengan `Acquire::Retries` agar apt sendiri mengulang unduhan.
+          # Yang dihilangkan hanya kegagalannya; jejaknya tetap ada sebagai `::warning::`,
+          # dan bila semua gagal langkah ini tetap merah dengan pesan yang jelas.
           if command -v pdftoppm >/dev/null 2>&1; then
             echo "poppler sudah tersedia: $(pdftoppm -v 2>&1 | head -n1)"
             exit 0
           fi
-          for i in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils; then
+          pasang() { sudo apt-get install -y -qq -o Acquire::Retries=3 poppler-utils; }
+          for i in 1 2 3 4 5; do
+            # Percobaan 1–2 memakai daftar paket bawaan image: kalau yang bermasalah hanya
+            # `apt-get update`, memasang tanpa update bisa langsung berhasil.
+            if [ "$i" -ge 3 ]; then
+              sudo apt-get update -qq -o Acquire::Retries=3 || true
+            fi
+            if pasang; then
               echo "poppler terpasang pada percobaan $i"
               exit 0
             fi
             echo "::warning::percobaan $i gagal memasang poppler (cermin apt?), ulangi setelah jeda"
             sleep $((i * 10))
           done
-          echo "::error::poppler-utils tidak dapat dipasang setelah 3 percobaan"
+          echo "::error::poppler-utils tidak dapat dipasang setelah 5 percobaan — periksa status cermin apt"
           exit 1
 
       - name: Jalankan seluruh uji sambil mengukur cakupan
