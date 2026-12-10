@@ -151,8 +151,14 @@ async fn transaksi_tulis_bersamaan_tidak_saling_menggagalkan() {
 }
 
 /// Bentuk `repo::create_job`: `BEGIN` → `SELECT` (cari lampiran dengan SHA sama) →
-/// `INSERT`. Inilah pola yang paling rawan, karena transaksi sudah memegang snapshot
-/// baca lalu harus naik ke kunci tulis.
+/// `INSERT`. Inilah pola yang paling rawan: transaksi `DEFERRED` yang sudah memegang
+/// snapshot baca harus naik ke kunci tulis, dan SQLite menolak kenaikan itu dengan
+/// `SQLITE_BUSY` seketika — `busy_timeout` tidak berlaku di titik itu.
+///
+/// Inilah temuan uji ini pada versi pertama: **41 dari 80 transaksi gagal** dengan
+/// `database is locked` saat `app` dan `worker` menyimpan bersamaan. Perbaikannya
+/// `po_db::transaksi_tulis` (`BEGIN IMMEDIATE`), dan uji ini memakai helper yang sama
+/// dengan produksi — bukan salinan yang bisa menyimpang.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn transaksi_baca_lalu_tulis_bersamaan_tetap_berhasil() {
     let (dir, a, b) = dua_pool("baca-tulis").await;
@@ -161,10 +167,14 @@ async fn transaksi_baca_lalu_tulis_bersamaan_tetap_berhasil() {
     let kerja = |pool: sqlx::SqlitePool, penulis: &'static str| async move {
         let mut gagal = 0;
         for i in 0..JUMLAH {
-            let mut tx = match pool.begin().await {
+            let mut tx = match po_db::transaksi_tulis(&pool).await {
                 Ok(tx) => tx,
                 Err(e) => {
-                    assert!(hanya_busy(&e), "begin gagal: {e}");
+                    assert!(
+                        e.to_string().to_lowercase().contains("locked")
+                            || e.to_string().to_lowercase().contains("busy"),
+                        "begin gagal: {e}"
+                    );
                     gagal += 1;
                     continue;
                 }

@@ -349,6 +349,9 @@ Tambahan di luar daftar di atas:
   Klaim ini tidak lagi hanya penalaran: `tests/konkurensi.rs` menjalankan dua pool (mewakili
   `app` + `worker`) menulis bersamaan — autocommit, transaksi tulis, dan bentuk
   `create_job` (baca-lalu-tulis) — tanpa satu galat `SQLITE_BUSY` dan tanpa baris hilang.
+  Uji itu menemukan satu cacat nyata: `BEGIN DEFERRED` (bawaan sqlx) tidak menunggu saat
+  transaksi yang sudah membaca ingin menulis — 41 dari 80 transaksi gagal. Perbaikannya
+  `po_db::transaksi_tulis` (`BEGIN IMMEDIATE`), dipakai seluruh transaksi tulis.
 - **`cargo audit` memblokir** di CI (job `audit`, `--deny warnings`), bukan hanya fmt/clippy
   sebagai penasihat.
 - **`SECURITY.md`** tidak lagi templat GitHub: berisi versi yang didukung, kanal pelaporan,

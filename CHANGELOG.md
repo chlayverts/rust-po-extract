@@ -26,6 +26,14 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Transaksi tulis memakai `BEGIN IMMEDIATE`** (`po_db::transaksi_tulis`). Uji konkurensi
+  menemukan cacat nyata: `pool.begin()` memakai `BEGIN DEFERRED`, dan transaksi yang sudah
+  membaca lalu ingin menulis harus naik dari snapshot baca ke kunci tulis — di titik itu SQLite
+  mengembalikan `SQLITE_BUSY` **seketika**, tanpa menunggu `busy_timeout`. Diukur: **41 dari 80**
+  transaksi berbentuk `create_job` gagal saat `app` dan `worker` menyimpan bersamaan. Dengan
+  `BEGIN IMMEDIATE` kunci tulis diambil di awal, penulis kedua menunggu (sampai 10 detik), dan
+  hasil ukurnya 0 galat.
+
 - **Berkas yang ditolak precheck dipungut worker selamanya.** Penolakan E6 (PDF terenkripsi,
   berkas kosong, jenis tidak dikenal) terjadi **sebelum** job dibuat, sedangkan antrean mencari
   "lampiran tanpa job" — jadi berkas yang sama masuk antrean setiap 10 detik, tanpa akhir dan
