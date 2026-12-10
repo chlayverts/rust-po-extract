@@ -110,7 +110,7 @@ pub async fn supplier_candidates(
 /// Mengembalikan `id` PO yang baru dibuat. Bila salah satu item gagal disimpan,
 /// seluruh perubahan dibatalkan — tidak ada PO tanpa item.
 pub async fn insert_po(pool: &SqlitePool, new: &NewPurchaseOrder) -> Result<i64, DbError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::transaksi_tulis(pool).await?;
 
     let rec = sqlx::query(
         "INSERT INTO purchase_orders
@@ -287,7 +287,7 @@ pub async fn set_status_with_audit(
             "status '{status}' tidak dikenal"
         )));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::transaksi_tulis(pool).await?;
     let affected = sqlx::query(
         "UPDATE purchase_orders SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
     )
@@ -326,7 +326,7 @@ pub async fn create_job(
     sha256: &str,
     size_bytes: i64,
 ) -> Result<i64, DbError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::transaksi_tulis(pool).await?;
 
     // Lampiran dengan SHA-256 yang sama dipakai ulang, tidak dibuat baru.
     //
@@ -431,7 +431,7 @@ pub async fn insert_fields(
     job_id: i64,
     fields: &[FieldScoreRow],
 ) -> Result<(), DbError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::transaksi_tulis(pool).await?;
     for (path, raw, normalized, confidence, flags) in fields {
         sqlx::query(
             "INSERT INTO extraction_fields
@@ -1099,7 +1099,7 @@ async fn update_po_from_review_inner(
         .ok_or_else(|| DbError::NotFound(format!("PO id {po_id}")))?;
 
     let mut changes: Vec<(String, String, String)> = Vec::new();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::transaksi_tulis(pool).await?;
 
     // ------------------------------------------------------------------
     // Bagian 1 — kolom teks (header)

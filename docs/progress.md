@@ -1025,3 +1025,18 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - **Keputusan**: jumlah kegagalan tidak disimpan sebagai kolom, melainkan dihitung dari riwayat
   job per lampiran. Satu sumber kebenaran yang tidak bisa menyimpang dari baris yang ada.
 - **Selanjutnya**: uji konkurensi dua penulis; fixture respons provider nyata.
+
+## 2026-12-09 (lanjutan) — Klaim konkurensi akhirnya diukur
+
+- **Pemicu**: `docs/20` §3 butir 7 menyebut satu-satunya klaim arsitektur yang tidak pernah
+  diuji: "WAL + `busy_timeout` 10 detik membuat `app` dan `worker` bisa menulis ke satu file
+  SQLite". Selama tidak diukur, itu alasan yang masuk akal — bukan bukti.
+- **Dilakukan**: `crates/po-db/tests/konkurensi.rs`, empat skenario dengan dua pool terpisah
+  (SQLite mengunci di tingkat berkas, jadi setara dua proses): penulisan autocommit bersamaan,
+  transaksi tulis-wajar, transaksi **baca-lalu-tulis** (bentuk `repo::create_job`, harus naik dari
+  snapshot baca ke kunci tulis), dan pembaca yang tetap berjalan saat penulis aktif.
+- **Yang diperiksa**: nol galat `SQLITE_BUSY`, jumlah baris tepat (tidak ada yang hilang),
+  transaksi tidak pernah tersimpan sebagian, dan hitungan pembaca tidak pernah mundur.
+- **Keputusan**: uji berjalan di `cargo test` (job `build + test`), bukan job terpisah — biayanya
+  beberapa detik, dan kegagalannya harus memblokir PR seperti uji lain.
+- **Selanjutnya**: fixture respons provider nyata; aksesibilitas & kinerja dijadikan wajib.

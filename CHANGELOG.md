@@ -26,6 +26,14 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Transaksi tulis memakai `BEGIN IMMEDIATE`** (`po_db::transaksi_tulis`). Uji konkurensi
+  menemukan cacat nyata: `pool.begin()` memakai `BEGIN DEFERRED`, dan transaksi yang sudah
+  membaca lalu ingin menulis harus naik dari snapshot baca ke kunci tulis — di titik itu SQLite
+  mengembalikan `SQLITE_BUSY` **seketika**, tanpa menunggu `busy_timeout`. Diukur: **41 dari 80**
+  transaksi berbentuk `create_job` gagal saat `app` dan `worker` menyimpan bersamaan. Dengan
+  `BEGIN IMMEDIATE` kunci tulis diambil di awal, penulis kedua menunggu (sampai 10 detik), dan
+  hasil ukurnya 0 galat.
+
 - **Berkas yang ditolak precheck dipungut worker selamanya.** Penolakan E6 (PDF terenkripsi,
   berkas kosong, jenis tidak dikenal) terjadi **sebelum** job dibuat, sedangkan antrean mencari
   "lampiran tanpa job" — jadi berkas yang sama masuk antrean setiap 10 detik, tanpa akhir dan
@@ -40,6 +48,15 @@ mengubah cara pakai.
   berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
 
 ### Added
+
+- **Uji konkurensi dua penulis** (`crates/po-db/tests/konkurensi.rs`). Klaim arsitektur — "WAL +
+  `busy_timeout` 10 detik membuat `app` dan `worker` bisa menulis ke satu file SQLite" — selama
+  ini hanya penalaran; tidak satu pun uji menjalankan dua penulis bersamaan. Empat skenario diuji
+  dengan dua pool terpisah (SQLite mengunci di tingkat berkas, bukan proses): penulisan
+  autocommit, transaksi tulis, transaksi **baca-lalu-tulis** (bentuk `repo::create_job`, yang
+  paling rawan karena harus naik dari snapshot baca ke kunci tulis), dan pembaca yang tetap
+  berjalan saat penulis aktif. Tidak ada `SQLITE_BUSY`, tidak ada baris hilang atau transaksi
+  setengah jadi.
 
 - **Job ekstraksi yang gagal kini dicoba ulang.** Sebelumnya kegagalan bersifat final:
   `pending_uploads` hanya memilih lampiran yang belum punya job, dan `finish_job(..., 'failed')`
