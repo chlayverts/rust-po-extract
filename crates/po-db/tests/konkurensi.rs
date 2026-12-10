@@ -77,7 +77,11 @@ async fn penulisan_autocommit_bersamaan_tidak_kehilangan_baris() {
     };
 
     let (ga, gb) = tokio::join!(kerja(a.clone(), "a"), kerja(b.clone(), "b"));
-    assert_eq!(ga + gb, 0, "penulisan autocommit tidak boleh gagal karena kunci");
+    assert_eq!(
+        ga + gb,
+        0,
+        "penulisan autocommit tidak boleh gagal karena kunci"
+    );
 
     let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM extraction_jobs")
         .fetch_one(&a)
@@ -136,14 +140,21 @@ async fn transaksi_tulis_bersamaan_tidak_saling_menggagalkan() {
     };
 
     let (ga, gb) = tokio::join!(kerja(a.clone(), "a"), kerja(b.clone(), "b"));
-    assert_eq!(ga + gb, 0, "transaksi tulis tidak boleh saling menggagalkan");
+    assert_eq!(
+        ga + gb,
+        0,
+        "transaksi tulis tidak boleh saling menggagalkan"
+    );
 
     let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM extraction_jobs")
         .fetch_one(&a)
         .await
         .expect("hitung baris");
     let harapan = 2 * TRANSAKSI * BARIS_PER_TRANSAKSI;
-    assert_eq!(total, harapan, "seluruh transaksi harus utuh, bukan sebagian");
+    assert_eq!(
+        total, harapan,
+        "seluruh transaksi harus utuh, bukan sebagian"
+    );
 
     a.close().await;
     b.close().await;
@@ -180,11 +191,12 @@ async fn transaksi_baca_lalu_tulis_bersamaan_tetap_berhasil() {
                 }
             };
             let sha = format!("{penulis}-{i}");
-            let ada: Result<Option<(i64,)>, sqlx::Error> =
-                sqlx::query_as("SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1")
-                    .bind(&sha)
-                    .fetch_optional(&mut *tx)
-                    .await;
+            let ada: Result<Option<(i64,)>, sqlx::Error> = sqlx::query_as(
+                "SELECT id FROM attachments WHERE sha256 = ?1 ORDER BY id ASC LIMIT 1",
+            )
+            .bind(&sha)
+            .fetch_optional(&mut *tx)
+            .await;
             let attachment_id = match ada {
                 Ok(Some((id,))) => id,
                 Ok(None) => {
@@ -238,7 +250,11 @@ async fn transaksi_baca_lalu_tulis_bersamaan_tetap_berhasil() {
         .fetch_one(&a)
         .await
         .expect("hitung job");
-    assert_eq!(jobs, 2 * JUMLAH, "setiap transaksi harus menghasilkan satu job");
+    assert_eq!(
+        jobs,
+        2 * JUMLAH,
+        "setiap transaksi harus menghasilkan satu job"
+    );
 
     a.close().await;
     b.close().await;
