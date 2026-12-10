@@ -1313,7 +1313,10 @@ async fn percobaan_login_berulang_dibatasi_429() {
         .and_then(|b| b.split_whitespace().nth(1))
         .and_then(|v| v.parse().ok())
         .expect("po_login_diblokir_total harus ada di /metrics");
-    assert!(n >= 2, "pemblokiran login harus tercatat di metrik, dapat {n}");
+    assert!(
+        n >= 2,
+        "pemblokiran login harus tercatat di metrik, dapat {n}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1326,7 +1329,11 @@ async fn metrics_tanpa_sesi_dan_selalu_ada_request_id() {
     let (app, _pool) = build(&dir, &url).await;
 
     let (status, headers, isi) = send(&app, Method::GET, "/metrics", None, None).await;
-    assert_eq!(status, StatusCode::OK, "perayap tidak punya sesi; 401/403 akan memutusnya");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "perayap tidak punya sesi; 401/403 akan memutusnya"
+    );
     assert!(
         headers.contains_key("x-request-id"),
         "setiap jawaban wajib membawa x-request-id"

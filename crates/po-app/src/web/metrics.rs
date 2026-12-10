@@ -97,7 +97,10 @@ impl Metrik {
             "# HELP po_uptime_detik Umur proses ini dalam detik.\n\
              # TYPE po_uptime_detik gauge\n",
         );
-        s.push_str(&format!("po_uptime_detik {}\n", self.mulai.elapsed().as_secs()));
+        s.push_str(&format!(
+            "po_uptime_detik {}\n",
+            self.mulai.elapsed().as_secs()
+        ));
         s.push_str(
             "# HELP po_http_permintaan_total Permintaan HTTP yang selesai, per kelas status.\n\
              # TYPE po_http_permintaan_total counter\n",
@@ -209,7 +212,10 @@ pub async fn metrics(State(state): State<crate::web::AppState>) -> impl IntoResp
     );
     // `version=0.0.4` adalah format eksposisi teks Prometheus; tanpa itu, perayap menebak.
     (
-        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
         isi,
     )
 }
@@ -241,12 +247,27 @@ mod tests {
         m.catat_login_diblokir();
 
         let t = m.render(7, 3);
-        assert!(t.contains("po_http_permintaan_total{kelas=\"2xx\"} 2"), "{t}");
-        assert!(t.contains("po_http_permintaan_total{kelas=\"3xx\"} 0"), "{t}");
-        assert!(t.contains("po_http_permintaan_total{kelas=\"4xx\"} 1"), "{t}");
-        assert!(t.contains("po_http_permintaan_total{kelas=\"5xx\"} 1"), "{t}");
+        assert!(
+            t.contains("po_http_permintaan_total{kelas=\"2xx\"} 2"),
+            "{t}"
+        );
+        assert!(
+            t.contains("po_http_permintaan_total{kelas=\"3xx\"} 0"),
+            "{t}"
+        );
+        assert!(
+            t.contains("po_http_permintaan_total{kelas=\"4xx\"} 1"),
+            "{t}"
+        );
+        assert!(
+            t.contains("po_http_permintaan_total{kelas=\"5xx\"} 1"),
+            "{t}"
+        );
         assert!(t.contains("po_login_diblokir_total 1"), "{t}");
-        assert!(t.contains("po_login_pembatas_kunci{jenis=\"ip_akun\"} 7"), "{t}");
+        assert!(
+            t.contains("po_login_pembatas_kunci{jenis=\"ip_akun\"} 7"),
+            "{t}"
+        );
         assert!(t.contains("po_login_pembatas_kunci{jenis=\"ip\"} 3"), "{t}");
         assert!(t.contains("# TYPE po_uptime_detik gauge"), "{t}");
         assert_eq!(m.total(), 4);
@@ -277,7 +298,10 @@ mod tests {
         let a = buat_id(&m);
         let b = buat_id(&m);
         assert_ne!(a, b, "dua permintaan tidak boleh punya id yang sama");
-        assert!(HeaderValue::from_str(&a).is_ok(), "id harus sah sebagai header: {a}");
+        assert!(
+            HeaderValue::from_str(&a).is_ok(),
+            "id harus sah sebagai header: {a}"
+        );
     }
 
     /// Middleware memberi `x-request-id`, menghitung jawaban **termasuk** yang gagal, dan
@@ -337,9 +361,18 @@ mod tests {
         assert_eq!(r3.status(), StatusCode::NOT_FOUND);
 
         let isi = metrik.render(0, 0);
-        assert!(isi.contains("po_http_permintaan_total{kelas=\"2xx\"} 1"), "{isi}");
-        assert!(isi.contains("po_http_permintaan_total{kelas=\"4xx\"} 1"), "{isi}");
-        assert!(isi.contains("po_http_permintaan_total{kelas=\"5xx\"} 1"), "{isi}");
+        assert!(
+            isi.contains("po_http_permintaan_total{kelas=\"2xx\"} 1"),
+            "{isi}"
+        );
+        assert!(
+            isi.contains("po_http_permintaan_total{kelas=\"4xx\"} 1"),
+            "{isi}"
+        );
+        assert!(
+            isi.contains("po_http_permintaan_total{kelas=\"5xx\"} 1"),
+            "{isi}"
+        );
         assert_eq!(metrik.total(), 3);
     }
 }
