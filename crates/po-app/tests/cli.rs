@@ -29,9 +29,14 @@ fn dir_uji(nama: &str) -> PathBuf {
 fn jalankan(dir: &Path, args: &[&str], sandi: Option<&str>) -> Output {
     let db = format!("sqlite://{}", dir.join("app.db").display());
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_po-app"));
-    cmd.args(args)
+    // `extract` memuat `prompts/` relatif terhadap direktori kerja, jadi biner dijalankan
+    // dari akar repo — sama seperti operator yang menjalankannya dari folder proyek.
+    cmd.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .args(args)
         .env("DATABASE_URL", db)
         .env("UPLOAD_DIR", dir.join("uploads"))
+        .env("OCR_ENGINE", "mock")
+        .env("LLM_PROVIDER", "mock")
         .env_remove("PO_PASSWORD");
     if let Some(s) = sandi {
         cmd.env("PO_PASSWORD", s);
@@ -159,5 +164,82 @@ fn reset_password_tanpa_sandi_berhenti_dengan_petunjuk() {
     assert!(
         pesan.contains("PO_PASSWORD"),
         "petunjuk harus menyebut PO_PASSWORD: {pesan}"
+    );
+}
+
+/// PDF terproteksi kata sandi — ditolak precheck E6, tanpa memanggil OCR/LLM.
+fn berkas_terenkripsi(dir: &Path) -> PathBuf {
+    let berkas = dir.join("terkunci.pdf");
+    let mut isi = b"%PDF-1.7\n1 0 obj\n<< /Filter /Standard >>\n".to_vec();
+    isi.extend_from_slice(b"trailer\n<< /Encrypt 4 0 R >>\n%%EOF");
+    std::fs::write(&berkas, isi).expect("berkas uji");
+    berkas
+}
+
+/// `retry-failed` pada database tanpa kegagalan harus tenang, bukan mencetak angka palsu.
+#[test]
+fn retry_failed_pada_database_bersih_tidak_berbuat_apa_apa() {
+    let dir = dir_uji("retry-kosong");
+    buat_admin(&dir);
+    let out = jalankan(&dir, &["retry-failed"], None);
+    assert!(out.status.success(), "retry gagal: {}", stderr(&out));
+    let teks = stdout(&out);
+    assert!(
+        teks.contains("tidak ada job ekstraksi gagal final"),
+        "{teks}"
+    );
+}
+
+/// Alur lengkap yang dulu mustahil: berkas ditolak → job tercatat sebagai gagal (bukan
+/// dipungut ulang selamanya) → operator menjadwalkan ulang → worker mencoba sekali lagi
+/// → gagal lagi → berhenti. Tanpa uji ini, "kebijakan coba ulang" hanya klaim.
+#[test]
+fn kegagalan_ekstraksi_dicatat_lalu_dicoba_ulang_sekali() {
+    let dir = dir_uji("retry-alur");
+    buat_admin(&dir);
+    let berkas = berkas_terenkripsi(&dir);
+
+    // 1. Berkas ditolak precheck. Yang penting: job tetap tercatat.
+    let out = jalankan(&dir, &["extract", &berkas.display().to_string()], None);
+    let pesan = stderr(&out);
+    assert!(
+        pesan.contains("E6-ENCRYPTED"),
+        "penolakan harus menyebut kodenya: {pesan}"
+    );
+
+    // 2. Berkas yang ditolak tidak boleh dipungut worker berulang-ulang.
+    let out = jalankan(&dir, &["extract-queue"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("antrean kosong"),
+        "berkas yang ditolak tidak boleh masuk antrean lagi: {}",
+        stdout(&out)
+    );
+
+    // 3. Operator minta satu kesempatan lagi.
+    let out = jalankan(&dir, &["retry-failed"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("1 job dijadwalkan ulang"),
+        "{}",
+        stdout(&out)
+    );
+
+    // 4. Worker mencoba lagi sekali, mencatat percobaan ke-2.
+    let out = jalankan(&dir, &["extract-queue"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("percobaan ke-2"),
+        "worker harus menyebut percobaan ulang: {}",
+        stdout(&out)
+    );
+
+    // 5. Gagal lagi → final. Putaran berikutnya kosong, bukan berputar tanpa henti.
+    let out = jalankan(&dir, &["extract-queue"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("antrean kosong"),
+        "kegagalan permanen tidak boleh mengulang sendiri: {}",
+        stdout(&out)
     );
 }

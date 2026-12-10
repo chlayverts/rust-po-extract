@@ -519,6 +519,140 @@ pub async fn finish_job(
     Ok(())
 }
 
+/// Berapa kali sebuah job boleh gagal sebelum dianggap **final** dan hanya bisa dicoba
+/// lagi atas permintaan operator.
+///
+/// Tiga, bukan tak terbatas: percobaan otomatis harus berhenti sebelum biaya API dan
+/// waktu worker habis untuk berkas yang memang tidak bisa diproses (PDF terenkripsi,
+/// hasil pindai buram). Angka ini juga yang membuat dasbor tidak selamanya merah.
+pub const MAKS_KEGAGALAN_OTOMATIS: i64 = 3;
+
+/// Jeda sebelum percobaan ulang ke-`kegagalan_ke` (0-based), dalam detik.
+///
+/// Naik, bukan tetap: kegagalan LLM biasanya karena layanan sedang sibuk, dan mencoba
+/// lagi 30 detik kemudian lebih berguna daripada tiga kali dalam 30 detik.
+fn jeda_ulang_detik(kegagalan_ke: i64) -> i64 {
+    match kegagalan_ke {
+        0 => 30,
+        1 => 120,
+        _ => 600,
+    }
+}
+
+/// Jumlah kegagalan yang sudah tercatat untuk satu lampiran.
+async fn hitung_kegagalan(pool: &SqlitePool, attachment_id: i64) -> Result<i64, DbError> {
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM extraction_jobs WHERE attachment_id = ?1 AND status = 'failed'",
+    )
+    .bind(attachment_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
+}
+
+/// Tandai job gagal, dan bila `boleh_ulang` jadwalkan percobaan ulang otomatis.
+///
+/// Mengembalikan `true` bila job akan dicoba lagi. `boleh_ulang = false` dipakai untuk
+/// kegagalan yang **pasti berulang** bila diulang (PDF terenkripsi, teks OCR terlalu
+/// pendek, keluaran model yang tidak sesuai skema): mencoba lagi hanya membakar biaya
+/// dan menutupi masalah dari operator.
+pub async fn finish_job_gagal(
+    pool: &SqlitePool,
+    job_id: i64,
+    pesan: &str,
+    boleh_ulang: bool,
+) -> Result<bool, DbError> {
+    let baris: Option<(Option<i64>,)> =
+        sqlx::query_as("SELECT attachment_id FROM extraction_jobs WHERE id = ?1")
+            .bind(job_id)
+            .fetch_optional(pool)
+            .await?;
+    let kegagalan = match baris.and_then(|(a,)| a) {
+        Some(id) => hitung_kegagalan(pool, id).await?,
+        None => 0,
+    };
+    let akan_ulang = boleh_ulang && kegagalan + 1 < MAKS_KEGAGALAN_OTOMATIS;
+    let jeda = akan_ulang.then(|| format!("+{} seconds", jeda_ulang_detik(kegagalan)));
+
+    sqlx::query(
+        "UPDATE extraction_jobs
+            SET status = 'failed', error_message = ?2, finished_at = datetime('now'),
+                next_attempt_at = CASE WHEN ?3 IS NULL THEN NULL ELSE datetime('now', ?3) END
+          WHERE id = ?1",
+    )
+    .bind(job_id)
+    .bind(pesan)
+    .bind(jeda)
+    .execute(pool)
+    .await?;
+    Ok(akan_ulang)
+}
+
+/// Satu lampiran yang job terakhirnya gagal dan sudah waktunya dicoba lagi.
+#[derive(Debug, Clone)]
+pub struct RetryEntry {
+    pub job_id: i64,
+    pub attachment_id: i64,
+    pub file_name: String,
+    pub file_path: String,
+    pub kegagalan: i64,
+}
+
+/// Lampiran yang job **terakhirnya** gagal dan jadwal ulangnya sudah tiba.
+///
+/// Hanya job terakhir per lampiran yang dipertimbangkan: kalau percobaan ulang sudah
+/// berhasil, job lama yang gagal tidak boleh menghidupkan kembali antrean.
+pub async fn perlu_dicoba_ulang(pool: &SqlitePool, limit: i64) -> Result<Vec<RetryEntry>, DbError> {
+    let rows: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
+        "SELECT j.id, a.id, a.file_name, a.file_path,
+                (SELECT COUNT(*) FROM extraction_jobs x
+                  WHERE x.attachment_id = a.id AND x.status = 'failed')
+           FROM extraction_jobs j
+           JOIN attachments a ON a.id = j.attachment_id
+          WHERE j.status = 'failed'
+            AND j.next_attempt_at IS NOT NULL
+            AND j.next_attempt_at <= datetime('now')
+            AND j.id = (SELECT MAX(y.id) FROM extraction_jobs y WHERE y.attachment_id = a.id)
+          ORDER BY j.next_attempt_at ASC, j.id ASC
+          LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(job_id, attachment_id, file_name, file_path, kegagalan)| RetryEntry {
+                job_id,
+                attachment_id,
+                file_name,
+                file_path,
+                kegagalan,
+            },
+        )
+        .collect())
+}
+
+/// Jadwalkan ulang **semua** job yang gagal dan sudah final, atas permintaan operator.
+///
+/// Setiap permintaan memberi tepat satu kesempatan lagi: bila percobaan itu gagal,
+/// `finish_job_gagal` kembali menandainya final (hitungan kegagalan sudah melewati
+/// batas). Tanpa aturan ini, tombol "coba lagi" akan membuat antrean berputar tanpa
+/// henti pada berkas yang tidak akan pernah berhasil.
+pub async fn jadwalkan_ulang_gagal(pool: &SqlitePool) -> Result<u64, DbError> {
+    let hasil = sqlx::query(
+        "UPDATE extraction_jobs
+            SET next_attempt_at = datetime('now')
+          WHERE status = 'failed'
+            AND next_attempt_at IS NULL
+            AND id IN (SELECT MAX(id) FROM extraction_jobs
+                        WHERE status = 'failed' GROUP BY attachment_id)",
+    )
+    .execute(pool)
+    .await?;
+    Ok(hasil.rows_affected())
+}
+
 /// Ambil job (untuk polling progres di antarmuka).
 pub async fn get_job(pool: &SqlitePool, job_id: i64) -> Result<Option<ExtractionJobRow>, DbError> {
     let row = sqlx::query_as::<_, ExtractionJobRow>("SELECT * FROM extraction_jobs WHERE id = ?1")
@@ -1335,5 +1469,195 @@ mod tests {
     fn per_page_nol_tidak_menghasilkan_limit_nol() {
         // `LIMIT 0` akan mengembalikan daftar kosong yang terlihat seperti "tidak ada data".
         assert_eq!(PoFilter::page(1, 0).limit, 1);
+    }
+
+    // ------------------------------------------------------- percobaan ulang job
+
+    /// Satu lampiran + satu job `queued`. Mengembalikan id job.
+    async fn siapkan_job(pool: &SqlitePool) -> i64 {
+        sqlx::query(
+            "INSERT INTO attachments (file_path, file_name, mime_type, size_bytes, sha256)
+             VALUES ('uji.pdf', 'uji.pdf', 'application/pdf', 10, 'sha-uji')",
+        )
+        .execute(pool)
+        .await
+        .expect("lampiran");
+        sqlx::query("INSERT INTO extraction_jobs (attachment_id) VALUES (1)")
+            .execute(pool)
+            .await
+            .expect("job")
+            .last_insert_rowid()
+    }
+
+    async fn job_baru(pool: &SqlitePool) -> i64 {
+        sqlx::query("INSERT INTO extraction_jobs (attachment_id) VALUES (1)")
+            .execute(pool)
+            .await
+            .expect("job")
+            .last_insert_rowid()
+    }
+
+    async fn next_attempt(pool: &SqlitePool, job: i64) -> Option<String> {
+        let (n,): (Option<String>,) =
+            sqlx::query_as("SELECT next_attempt_at FROM extraction_jobs WHERE id = ?1")
+                .bind(job)
+                .fetch_one(pool)
+                .await
+                .expect("baca next_attempt_at");
+        n
+    }
+
+    /// Kegagalan sesaat harus dijadwalkan, tetapi **belum** dipungut sebelum jedanya tiba.
+    #[tokio::test]
+    async fn kegagalan_sesaat_dijadwalkan_setelah_jeda() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        let job = siapkan_job(&pool).await;
+
+        let akan_ulang = finish_job_gagal(&pool, job, "LLM: 503 service unavailable", true)
+            .await
+            .expect("tandai gagal");
+        assert!(akan_ulang, "kegagalan pertama harus dijadwalkan ulang");
+        assert!(
+            next_attempt(&pool, job).await.is_some(),
+            "next_attempt_at harus terisi"
+        );
+        assert!(
+            perlu_dicoba_ulang(&pool, 10)
+                .await
+                .expect("antrean")
+                .is_empty(),
+            "jeda belum lewat: job tidak boleh langsung dipungut"
+        );
+
+        // Simulasi jeda lewat, tanpa menunggu 30 detik sungguhan.
+        sqlx::query(
+            "UPDATE extraction_jobs SET next_attempt_at = datetime('now', '-1 second') WHERE id = ?1",
+        )
+        .bind(job)
+        .execute(&pool)
+        .await
+        .expect("majukan jadwal");
+
+        let mau = perlu_dicoba_ulang(&pool, 10).await.expect("antrean");
+        assert_eq!(mau.len(), 1, "satu lampiran menunggu percobaan ulang");
+        assert_eq!(mau[0].job_id, job);
+        assert_eq!(mau[0].kegagalan, 1);
+    }
+
+    /// Setelah tiga kegagalan, percobaan otomatis berhenti — kalau tidak, berkas yang
+    /// memang tidak bisa diproses akan memutar antrean selamanya.
+    #[tokio::test]
+    async fn kegagalan_ketiga_menjadi_final() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        let j1 = siapkan_job(&pool).await;
+        assert!(finish_job_gagal(&pool, j1, "gagal 1", true)
+            .await
+            .expect("g1"));
+
+        let j2 = job_baru(&pool).await;
+        assert!(finish_job_gagal(&pool, j2, "gagal 2", true)
+            .await
+            .expect("g2"));
+
+        let j3 = job_baru(&pool).await;
+        let akan_ulang = finish_job_gagal(&pool, j3, "gagal 3", true)
+            .await
+            .expect("g3");
+        assert!(!akan_ulang, "kegagalan ketiga harus final");
+        assert_eq!(
+            next_attempt(&pool, j3).await,
+            None,
+            "job final tidak punya jadwal ulang"
+        );
+    }
+
+    /// Kegagalan yang pasti berulang (berkas terenkripsi, teks terlalu pendek) tidak
+    /// dijadwalkan sama sekali, walau baru gagal sekali.
+    #[tokio::test]
+    async fn kegagalan_permanen_tidak_dijadwalkan() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        let job = siapkan_job(&pool).await;
+        let akan_ulang = finish_job_gagal(&pool, job, "PDF terenkripsi", false)
+            .await
+            .expect("tandai gagal");
+        assert!(!akan_ulang);
+        assert_eq!(next_attempt(&pool, job).await, None);
+        assert!(perlu_dicoba_ulang(&pool, 10)
+            .await
+            .expect("antrean")
+            .is_empty());
+    }
+
+    /// Perintah operator memberi tepat satu kesempatan lagi; bila gagal, final lagi.
+    #[tokio::test]
+    async fn jadwalkan_ulang_manual_memberi_satu_kesempatan() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        let j1 = siapkan_job(&pool).await;
+        assert!(finish_job_gagal(&pool, j1, "gagal 1", true)
+            .await
+            .expect("g1"));
+        let j2 = job_baru(&pool).await;
+        assert!(finish_job_gagal(&pool, j2, "gagal 2", true)
+            .await
+            .expect("g2"));
+        let j3 = job_baru(&pool).await;
+        assert!(
+            !finish_job_gagal(&pool, j3, "gagal 3", true)
+                .await
+                .expect("g3"),
+            "tiga kegagalan membuat job final"
+        );
+
+        // Operator minta satu kesempatan lagi.
+        let n = jadwalkan_ulang_gagal(&pool).await.expect("jadwalkan");
+        assert_eq!(n, 1);
+        assert_eq!(
+            perlu_dicoba_ulang(&pool, 10).await.expect("antrean").len(),
+            1
+        );
+
+        // Percobaan itu juga gagal → final lagi, bukan rantai percobaan baru.
+        let j4 = job_baru(&pool).await;
+        assert!(
+            !finish_job_gagal(&pool, j4, "masih gagal", true)
+                .await
+                .expect("gagal lagi"),
+            "kesempatan tambahan hanya satu kali"
+        );
+        assert!(perlu_dicoba_ulang(&pool, 10)
+            .await
+            .expect("antrean")
+            .is_empty());
+    }
+
+    /// Job lama yang gagal tidak boleh menghidupkan antrean bila percobaan berikutnya
+    /// sudah berhasil: yang menentukan adalah job **terakhir** per lampiran.
+    #[tokio::test]
+    async fn job_terakhir_yang_menentukan_antrean() {
+        let pool = crate::connect_memory().await.expect("db memori");
+        let lama = siapkan_job(&pool).await;
+        assert!(finish_job_gagal(&pool, lama, "gagal", true)
+            .await
+            .expect("gagal"));
+        sqlx::query("UPDATE extraction_jobs SET next_attempt_at = datetime('now', '-1 minute') WHERE id = ?1")
+            .bind(lama)
+            .execute(&pool)
+            .await
+            .expect("majukan jadwal");
+
+        let baru = job_baru(&pool).await;
+        sqlx::query("UPDATE extraction_jobs SET status = 'needs_review' WHERE id = ?1")
+            .bind(baru)
+            .execute(&pool)
+            .await
+            .expect("job baru sukses");
+
+        assert!(
+            perlu_dicoba_ulang(&pool, 10)
+                .await
+                .expect("antrean")
+                .is_empty(),
+            "job gagal lama tidak boleh dipungut setelah job terakhir berhasil"
+        );
     }
 }

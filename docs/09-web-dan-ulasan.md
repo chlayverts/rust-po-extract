@@ -268,6 +268,25 @@ PO_PASSWORD='RahasiaBaru123!' cargo run -p po-app -- \
 harus masuk lagi — itu memang tujuannya bila sandi diganti karena diduga bocor. Di Docker,
 awali perintahnya dengan `docker compose exec app`.
 
+### Bila ekstraksi gagal
+
+Worker mencoba ulang sendiri **dua kali** untuk kegagalan yang bersifat sesaat (LLM menjawab
+429/5xx, Tesseract kehabisan memori), dengan jeda 30 detik lalu 2 menit. Kegagalan yang pasti
+berulang — PDF terenkripsi, teks hasil pindai terlalu pendek, keluaran model yang tidak sesuai
+skema — **tidak** diulang otomatis: mengulanginya hanya membakar biaya dan menyembunyikan
+masalah dari operator.
+
+Setelah tiga kegagalan, job menjadi final dan dasbor menampilkan peringatannya. Setelah
+penyebabnya diperbaiki (API key, berkas dipindai ulang), beri satu kesempatan lagi:
+
+```bash
+docker compose exec app po-app retry-failed     # ≤10 detik kemudian diproses worker
+docker compose logs -f worker                   # pantau
+```
+
+Satu permintaan = satu kesempatan. Itu disengaja: tombol yang terus menghidupkan antrean akan
+membuat berkas yang memang tidak bisa diproses berputar selamanya.
+
 ---
 
 ## 8. Bukti yang dapat dikutip di skripsi

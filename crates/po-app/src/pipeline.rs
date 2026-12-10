@@ -276,22 +276,13 @@ pub async fn run_job(
 ) -> Result<JobOutcome, PipelineError> {
     let started = Instant::now();
 
-    // 0. Pemeriksaan awal (E6): tolak berkas kosong/terenkripsi/terlalu besar sebelum
-    //    OCR dan LLM dipanggil. Menolak lebih awal berarti tidak ada biaya API dan
-    //    tidak ada job sampah di database.
-    match po_core::robustness::precheck_path(file) {
-        po_core::robustness::Precheck::Accepted { notes, .. } => {
-            for n in notes {
-                tracing::warn!(file = %file.display(), "{n}");
-            }
-        }
-        po_core::robustness::Precheck::Rejected { code, message } => {
-            tracing::warn!(file = %file.display(), code, "{message}");
-            return Err(PipelineError::Rejected { code, message });
-        }
-    }
-
-    // 1. Baca berkas + hash (deteksi duplikat di kemudian hari)
+    // 1. Baca berkas + hash, lalu buat job **sebelum** pemeriksaan awal.
+    //
+    //    Urutan ini pernah terbalik, dan akibatnya halus: berkas yang ditolak E6
+    //    (terenkripsi, terlalu besar, kosong) tidak pernah mendapat baris job, sedangkan
+    //    `pending_uploads` mencari "lampiran tanpa job" — jadi berkas yang sama dipungut
+    //    worker setiap 10 detik, selamanya, walau hasilnya tidak akan pernah berubah.
+    //    Dengan job dicatat lebih dulu, penolakan pun punya jejak dan tidak diulang.
     let bytes =
         std::fs::read(file).map_err(|e| PipelineError::Read(format!("{}: {e}", file.display())))?;
     let sha = sha256_hex(&bytes);
@@ -306,12 +297,32 @@ pub async fn run_job(
     )
     .await?;
 
-    // 2. OCR (atau text layer PDF / mock)
+    // 2. Pemeriksaan awal (E6): tolak berkas kosong/terenkripsi/terlalu besar sebelum
+    //    OCR dan LLM dipanggil, sehingga tidak ada biaya API.
+    match po_core::robustness::precheck_path(file) {
+        po_core::robustness::Precheck::Accepted { notes, .. } => {
+            for n in notes {
+                tracing::warn!(file = %file.display(), "{n}");
+            }
+        }
+        po_core::robustness::Precheck::Rejected { code, message } => {
+            tracing::warn!(file = %file.display(), code, "{message}");
+            // Permanen: berkas yang sama akan ditolak lagi dengan kode yang sama.
+            po_db::repo::finish_job_gagal(pool, job_id, &message, false).await?;
+            return Err(PipelineError::Rejected { code, message });
+        }
+    }
+
+    // 3. OCR (atau text layer PDF / mock)
     let (ocr_text, ocr_conf) = match run_ocr(file, ocr).await {
         Ok(v) => v,
         Err(e) => {
             let msg = e.to_string();
-            po_db::repo::finish_job(pool, job_id, "failed", None, None, Some(&msg)).await?;
+            // Penolakan E6 (mis. halaman berlebih) tidak akan berubah bila diulang;
+            // galat OCR lain (berkas sedang tidak terbaca, engine kehabisan memori)
+            // layak dicoba lagi otomatis dengan jeda.
+            let boleh_ulang = !matches!(&e, PipelineError::Rejected { .. });
+            po_db::repo::finish_job_gagal(pool, job_id, &msg, boleh_ulang).await?;
             // Varian asli dipertahankan: penolakan E6 (mis. halaman berlebih) bukan
             // kegagalan OCR, dan operator berhak melihat kode yang dapat ditindaklanjuti.
             return Err(e);
@@ -322,27 +333,21 @@ pub async fn run_job(
 
     let text_len = ocr_text.trim().chars().count();
     if text_len < po_ocr::MIN_USABLE_CHARS {
-        po_db::repo::finish_job(
-            pool,
-            job_id,
-            "failed",
-            None,
-            None,
-            Some("teks OCR terlalu pendek"),
-        )
-        .await?;
+        // Permanen: berkas yang sama akan menghasilkan teks yang sama pendeknya.
+        po_db::repo::finish_job_gagal(pool, job_id, "teks OCR terlalu pendek", false).await?;
         tracing::warn!("{}", po_core::robustness::short_text_advice(text_len));
         return Err(PipelineError::OcrTooShort { chars: text_len });
     }
 
-    // 3. Panggil LLM satu kali, simpan keluaran mentahnya, lalu analisis.
+    // 4. Panggil LLM satu kali, simpan keluaran mentahnya, lalu analisis.
     //    Keluaran mentah WAJIB disimpan: tanpa itu, job tidak dapat diaudit ulang
     //    ketika model atau prompt diperbaiki (kebutuhan BAB 5).
     let output = match llm.extract(&ocr_text).await {
         Ok(o) => o,
         Err(e) => {
             let msg = e.to_string();
-            po_db::repo::finish_job(pool, job_id, "failed", None, None, Some(&msg)).await?;
+            // Transien: 429/5xx dan gangguan jaringan memang layak diulang setelah jeda.
+            po_db::repo::finish_job_gagal(pool, job_id, &msg, true).await?;
             return Err(PipelineError::Llm(msg));
         }
     };
@@ -373,7 +378,7 @@ pub async fn run_job(
     )
     .await?;
 
-    // 4. Normalisasi → validasi → skor
+    // 5. Normalisasi → validasi → skor
     //
     // Aturan V8 (duplikat nomor PO) butuh nomor yang sudah ada di database *sebelum*
     // validasi berjalan, karena temuannya memengaruhi skor dan keputusan. Dulu
@@ -400,12 +405,14 @@ pub async fn run_job(
         Ok(a) => a,
         Err(e) => {
             let msg = e.to_string();
-            po_db::repo::finish_job(pool, job_id, "failed", None, None, Some(&msg)).await?;
+            // Permanen: suhu 0 membuat model yang sama menghasilkan keluaran yang sama.
+            // Mengulanginya hanya membakar biaya; yang perlu diperbaiki adalah prompt.
+            po_db::repo::finish_job_gagal(pool, job_id, &msg, false).await?;
             return Err(e);
         }
     };
 
-    // 5. Simpan skor per field
+    // 6. Simpan skor per field
     let rows: Vec<po_db::repo::FieldScoreRow> = analysis
         .field_scores
         .iter()
@@ -421,7 +428,7 @@ pub async fn run_job(
         .collect();
     po_db::repo::insert_fields(pool, job_id, &rows).await?;
 
-    // 6. Simpan PO untuk **kedua** kemungkinan, dengan status yang berbeda.
+    // 7. Simpan PO untuk **kedua** kemungkinan, dengan status yang berbeda.
     //
     //    Awalnya PO hanya dibuat bila hasil lolos auto-accept. Itu keliru secara alur
     //    kerja: hasil yang perlu ditinjau adalah **kasus normal** (paling sering justru

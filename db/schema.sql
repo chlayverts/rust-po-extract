@@ -109,9 +109,13 @@ CREATE TABLE extraction_jobs (
     tokens_used        INTEGER,
     latency_ms         INTEGER,
     created_at         TEXT    NOT NULL DEFAULT (datetime('now')),
-    finished_at        TEXT
+    finished_at        TEXT,
+    -- Kapan job gagal ini boleh dicoba lagi (NULL = tidak akan dicoba otomatis).
+    -- Diisi `finish_job_gagal`; migrasi 0005.
+    next_attempt_at    TEXT
 );
 CREATE INDEX idx_jobs_status ON extraction_jobs(status);
+CREATE INDEX idx_jobs_retry ON extraction_jobs(status, next_attempt_at);
 
 -- Satu baris per field hasil ekstraksi: inti dari confidence & evaluasi per-field
 CREATE TABLE extraction_fields (

@@ -222,6 +222,7 @@ pulihkan → akun harus ada lagi. Itu sebabnya statusnya di §8 kini ✅, bukan 
 | Cadangan aman-WAL (`deploy/backup.sh`) + rotasi | ✅ menyalin seluruh volume setelah penulis berhenti; arsip diverifikasi |
 | Pemulihan bencana (`deploy/restore.sh`) | ✅ **diuji** di CI: buat akun → cadangkan → hapus volume → pulihkan → akun ada lagi |
 | Cadangan disalin ke luar mesin | ⬜ tetap tugas operator (`rsync`/object storage); skrip hanya mengingatkan |
+| Job ekstraksi gagal | ✅ dicoba ulang otomatis (30 detik, lalu 2 menit; maks. 3 kegagalan), lalu satu kesempatan per `po-app retry-failed` |
 
 Catatan: butir "belum ada `Dockerfile`" di bagian ini sebelumnya benar untuk keadaan
 lama; tabel ini diperbarui setelah berkas-berkas itu dibuat.

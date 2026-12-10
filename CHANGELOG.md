@@ -26,6 +26,12 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Berkas yang ditolak precheck dipungut worker selamanya.** Penolakan E6 (PDF terenkripsi,
+  berkas kosong, jenis tidak dikenal) terjadi **sebelum** job dibuat, sedangkan antrean mencari
+  "lampiran tanpa job" — jadi berkas yang sama masuk antrean setiap 10 detik, tanpa akhir dan
+  tanpa jejak di database. Job kini dicatat lebih dulu, sehingga penolakan pun terlihat,
+  terdokumentasi, dan tidak diulang.
+
 - **README menyalahi kenyataan di enam tempat**: jumlah uji, jumlah job CI, angka cakupan +
   "ambang belum ditetapkan" (padahal 71,5 % memblokir sejak 0.2.0), CSP yang disebut lebih ketat
   dari aslinya, Leptos 0.6 (aslinya 0.8), dan daftar dokumen 00–17 (aslinya 00–20).
@@ -34,6 +40,22 @@ mengubah cara pakai.
   berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
 
 ### Added
+
+- **Job ekstraksi yang gagal kini dicoba ulang.** Sebelumnya kegagalan bersifat final:
+  `pending_uploads` hanya memilih lampiran yang belum punya job, dan `finish_job(..., 'failed')`
+  membuat job permanen. Kegagalan sesaat — LLM menjawab 503 setelah retry internalnya habis —
+  berarti berkas itu tidak akan pernah diproses lagi. Sekarang `finish_job_gagal` menjadwalkan
+  percobaan ulang (`extraction_jobs.next_attempt_at`, migrasi 0005) dengan jeda 30 detik lalu
+  2 menit, berhenti setelah tiga kegagalan, dan **hanya** untuk kegagalan yang layak diulang:
+  PDF terenkripsi, teks OCR terlalu pendek, dan keluaran model yang tidak sesuai skema tidak
+  diulang otomatis.
+- **`po-app retry-failed`** — memberi satu kesempatan lagi atas keputusan final, misalnya
+  setelah API key diperbaiki. Satu permintaan = satu percobaan, supaya berkas yang tidak bisa
+  diproses tidak memutar antrean selamanya. Dasbor kini menyebut perintah ini, bukan hanya
+  "periksa log pipeline".
+- Uji: lima uji repo untuk kebijakan (jeda, batas tiga, kegagalan permanen, kesempatan manual,
+  job terakhir yang menentukan) dan satu uji CLI yang menjalankan alur lengkap dengan biner
+  sungguhan: ditolak → tercatat → `retry-failed` → dicoba sekali → berhenti.
 
 - **`deploy/backup.sh` + `deploy/restore.sh`** — cadangan aman-WAL dan pemulihannya.
   Database berjalan dalam mode WAL, jadi menyalin `app.db` saja bisa kehilangan commit

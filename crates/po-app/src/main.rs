@@ -131,6 +131,9 @@ async fn main() -> Result<()> {
         Command::ResetPassword { email, password } => {
             run_reset_password(&cfg, &email, password.as_deref()).await?;
         }
+        Command::RetryFailed => {
+            run_retry_failed(&cfg).await?;
+        }
     }
 
     Ok(())
@@ -147,14 +150,27 @@ async fn run_extract_queue(
     po_db::run_migrations(&pool).await?;
 
     let pending = po_db::repo::pending_uploads(&pool, limit).await?;
-    if pending.is_empty() {
+    // Job yang gagal sesaat dijadwalkan ulang oleh `finish_job_gagal`; worker memungutnya
+    // begitu jedanya lewat. Tanpa langkah ini, jadwal ulang itu tidak pernah dijalankan
+    // siapa pun — janji di database yang tidak ditepati.
+    let ulang = po_db::repo::perlu_dicoba_ulang(&pool, limit).await?;
+
+    if pending.is_empty() && ulang.is_empty() {
         println!("✔ antrean kosong — tidak ada berkas unggahan yang belum diekstraksi");
         return Ok(());
     }
 
-    println!("▶ {} berkas di antrean\n", pending.len());
+    if !pending.is_empty() {
+        println!("▶ {} berkas baru di antrean\n", pending.len());
+    }
+    if !ulang.is_empty() {
+        println!(
+            "↻ {} berkas dicoba ulang (kegagalan sebelumnya)\n",
+            ulang.len()
+        );
+    }
 
-    let mut files: Vec<std::path::PathBuf> = Vec::with_capacity(pending.len());
+    let mut files: Vec<std::path::PathBuf> = Vec::with_capacity(pending.len() + ulang.len());
     for att in &pending {
         let full = std::path::Path::new(&cfg.upload_dir).join(&att.file_path);
         println!(
@@ -166,6 +182,23 @@ async fn run_extract_queue(
                 ""
             } else {
                 "(hilang dari disk)"
+            }
+        );
+        if full.exists() {
+            files.push(full);
+        }
+    }
+    for item in &ulang {
+        let full = std::path::Path::new(&cfg.upload_dir).join(&item.file_path);
+        println!(
+            "  #{:<3} {:<40} percobaan ke-{}{}",
+            item.attachment_id,
+            item.file_name.as_str(),
+            item.kegagalan + 1,
+            if full.exists() {
+                ""
+            } else {
+                "  (hilang dari disk)"
             }
         );
         if full.exists() {
@@ -357,6 +390,58 @@ async fn run_reset_password(
     Ok(())
 }
 
+/// Implementasi perintah `retry-failed`.
+///
+/// Job yang gagal **final** tidak dipungut worker lagi — itu disengaja, supaya berkas
+/// yang tidak bisa diproses tidak memutar antrean selamanya. Perintah ini memberi satu
+/// kesempatan lagi atas keputusan operator, misalnya setelah API key diperbaiki.
+async fn run_retry_failed(cfg: &config::Config) -> Result<()> {
+    let pool = po_db::connect(&cfg.database_url).await?;
+    po_db::run_migrations(&pool).await?;
+
+    let jumlah = po_db::repo::jadwalkan_ulang_gagal(&pool).await?;
+    if jumlah == 0 {
+        println!("✔ tidak ada job ekstraksi gagal final yang perlu dijadwalkan ulang");
+        println!("  (job yang masih menunggu jadwal otomatis diproses worker sendiri)");
+    } else {
+        println!("▶ {jumlah} job dijadwalkan ulang");
+        println!("  worker memprosesnya dalam ≤10 detik; pantau dengan:");
+        println!("  docker compose logs -f worker");
+    }
+    Ok(())
+}
+
+/// Catat penolakan precheck sebagai job gagal **final**.
+///
+/// Tanpa baris job, lampiran tetap dianggap "belum pernah diekstrak" oleh worker dan
+/// dipungut berulang-ulang. Kegagalan di sini hanya diperingatkan: satu berkas yang gagal
+/// dicatat tidak boleh menghentikan proses berkas lain dalam antrean yang sama.
+async fn catat_penolakan(pool: &sqlx::SqlitePool, file: &std::path::Path, pesan: &str) {
+    let hasil: Result<(), String> = async {
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        let sha = pipeline::sha256_hex(&bytes);
+        let job = po_db::repo::create_job(
+            pool,
+            file.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("berkas"),
+            &file.display().to_string(),
+            &sha,
+            bytes.len() as i64,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        po_db::repo::finish_job_gagal(pool, job, pesan, false)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = hasil {
+        eprintln!("⚠ gagal mencatat penolakan: {e}");
+    }
+}
+
 /// Implementasi perintah `extract`.
 async fn run_extract(
     cfg: &config::Config,
@@ -413,6 +498,23 @@ async fn run_extract(
             continue;
         }
         println!("\n▶ {}", file.display());
+
+        // Pemeriksaan awal E6 juga di sini, bukan hanya di `run_job`.
+        //
+        // Tahap ini memanggil OCR lebih dulu untuk menampilkan progres. Tanpa precheck,
+        // berkas terenkripsi menghasilkan galat OCR mentah ("pdftotext gagal: Couldn't
+        // find trailer dictionary"), berkas dilewati, dan **tidak ada baris job** —
+        // sedangkan antrean mencari "lampiran tanpa job". Akibatnya berkas itu dipungut
+        // worker setiap putaran, selamanya, tanpa jejak yang bisa ditindaklanjuti.
+        if let po_core::robustness::Precheck::Rejected { code, message } =
+            po_core::robustness::precheck_path(file)
+        {
+            eprintln!("✘ ditolak [{code}]: {message}");
+            if let Some(pool) = &pool {
+                catat_penolakan(pool, file, &message).await;
+            }
+            continue;
+        }
 
         // Teks OCR ditampilkan/di-dump terpisah agar kesalahan OCR bisa dibedakan dari
         // kesalahan LLM saat menganalisis error (E-OCR vs E-HALL di docs/06 §4).
