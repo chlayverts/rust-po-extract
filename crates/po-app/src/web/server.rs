@@ -130,7 +130,10 @@ mod tests {
     #[test]
     fn alamat_bind_menerima_bentuk_wajar() {
         assert_eq!(alamat_bind("0.0.0.0:3000").expect("sah").port(), 3000);
-        assert_eq!(alamat_bind("127.0.0.1:8080").expect("sah").ip().to_string(), "127.0.0.1");
+        assert_eq!(
+            alamat_bind("127.0.0.1:8080").expect("sah").ip().to_string(),
+            "127.0.0.1"
+        );
         // Port 0 = "pilih sendiri oleh OS"; sah dan dipakai uji untuk menghindari bentrok.
         assert!(alamat_bind("127.0.0.1:0").is_ok());
     }
