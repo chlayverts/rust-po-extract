@@ -8,6 +8,7 @@
 //! 2. **Semua penulisan PO memakai transaksi** — header dan item harus masuk bersama,
 //!    atau tidak sama sekali.
 //! 3. **Tidak ada `unwrap()`** pada query yang bergantung pada input pengguna.
+#![forbid(unsafe_code)]
 
 pub mod error;
 pub mod migrate;

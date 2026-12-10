@@ -195,6 +195,11 @@ minggu membuatnya tidak dapat dipercaya sebagai bukti. Yang berubah dicatat di s
 | Resep cadangan README | `compose cp app.db` (bocor WAL) | `stop` + `tar` seluruh volume | `README.md`, `docs/14` |
 | Uji konkurensi dua penulis | tidak ada | **4 uji** di `crates/po-db/tests/konkurensi.rs` | job `build + test` |
 
+`#![forbid(unsafe_code)]` sekarang dipasang di **9 akar crate** (lib, main, dan
+`bin/perf`), bukan hanya di `lib.rs` — atribut di pustaka tidak melindungi biner. Penjaganya
+`tools/ci/cek_atribut.py` (dengan self-test) yang membaca daftar `members` dari `Cargo.toml`,
+jadi crate baru ikut diperiksa sejak commit pertama dan tidak bisa "lupa" diam-diam.
+
 Yang **tetap** ada di §5 dan belum dikerjakan: aksesibilitas dan kinerja sebagai **check
 wajib** — gerbangnya sudah ada, tinggal diklik admin; sisanya menunggu pemilik repo. Backup +
 uji *restore* (PR #34), uji konkurensi dua penulis (PR #39), kebijakan coba-ulang job (PR #35),

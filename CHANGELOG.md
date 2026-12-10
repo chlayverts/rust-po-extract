@@ -49,6 +49,12 @@ mengubah cara pakai.
 
 ### Added
 
+- **`#![forbid(unsafe_code)]` di 9 akar crate** — setiap `src/lib.rs`, `src/main.rs`, dan
+  `src/bin/*.rs` di 7 crate workspace. Atribut di `lib.rs` tidak melindungi biner, dan crate
+  baru tidak mewarisi apa pun; karena itu ada penjaga `make atribut-crate`
+  (`tools/ci/cek_atribut.py` + self-test) yang membaca daftar `members` dari `Cargo.toml`,
+  sehingga crate yang ditambahkan belakangan ikut diperiksa sejak commit pertama.
+
 - **`gerbang kualitas (wajib)`**: satu check yang mewakili `aksesibilitas (axe-core)` dan
   `kinerja p50/p95 (inti domain)`. Ia memeriksa `needs.*.result` dan menolak apa pun selain
   `success` — termasuk job `skipped`, yang oleh GitHub dianggap lulus saat dipakai sebagai

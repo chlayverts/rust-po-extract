@@ -13,6 +13,7 @@
 //!
 //! Modul-modulnya tinggal di `lib.rs` (lihat alasannya di sana): uji integrasi perlu
 //! merakit router web tanpa membuka port.
+#![forbid(unsafe_code)]
 
 use po_app::{cli, config, doctor, pipeline, web};
 

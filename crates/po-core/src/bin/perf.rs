@@ -26,6 +26,7 @@
 //! Keluar dengan kode 1 bila p95 total melewati `--anggaran-p95-ms` (default 25 ms): satu
 //! dokumen 40 item seharusnya selesai jauh di bawah itu, jadi batas ini hanya menangkap
 //! kemunduran besar (mis. alokasi di dalam loop) tanpa gagal karena runner CI sedang sibuk.
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

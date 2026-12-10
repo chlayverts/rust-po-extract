@@ -23,6 +23,7 @@
 //! Mempercayai keluaran model. Hasil selalu berupa [`ExtractionOutput`] mentah, lalu
 //! dinormalisasi dan divalidasi oleh `po-core`. LLM **tidak** diminta memberi skor
 //! keyakinan — skor dihitung sistem (lihat `po_core::confidence`).
+#![forbid(unsafe_code)]
 
 pub mod http;
 pub mod mock;

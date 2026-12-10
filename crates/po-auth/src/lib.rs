@@ -18,6 +18,7 @@
 //!
 //! Token disimpan **sudah di-hash** di database: bocornya tabel `sessions` tidak langsung
 //! memberi penyerang sesi aktif.
+#![forbid(unsafe_code)]
 
 use std::time::{Duration, SystemTime};
 

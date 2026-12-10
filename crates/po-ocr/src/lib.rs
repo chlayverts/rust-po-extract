@@ -18,6 +18,7 @@
 //! memasang pustaka itu — padahal 90% pengujian tidak membutuhkan OCR sungguhan.
 //! Karena itu OCR asli diisolasi di fitur `tesseract`, sementara seluruh pipeline diuji
 //! dengan [`MockOcrEngine`] yang deterministik.
+#![forbid(unsafe_code)]
 
 pub mod mock;
 pub mod pdf;
