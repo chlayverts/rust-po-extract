@@ -67,6 +67,18 @@ mengubah cara pakai.
 
 ### Added
 
+- **Uji in-process untuk jalur socket `web/server.rs`.** Uji web lain memakai
+  `tower::oneshot` — tidak ada socket yang dibuka, jadi tiga hal di `server.rs` tidak pernah
+  dijalankan siapa pun: pengikatan alamat (`BIND_ADDR`), penyediaan `ConnectInfo`, dan
+  `with_graceful_shutdown`. Yang kedua paling berbahaya: tanpa `ConnectInfo`, pembatas login
+  jatuh ke penanda `"lokal"` dan memperlakukan semua klien sebagai satu sumber — satu
+  penyerang lalu mengunci seluruh kantor, tanpa satu uji pun merah.
+  `serve` dipecah menjadi `alamat_bind` + `sajikan(listener, app, mati)`, sehingga uji bisa
+  menentukan sendiri kapan server berhenti (Ctrl+C tidak bisa dikirim ke satu tugas saja).
+  Tiga uji baru: pesan galat `BIND_ADDR`, bentuk alamat yang sah, dan uji socket sungguhan
+  yang membuktikan `ConnectInfo` terisi IP peer serta port benar-benar tertutup setelah
+  penghentian rapi.
+
 - **`#![forbid(unsafe_code)]` di 9 akar crate** — setiap `src/lib.rs`, `src/main.rs`, dan
   `src/bin/*.rs` di 7 crate workspace. Atribut di `lib.rs` tidak melindungi biner, dan crate
   baru tidak mewarisi apa pun; karena itu ada penjaga `make atribut-crate`

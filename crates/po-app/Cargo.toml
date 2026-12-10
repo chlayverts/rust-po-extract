@@ -27,7 +27,18 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "net", "signal"] }
+# `io-util` & `sync`: dipakai uji `web::server` (socket sungguhan + sinyal berhenti buatan
+# sendiri). Keduanya fitur ringan dan tidak menambah crate baru ke lockfile.
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "fs",
+    "time",
+    "net",
+    "signal",
+    "io-util",
+    "sync",
+] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
