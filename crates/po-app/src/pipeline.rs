@@ -346,8 +346,11 @@ pub async fn run_job(
         Ok(o) => o,
         Err(e) => {
             let msg = e.to_string();
-            // Transien: 429/5xx dan gangguan jaringan memang layak diulang setelah jeda.
-            po_db::repo::finish_job_gagal(pool, job_id, &msg, true).await?;
+            // Hanya gangguan sesaat yang dijadwalkan ulang. Dulu semua galat LLM dianggap
+            // transien, sehingga API key salah atau kuota habis dicoba ulang sampai batas
+            // percobaan — worker sibuk untuk kegagalan yang pasti terulang.
+            let boleh_ulang = e.boleh_ulang();
+            po_db::repo::finish_job_gagal(pool, job_id, &msg, boleh_ulang).await?;
             return Err(PipelineError::Llm(msg));
         }
     };

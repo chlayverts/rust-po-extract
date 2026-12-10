@@ -68,6 +68,10 @@ mengubah cara pakai.
   + `refusal: "…"`; Gemini mengirim `promptFeedback.blockReason` atau `finishReason` tanpa
   `parts`. Sebelumnya semuanya menjadi `LlmError::Empty`, yang membuat operator menyimpulkan
   promptnya rusak padahal penyedia yang menolak. Sekarang alasannya ikut disebut.
+- **Galat LLM yang pasti terulang tidak lagi dijadwalkan ulang.** Pipeline dulu menganggap
+  semua galat LLM transien, sehingga API key salah, kuota habis, atau penolakan filter dicoba
+  ulang sampai batas percobaan. Kini `LlmError::boleh_ulang()` memisahkan gangguan sesaat
+  (`RateLimited`, `Network`) dari kegagalan yang hanya berubah bila operator bertindak.
 - Jalur teks dan gambar Gemini memakai **satu** fungsi parsing (`parse_gemini_response`);
   sebelumnya dua salinan, dan salinan selalu menyimpang.
 

@@ -106,6 +106,28 @@ pub enum LlmError {
     Config(String),
 }
 
+impl LlmError {
+    /// Apakah galat ini **layak dicoba ulang**?
+    ///
+    /// Antrean punya kebijakan coba-ulang sendiri (jeda 1, 2, … menit). Tanpa pembeda ini,
+    /// API key salah atau kuota habis ikut dicoba ulang sampai batas percobaan: worker sibuk,
+    /// berkas lain menunggu, dan hasilnya pasti sama. Hanya gangguan **sesaat** yang kembali
+    /// `true`.
+    ///
+    /// Pembedanya bukan "galat atau bukan", tetapi "apakah masukan yang sama bisa memberi
+    /// hasil berbeda":
+    ///
+    /// - `RateLimited`, `Network` — gangguan sesaat, ya;
+    /// - `MissingApiKey`, `Auth`, `Quota`, `Config` — salah konfigurasi, tidak akan berubah
+    ///   sampai operator bertindak;
+    /// - `Refused`, `BadRequest`, `Unsupported` — penyedia menolak masukan ini;
+    /// - `InvalidJson`, `Empty` — suhu 0, prompt sama, keluaran sama (yang perlu diperbaiki
+    ///   promptnya, bukan menjalankannya lagi).
+    pub fn boleh_ulang(&self) -> bool {
+        matches!(self, LlmError::RateLimited(_) | LlmError::Network(_))
+    }
+}
+
 /// Antarmuka penyedia LLM.
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
@@ -331,6 +353,41 @@ mod tests {
     fn provider_mock_selalu_bisa_dibuat() {
         let p = provider_from_config("mock", None, LlmOptions::default()).unwrap();
         assert_eq!(p.name(), "mock");
+    }
+
+    /// Kebijakan coba-ulang antrean bersandar pada pemetaan ini. Diuji berurutan supaya
+    /// varian baru wajib memilih sisi — bukan diam-diam dianggap layak diulang.
+    #[test]
+    fn hanya_gangguan_sesaat_yang_boleh_diulang() {
+        let sesaat = [
+            LlmError::RateLimited(429),
+            LlmError::Network("koneksi putus".into()),
+        ];
+        for e in &sesaat {
+            assert!(e.boleh_ulang(), "{e} seharusnya boleh diulang");
+        }
+
+        let permanen = [
+            LlmError::MissingApiKey("openai".into()),
+            LlmError::UnknownProvider("wat".into()),
+            LlmError::Auth,
+            LlmError::Quota("insufficient_quota".into()),
+            LlmError::Refused("diblokir filter penyedia (SAFETY)".into()),
+            LlmError::BadRequest {
+                status: 400,
+                message: "API key tidak valid".into(),
+            },
+            LlmError::InvalidJson("bukan JSON".into()),
+            LlmError::Empty,
+            LlmError::Unsupported("mock".into()),
+            LlmError::Config("model kosong".into()),
+        ];
+        for e in &permanen {
+            assert!(
+                !e.boleh_ulang(),
+                "{e} tidak akan berubah bila diulang; jangan jadwalkan ulang"
+            );
+        }
     }
 
     #[test]

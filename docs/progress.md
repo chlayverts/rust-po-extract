@@ -1056,6 +1056,8 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   - Dua galat baru: `LlmError::Quota` (kuota habis, percobaan ulang tidak menolong) dan
     `LlmError::Refused` (model/filter menolak, beserta alasannya).
   - `parse_gemini_response` menyatukan jalur teks dan gambar yang sebelumnya dua salinan.
+  - `LlmError::boleh_ulang()`: pipeline dulu menganggap **semua** galat LLM transien, jadi API
+    key salah dan penolakan filter ikut dijadwalkan ulang sampai batas percobaan.
 - **Temuan**: 429 `insufficient_quota` dulu dicoba ulang 3× dengan tidur 1+2+4 detik — tujuh
   detik per berkas untuk kegagalan yang pasti berulang. Penolakan model (`refusal`,
   `blockReason`) dulu tampil sebagai "jawaban model kosong", menyesatkan operator.
