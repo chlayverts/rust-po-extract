@@ -13,6 +13,7 @@
 
 pub mod auth_mw;
 pub mod handlers;
+pub mod metrics;
 pub mod server;
 pub mod templates;
 
@@ -44,6 +45,8 @@ pub struct AppState {
     /// Percayai `X-Forwarded-For` (hanya bila aplikasi memang berada di belakang
     /// reverse proxy milik sendiri, `TRUST_PROXY=1`). Lihat `handlers::auth::alamat_klien`.
     pub trust_proxy: bool,
+    /// Penghitung untuk `/metrics`; satu instance per proses.
+    pub metrik: std::sync::Arc<metrics::Metrik>,
 }
 
 impl AppState {
@@ -67,6 +70,7 @@ impl AppState {
                 50,
             )),
             trust_proxy: false,
+            metrik: std::sync::Arc::new(metrics::Metrik::new()),
         }
     }
 
@@ -423,6 +427,10 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
             get(handlers::upload::upload_form).post(handlers::upload::upload_submit),
         )
         .route("/healthz", get(handlers::health::healthz))
+        // Metrik untuk perayap: tanpa autentikasi (perayap tidak memegang sesi), jadi
+        // isinya dijaga agar tidak sensitif dan aksesnya wajib dibatasi di reverse proxy
+        // (docs/14). Yang diekspos hanya hitungan, bukan data.
+        .route("/metrics", get(metrics::metrics))
         // --- JSON API (integrasi & klien masa depan; Leptos ditunda, docs/16) ---
         .route("/api/stats", get(handlers::api::stats))
         .route("/api/pos", get(handlers::api::list_pos))
@@ -450,6 +458,14 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth_mw::load_session,
+        ))
+        // Metrik & `request-id` dipasang paling luar: hanya dengan begitu jawaban yang
+        // ditolak middleware lain (CSRF, sesi) dan galat Axum ikut terhitung. Metrik yang
+        // hanya menghitung permintaan "yang berhasil" akan tampak sehat tepat saat sistemnya
+        // sedang bermasalah.
+        .layer(middleware::from_fn_with_state(
+            state.metrik.clone(),
+            metrics::catat_permintaan,
         ))
         .with_state(state)
 }

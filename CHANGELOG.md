@@ -67,6 +67,17 @@ mengubah cara pakai.
 
 ### Added
 
+- **`GET /metrics`** — eksposisi teks format Prometheus: jumlah permintaan per kelas status
+  (`2xx`…`5xx`, tanpa kode per rute agar kardinalitasnya terkendali), umur proses, jumlah
+  percobaan login yang diblokir, dan ukuran peta pembatas login (gauge terakhir itulah
+  satu-satunya cara melihat kebocoran memori pembatas sebelum prosesnya mati). Isinya dijaga
+  agar hanya berisi angka — tidak ada jalur, email, atau ID.
+- **`x-request-id` di setiap jawaban** — penanda per permintaan yang juga ditulis ke log.
+  Tanpa ini, satu halaman galat yang dilaporkan operator tidak bisa dicocokkan dengan baris
+  log mana pun karena semuanya terlihat sama. Middleware metrik dipasang **paling luar**,
+  sehingga jawaban yang ditolak middleware CSRF/sesi dan galat Axum ikut terhitung — metrik
+  yang hanya menghitung permintaan berhasil akan tampak sehat tepat saat sistem bermasalah.
+
 - **Uji in-process untuk jalur socket `web/server.rs`.** Uji web lain memakai
   `tower::oneshot` — tidak ada socket yang dibuka, jadi tiga hal di `server.rs` tidak pernah
   dijalankan siapa pun: pengikatan alamat (`BIND_ADDR`), penyediaan `ConnectInfo`, dan

@@ -366,6 +366,7 @@ pub async fn login_submit(
     // kata sandi yang kebetulan benar tetap diterima meski IP-nya sudah diblokir — artinya
     // pembatas hanya memperlambat tebakan yang salah, bukan menghentikan percobaan.
     if state.login_limiter.diblokir(&kunci) || state.login_limiter_ip.diblokir(&ip) {
+        state.metrik.catat_login_diblokir();
         tracing::warn!(ip = %ip, "login dari IP/akun yang diblokir ditolak");
         return Err(WebError::TooManyRequests(
             "Terlalu banyak percobaan masuk. Coba lagi dalam 15 menit.".into(),
@@ -402,6 +403,7 @@ pub async fn login_submit(
             // penyerang tidak bisa membedakan "salah" dari "diblokir" hanya dari isi
             // halaman, dan supaya percobaan berikutnya benar-benar berhenti.
             if terbatas {
+                state.metrik.catat_login_diblokir();
                 return Err(WebError::TooManyRequests(format!(
                     "Terlalu banyak percobaan masuk. Coba lagi dalam {} menit.",
                     15

@@ -1145,3 +1145,20 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - **Biaya**: fitur tokio `io-util` + `sync` (tanpa crate baru); tidak ada dependensi uji
   tambahan — klien HTTP-nya ditulis seadanya di berkas uji.
 - **Selanjutnya**: `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata + 30 PO ground truth.
+
+## 2026-12-10 (lanjutan) — `/metrics` + `request-id`: operasi akhirnya punya angka
+
+- **Masalahnya**: `/healthz` hanya menjawab "hidup". "Seberapa banyak permintaan, berapa yang
+  gagal, siapa yang sedang diblokir" hanya bisa ditebak. Dan tanpa `request-id`, satu halaman
+  galat yang dilaporkan operator tidak bisa dicocokkan dengan baris log mana pun.
+- **Dikerjakan** (`web/metrics.rs`): penghitung per kelas status (label hanya `2xx`…`5xx` —
+  kode per rute akan meledakkan kardinalitas), umur proses, `po_login_diblokir_total`, dan
+  `po_login_pembatas_kunci` (gauge dari `jumlah_kunci()` yang dibuat di PR #44). Middleware
+  memberi `x-request-id`, mencatat satu baris log berisi id + metode + jalur + status, dan
+  dipasang **paling luar** supaya jawaban 403/429/404/500 ikut terhitung.
+- **Batas yang ditulis, bukan disembunyikan**: `/metrics` tanpa autentikasi (perayap tidak
+  memegang sesi) dan isinya hanya angka; `docs/14` menyebutnya harus dibatasi di reverse proxy.
+- **Uji**: 4 uji unit (`kelas_dari`, angka di `render`, tidak ada data pribadi di keluaran, id
+  unik & sah sebagai header, middleware menghitung 2xx/4xx/5xx) dan 2 uji e2e (`/metrics` 200
+  tanpa sesi + `x-request-id` unik; pemblokiran login terlihat di metrik).
+- **Selanjutnya**: `#10` E1–E4 provider nyata + 30 PO ground truth.

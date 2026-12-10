@@ -112,6 +112,7 @@ Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
 |---|---|---|
 | Volume untuk `/data` | `DATABASE_URL=sqlite:///data/app.db`, `UPLOAD_DIR=/data/uploads` | Tanpa volume, **semua PO hilang setiap redeploy** |
 | Health check | `GET /healthz` → 200 | Supaya platform tahu kapan siap |
+| Metrik | `GET /metrics` (teks Prometheus) | Isinya hanya hitungan, tetapi **tanpa autentikasi** karena perayap tidak memegang sesi — batasi di reverse proxy (`deny` untuk publik) |
 | Port | `BIND_ADDR=0.0.0.0:3000` di dalam container, diterbitkan hanya ke `127.0.0.1` | Akses publik harus lewat proxy yang menangani TLS |
 | Reverse proxy | Caddy/Nginx + HTTPS, lalu `COOKIE_SECURE=1` | Cookie sesi diberi `Secure` hanya lewat HTTPS |
 | Worker | `po-app extract-queue` terjadwal, bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |
