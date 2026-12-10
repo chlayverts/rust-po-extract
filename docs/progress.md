@@ -1063,3 +1063,22 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   `blockReason`) dulu tampil sebagai "jawaban model kosong", menyesatkan operator.
 - **Selanjutnya**: aksesibilitas & kinerja dijadikan job wajib; `#![forbid(unsafe_code)]`;
   pembersihan `LoginLimiter`; metrik/request-id.
+
+## 2026-12-10 — Aksesibilitas & kinerja: gerbang, bukan lagi pemberi sinyal
+
+- **Pemicu**: `docs/20` §5 butir 5 — dua job ini berguna tetapi tidak memblokir apa pun, jadi
+  regresi aksesibilitas/kinerja bisa masuk `main` tanpa ada yang menghalangi.
+- **Dilakukan**:
+  - Job `gerbang kualitas (wajib)` (`needs: [aksesibilitas, kinerja]`, `if: always()`) yang
+    menolak `needs.*.result` selain `success`. Bentuk ini dipilih karena GitHub menganggap
+    check `skipped` sebagai lulus — job sinyal yang berhenti bisa lolos diam-diam.
+  - Job kinerja kini **membuktikan anggarannya menggigit**: harness dijalankan dengan anggaran
+    negatif dan wajib keluar kode 1. Sebelumnya "p95 ≤ 25 ms" hanya komentar.
+  - Self-test aksesibilitas **tidak** diduplikasi di job a11y: `make verify-all` sudah
+    menjalankannya; uji yang sama dua kali hanya menambah waktu runner.
+- **Buntu yang dicatat, bukan disembunyikan**: menambah `gerbang kualitas (wajib)` ke ruleset
+  `proteksi-main` butuh admin repo; token sesi ini ditolak `403 Resource not accessible by
+  integration`. Langkah kliknya ditulis di `CONTRIBUTING.md` dan README. Yang bisa dikerjakan
+  tanpa admin — membuat gerbangnya ada, dan menguji bahwa gerbangnya bukan hiasan — sudah.
+- **Selanjutnya**: `#7` `#![forbid(unsafe_code)]` di 7 crate; `#6` pembersihan `LoginLimiter`;
+  `#8` uji `router()` in-process; `#9` `/metrics` + request-id.

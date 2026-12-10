@@ -47,6 +47,14 @@ Diukur dari CI pada `main` (`de314f2`), bukan dari ingatan:
 Empat job berguna tetapi **tidak wajib**: aksesibilitas, kinerja, SBOM, CodeQL. Artinya,
 regresi di sana bisa masuk ke `main` tanpa ada yang menghalangi — lihat temuan P1-5.
 
+> **Diperbarui 2026-12-10:** aksesibilitas dan kinerja kini dirangkum job `gerbang kualitas
+> (wajib)` yang menolak hasil selain `success` — termasuk job `skipped`, yang oleh GitHub
+> dianggap lulus. Gerbang itu sendiri belum wajib: menambahkannya ke ruleset `proteksi-main`
+> butuh admin repo, dan token otomasi ditolak `403`. Sampai langkah itu diklik, statusnya
+> tetap "pemberi sinyal"; yang berubah adalah kini ada **satu** check untuk dijadikan wajib,
+> bukan dua, dan logika putusannya diuji (anggaran kinerja dibuktikan menggigit lewat exit 1,
+> ambang aksesibilitas lewat `aksesibilitas.py --self-test`).
+
 ---
 
 ## 3. Temuan
@@ -74,6 +82,9 @@ uji *restore*. SQLite tanpa backup = kehilangan seluruh data pilot sekaligus.
 
 **5. Empat job berguna tidak wajib** (tabel §2). Rekomendasi: jadikan **aksesibilitas** dan
 **kinerja** wajib (masing-masing < 5 menit, deterministik). SBOM & CodeQL tetap pemberi sinyal.
+
+> **Diperbarui 2026-12-10:** gerbangnya sudah ada (`gerbang kualitas (wajib)`, menolak
+> `skipped`); yang tersisa hanya satu klik admin di ruleset. Lihat catatan §2.
 
 **6. Jalur provider nyata tidak pernah dieksekusi di CI.** Semua uji memakai `LLM_PROVIDER=mock`
 dan `OCR_ENGINE=mock` — keputusan yang benar (tanpa API key, tanpa biaya), tetapi berarti
@@ -139,6 +150,7 @@ Ini bukan pujian, ini daftar agar tidak "diperbaiki" tanpa alasan:
 | 2 | Backup terjadwal + uji *restore* | 30 menit | data pilot tidak bisa diulang |
 | 3 | `COOKIE_SECURE=1`, `TRUST_PROXY=1`, hapus akun seed di server | 10 menit | risiko langsung saat dipakai |
 | 4 | Jadikan aksesibilitas + kinerja wajib | 5 menit | nilainya hilang bila tidak memblokir |
+| 4a | ↳ job `gerbang kualitas (wajib)` sudah ada; **tinggal diklik** di ruleset (admin) | 1 menit | token otomasi tidak berwenang mengubah ruleset |
 | 5 | Uji konkurensi dua penulis | 1–2 jam | satu-satunya klaim arsitektur yang belum diuji |
 | 6 | Fixture respons provider nyata | 2 jam | perubahan API provider |
 
@@ -183,8 +195,9 @@ minggu membuatnya tidak dapat dipercaya sebagai bukti. Yang berubah dicatat di s
 | Resep cadangan README | `compose cp app.db` (bocor WAL) | `stop` + `tar` seluruh volume | `README.md`, `docs/14` |
 | Uji konkurensi dua penulis | tidak ada | **4 uji** di `crates/po-db/tests/konkurensi.rs` | job `build + test` |
 
-Yang **tetap** ada di §5 dan belum dikerjakan: aksesibilitas dan kinerja sebagai job wajib,
-serta fixture respons provider nyata. Backup + uji *restore* (PR #34) dan uji konkurensi dua
-penulis (PR berikutnya) sudah ditutup sejak audit ini ditulis.
+Yang **tetap** ada di §5 dan belum dikerjakan: aksesibilitas dan kinerja sebagai **check
+wajib** — gerbangnya sudah ada, tinggal diklik admin; sisanya menunggu pemilik repo. Backup +
+uji *restore* (PR #34), uji konkurensi dua penulis (PR #39), kebijakan coba-ulang job (PR #35),
+dan fixture respons provider nyata (PR #40) sudah ditutup sejak audit ini ditulis.
 Celah `main.rs`/`cli.rs` yang tadinya 0 % sudah ditutup — itulah satu-satunya temuan P0 §3 yang
 hilang dari daftar ini.

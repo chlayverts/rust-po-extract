@@ -128,12 +128,28 @@ wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan
 | 6 | `cakupan uji (cargo-llvm-cov)` |
 | 7 | `make verify-all (tanpa Rust)` |
 
+**Satu check lagi menunggu diaktifkan admin repo: `gerbang kualitas (wajib)`** (check ke-8).
+Job itu tidak menguji apa pun sendiri; ia memeriksa `needs.*.result` dari
+`aksesibilitas (axe-core)` dan `kinerja p50/p95 (inti domain)` dan gagal bila salah satunya
+bukan `success`. Dua alasan bentuk ini dipilih alih-alih menandai kedua job langsung:
+
+1. GitHub menganggap check **skipped** sebagai lulus. Job yang berhenti karena `if:` bisa lolos
+   diam-diam; gerbang ini menolaknya.
+2. Satu check wajib cukup ditambah `needs`-nya bila nanti ada job sinyal ketiga.
+
+Menambahkannya: *Settings → Rules → Rulesets → `proteksi-main` → Required status checks →
+tambah `gerbang kualitas (wajib)`*. Token otomasi (`GITHUB_TOKEN`/aplikasi) **tidak** berwenang
+mengubah ruleset — percobaan lewat API berakhir `403 Resource not accessible by integration`.
+
 **Tiga job sengaja TIDAK dijadikan wajib**, dan alasannya bukan kelalaian:
 
 - `build image + uji asap` hanya berjalan bila berkas yang memengaruhinya berubah
   (`Dockerfile`, `crates/**`, `Cargo.*`, …). Menjadikannya wajib akan membuat PR dokumentasi
   menunggu pemeriksaan yang tidak akan pernah muncul.
 - `eval E0 baseline` dan `kunci dependensi` hanya berjalan lewat *Run workflow* manual.
+- `SBOM`, `tangkapan layar`, dan kedua job masukan gerbang (`aksesibilitas`, `kinerja`) tidak
+  perlu wajib sendiri: gerbang sudah mewakili keduanya, dan status wajib ganda hanya membuat
+  daftar di ruleset lebih mudah basi.
 
 > Bila nama job di `ci.yml` berubah, daftar di ruleset **harus diperbarui**. Kalau tidak, PR
 > akan menunggu check yang tidak pernah muncul — kegagalan yang membingungkan karena tidak

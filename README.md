@@ -391,16 +391,21 @@ rust-po-extract/
 | `cargo run -p eval -- --provider mock` | metrik akurasi E1 per field (tanpa API key) | ✅ |
 | `cargo run -p eval -- compare --prompts v1,v2` | E2: bandingkan versi prompt (butuh provider sungguhan) | ✅ |
 
-Setiap commit, `ci.yml` menjalankan **13 job**: `build + test` (7 crate), `e2e web`, `fmt + clippy
+Setiap commit, `ci.yml` menjalankan **14 job**: `build + test` (7 crate), `e2e web`, `fmt + clippy
 (wajib)`, `RUSTSEC (cargo audit)`, `lisensi & sumber dependensi (cargo-deny)`, `cakupan uji
 (cargo-llvm-cov)`, `make verify-all` (termasuk kontrak OpenAPI), `aksesibilitas (axe-core)`,
-`kinerja p50/p95`, `SBOM (CycloneDX)`, `eval E0 (mock)`, `tangkapan layar`, dan `kunci
-dependensi`. `docker.yml` menambah `build image + uji asap`, dan CodeQL berjalan terpisah.
+`kinerja p50/p95`, `gerbang kualitas (wajib)`, `SBOM (CycloneDX)`, `eval E0 (mock)`,
+`tangkapan layar`, dan `kunci dependensi`. `docker.yml` menambah `build image + uji asap`, dan CodeQL berjalan terpisah.
 
 **Tujuh** di antaranya wajib untuk menggabung PR (ruleset `proteksi-main`): `build + test`,
 `e2e web`, `fmt + clippy`, `RUSTSEC`, `cargo-deny`, `cakupan uji`, `make verify-all`. Sisanya
 pemberi sinyal — pemisahan itu beserta alasannya ada di [`docs/20`](docs/20-audit-sistem.md) §2.
-Angka cakupan tersimpan sebagai artefak `cakupan-lcov`, bukan klaim.
+Aksesibilitas dan kinerja kini dirangkum job **`gerbang kualitas (wajib)`**: job itu menolak
+hasil apa pun selain `success`, termasuk job yang *skipped* — yang oleh GitHub dianggap lulus.
+Menjadikannya check wajib ke-8 adalah satu klik admin repo (*Settings → Rules → Rulesets →
+`proteksi-main`*); token otomasi tidak berwenang mengubahnya, jadi langkah itu dicatat di
+[`CONTRIBUTING.md`](CONTRIBUTING.md) alih-alih diklaim sudah beres. Angka cakupan tersimpan
+sebagai artefak `cakupan-lcov`, bukan klaim.
 
 ---
 
