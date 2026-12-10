@@ -9,6 +9,7 @@
 //!
 //! `main.rs` tetap tipis: mem-parse argumen, memuat konfigurasi, lalu memanggil fungsi
 //! di sini. Dengan begitu tidak ada logika yang hanya hidup di dalam biner.
+#![forbid(unsafe_code)]
 
 pub mod cli;
 pub mod config;

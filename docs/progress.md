@@ -1082,3 +1082,17 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   tanpa admin — membuat gerbangnya ada, dan menguji bahwa gerbangnya bukan hiasan — sudah.
 - **Selanjutnya**: `#7` `#![forbid(unsafe_code)]` di 7 crate; `#6` pembersihan `LoginLimiter`;
   `#8` uji `router()` in-process; `#9` `/metrics` + request-id.
+
+## 2026-12-10 (lanjutan) — `#![forbid(unsafe_code)]` sebagai janji, bukan catatan
+
+- **Dikerjakan**: atribut dipasang di **9 akar crate** — 6 `lib.rs`, 2 `main.rs` (po-app, eval),
+  dan `src/bin/perf.rs`. Lima menit kerja, tetapi yang membuatnya bertahan adalah penjaganya.
+- **Kenapa penjaga, bukan hanya atribut**: `lib.rs` dan `main.rs` adalah crate berbeda bagi
+  `rustc`. Atribut di pustaka **tidak** melindungi biner; dan crate yang ditambahkan nanti tidak
+  mewarisi apa pun — semuanya tetap hijau, janjinya hilang tanpa gejala.
+  `tools/ci/cek_atribut.py` membaca `members` dari `Cargo.toml`, jadi cakupannya ikut tumbuh
+  sendiri. Self-test-nya membangun workspace palsu (patuh / lupa / atribut hanya di lib) dan
+  memastikan ketiganya dinilai benar.
+- **Masuk** `make verify-all` (check wajib) — tanpa Rust, jadi tidak menambah waktu runner.
+- **Selanjutnya**: `#6` `LoginLimiter` tanpa pembersihan; `#8` uji `router()` in-process;
+  `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata.
