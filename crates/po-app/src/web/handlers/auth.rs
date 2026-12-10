@@ -118,7 +118,12 @@ impl LoginLimiter {
         let ke = self
             .sisip_sejak_sapu
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if ke % SAPU_SETIAP == 0 || peta.len() > MAKS_KUNCI {
+        // `is_multiple_of()` baru stabil di Rust 1.87, sedangkan repo ini menjanjikan
+        // stable ≥ 1.80 (docs/07). Sisa bagi sudah jelas di sini; allow-nya disertai alasan,
+        // bukan dibiarkan sebagai peringatan yang tak dibaca.
+        #[allow(clippy::manual_is_multiple_of)]
+        let giliran_sapu = ke % SAPU_SETIAP == 0;
+        if giliran_sapu || peta.len() > MAKS_KUNCI {
             sapu(&mut peta, sekarang, self.jendela);
         }
         let v = peta.entry(ip.to_string()).or_default();
@@ -181,7 +186,7 @@ fn sapu(
         .iter()
         .filter_map(|(k, v)| v.last().map(|t| (*t, k.as_str())))
         .collect();
-    umur.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    umur.sort_unstable_by_key(|(t, _)| *t);
     let buang: Vec<String> = umur
         .into_iter()
         .take(peta.len() - MAKS_KUNCI)
