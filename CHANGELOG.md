@@ -67,6 +67,18 @@ mengubah cara pakai.
 
 ### Added
 
+- **`make eval-siap` / `make eval-kesepakatan`** (`tools/eval/cek_ground_truth.py`). Ground
+  truth yang salah akan tampil sebagai mesin yang buruk: `total_amount` berupa float, tanggal
+  `02/11/2026`, atau `confidence` yang ikut tersalin dari keluaran sistem semuanya tetap "JSON
+  sah", jadi pemeriksaan *parse* tidak menangkapnya. Pemeriksa ini menolak ketiganya, memeriksa
+  `po_number` unik antar dokumen, kategori & anotator di `notes.md`, lalu melaporkan kesiapan
+  E1–E4 (jumlah dokumen vs sasaran 30, pasangan anotasi, kunci API, dataset sintetis).
+  `--kesepakatan` menghitung persentase kesepakatan **dan Cohen's kappa** untuk pasangan
+  `expected.json` + `expected.<inisial>.json` — aturan "5 dokumen dianotasi dua orang" di
+  `docs/06` §1 kini bisa dijalankan, bukan hanya ditulis.
+  Self-test-nya masuk `make verify-all`; pemeriksaan dokumennya sendiri tidak, karena
+  `data/ground_truth/` berisi data komersial yang tidak di-commit.
+
 - **`GET /metrics`** — eksposisi teks format Prometheus: jumlah permintaan per kelas status
   (`2xx`…`5xx`, tanpa kode per rute agar kardinalitasnya terkendali), umur proses, jumlah
   percobaan login yang diblokir, dan ukuran peta pembatas login (gauge terakhir itulah
