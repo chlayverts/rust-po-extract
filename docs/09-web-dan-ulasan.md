@@ -184,6 +184,7 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 | Path traversal (unggah) | berkas disimpan dengan nama **hash**; komponen jalur dibuang dari nama tampilan | `upload.rs` |
 | Open redirect | `/login?next=` hanya menerima jalur internal (`/...`, bukan `//` atau `\`) | `auth.rs` |
 | Brute force | pembatas dalam aplikasi: 10 kegagalan / 15 menit per (IP + akun), plus 50 per IP; diperiksa **sebelum** sandi diverifikasi → `429` | `handlers::auth::LoginLimiter` |
+| Memori pembatas | peta kunci dibatasi **8.192** entri, disapu tiap 512 sisipan (bukan tiap panggilan), kunci memotong email di 120 karakter | `LoginLimiter`, `sapu()` |
 | CSRF | POST/PUT/PATCH/DELETE diperiksa terhadap `Sec-Fetch-Site`, `Origin`, lalu `Referer`; asal asing → `403` | `web::csrf_guard` |
 | Kebocoran detail internal | halaman galat tidak menampilkan pesan database; detail hanya di log | `handlers::WebError` |
 | Akses tanpa sesi | setiap handler yang mengubah data memanggil `require_write()` | `po-auth` |

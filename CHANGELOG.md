@@ -26,6 +26,18 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Pembatas login tidak lagi bisa dipakai untuk menghabiskan memori atau CPU.** Kuncinya
+  adalah `ip|email`, keduanya dari permintaan, jadi jumlah dan panjangnya ditentukan
+  penyerang. Tiga perbaikan:
+  1. peta dibatasi keras **8.192** kunci; bila masih penuh setelah entri kedaluwarsa dibuang,
+     yang dibuang adalah kegagalan **terlama** (blokir terbaru bertahan);
+  2. penyapuan berjalan sekali per **512** sisipan, bukan setiap kali `len()` melewati ambang —
+     dulu, begitu peta penuh entri hidup, seluruh peta dipindai pada *setiap* percobaan login
+     (O(n) per permintaan yang justru bisa dipicu penyerang);
+  3. email dipotong di **120 karakter** saat membentuk kunci: `maxlength` di formulir hanya
+     berlaku di peramban, sedangkan kunci disimpan 15 menit di memori — satu permintaan dengan
+     email 100 KB dulu meninggalkan kunci 100 KB.
+
 - **Langkah pemasangan Poppler di CI tidak lagi gagal karena cermin apt.** `sudo apt-get
   update && install poppler-utils` dijalankan apa adanya di enam job; dua kali sesi ini langkah
   itu gagal sementara (bukan karena kode) dan menahan PR karena ia bagian dari check wajib —

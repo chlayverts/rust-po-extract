@@ -1111,3 +1111,20 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   "rerun" tanpa membaca — kebiasaan yang suatu hari akan melewatkan kegagalan sungguhan.
 - **Selanjutnya**: `#6` `LoginLimiter` tanpa pembersihan; `#8` uji `router()` in-process;
   `#9` `/metrics` + request-id; `#10` E1–E4 provider nyata.
+
+## 2026-12-10 (lanjutan) — Pembatas login: pembersihan yang ada tidak membatasi apa pun
+
+- **Temuan**: `LoginLimiter` memang punya pembersihan, tetapi (1) hanya berjalan bila
+  `len() > 4.096` dan hanya membuang entri **kedaluwarsa**, jadi peta yang penuh entri hidup
+  terus memicu pemindaian penuh pada **setiap** percobaan login; (2) tidak ada batas jumlah
+  kunci sama sekali; (3) kunci `ip|email` memuat email **tanpa batas panjang** — `maxlength`
+  hanya di peramban. Penyerang bisa menentukan sendiri besar memori yang ditahan aplikasi
+  selama 15 menit.
+- **Perbaikan**: batas keras 8.192 kunci dengan pembuangan yang **terlama lebih dulu**; penyapuan
+  teramortisasi (sekali per 512 sisipan, bukan setiap panggilan); email dipotong 120 karakter;
+  IP dipotong 64. `jumlah_kunci()` diekspos untuk uji — dan nanti untuk `/metrics`.
+- **Uji**: 3 uji baru — peta berhenti di batas keras; saat penuh entri hidup yang dibuang adalah
+  kunci terlama dan kegagalan terbaru bertahan; panjang kunci terbatas walau emailnya 100.000
+  karakter.
+- **Selanjutnya**: `#8` uji `router()` in-process; `#9` `/metrics` + request-id; `#10` E1–E4
+  provider nyata.
