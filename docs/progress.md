@@ -1182,3 +1182,13 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   konstan → κ tak terdefinisi). Masuk `make verify-all`.
 - **Sisa pekerjaan #10 (manusia/lingkungan)**: anonimkan ±30 PO nyata, isi `expected.json`,
   anotasi kedua untuk 5 dokumen, lalu jalankan E1–E4 dengan kunci API sungguhan.
+
+## 2026-12-10 (lanjutan) — Gerbang kualitas resmi jadi check wajib ke-8
+
+- `gerbang kualitas (wajib)` diaktifkan di ruleset `proteksi-main` (Settings → Rules → Rulesets).
+  Diverifikasi lewat API: 8 check wajib, `bypass_actors` kosong, `strict_required_status_checks`
+  aktif, 0 persetujuan, force-push tetap dilarang — tidak ada aturan lama yang bergeser.
+- Artinya `aksesibilitas (axe-core)` dan `kinerja p50/p95` **sekarang benar-benar memblokir**
+  penggabungan PR, tidak lagi sekadar berwarna merah di daftar.
+- Dokumen yang tadinya jujur menulis "belum wajib / menunggu admin" diperbarui supaya tidak
+  berbohong ke arah sebaliknya (README, CONTRIBUTING, docs/20 §2/§5/§7, CHANGELOG).
