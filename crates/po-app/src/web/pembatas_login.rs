@@ -836,15 +836,17 @@ mod tests {
     #[tokio::test]
     async fn kunci_tanpa_ttl_diperbaiki() {
         let s = RedisPalsu::mulai().await;
-        let p = Pembatas::redis(&s.url(), "ip", Duration::from_secs(30), 2).unwrap();
-        // Kunci "warisan" dari proses yang mati antara INCR dan PEXPIRE: hitungan sudah
-        // melewati batas tetapi tanpa TTL sama sekali.
-        p.catat_gagal("x").await;
+        let p = Pembatas::redis(&s.url(), "ip", Duration::from_secs(30), 1).unwrap();
+        // Kunci "warisan" dari proses yang mati antara INCR dan PEXPIRE: hitungan ada,
+        // TTL tidak. Perbaikan sengaja hanya dilakukan ketika hitungan **sudah** melewati
+        // batas — menambah `PTTL` di setiap kegagalan berarti satu perjalanan pulang-pergi
+        // tambahan pada jalur yang paling sering dipakai penyerang.
+        assert!(!p.catat_gagal("x").await);
         let kunci = s.kunci_pertama().unwrap();
         s.isi.lock().unwrap().get_mut(&kunci).unwrap().1 = None;
 
         let terbatas = p.catat_gagal("x").await;
-        assert!(terbatas);
+        assert!(terbatas, "hitungan ke-2 untuk batas 1 harus memblokir");
         let (_, ttl) = s.isi_mentah(&kunci).unwrap();
         assert_eq!(
             ttl,
