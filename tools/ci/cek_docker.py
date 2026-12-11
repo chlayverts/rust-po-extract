@@ -377,6 +377,17 @@ def periksa_caddy(root: Path, h: Hasil) -> None:
     for header in ("X-Frame-Options", "Content-Security-Policy", "X-Content-Type-Options"):
         h.cek("P2", header.lower() not in direktif.lower(), f"Caddy tidak mendefinisikan ulang `{header}`")
     h.cek("P3", "{$DOMAIN:" in teks, "domain dapat diganti lewat environment")
+    # `/metrics` sengaja tanpa autentikasi di aplikasi (perayap tidak memegang sesi), jadi
+    # pembatasannya wajib ada di proxy. Yang diperiksa: ada penyaring `/metrics`, ada daftar
+    # jaringan internal, dan ada jawaban penolakan. Tanpa ketiganya, metrik operasional
+    # terbuka ke publik — dan tidak ada kode aplikasi yang bisa menutupnya.
+    h.cek(
+        "P4",
+        re.search(r"path\s+/metrics", direktif) is not None
+        and "not remote_ip" in direktif
+        and re.search(r"respond\s+@\S+.*\b403\b", direktif) is not None,
+        "Caddy membatasi /metrics ke jaringan internal",
+    )
 
 
 # ------------------------------------------------------------------- environment
@@ -574,6 +585,11 @@ tools
 CADDY_BAIK = """\
 {$DOMAIN:po.example.ac.id} {
 \tencode zstd gzip
+\t@metrik_luar {
+\t\tpath /metrics
+\t\tnot remote_ip 127.0.0.1/32 ::1/128 10.0.0.0/8
+\t}
+\trespond @metrik_luar "403 Forbidden" 403
 \treverse_proxy 127.0.0.1:3000
 }
 """
@@ -691,6 +707,7 @@ def uji_sendiri() -> int:
         ("C18", "worker tanpa override ENTRYPOINT", lambda t: t.write_text(t.read_text().replace('    entrypoint: ["sh", "-c"]\n', ""))),
         ("P1", "Caddy ke alamat lain", lambda t: t.write_text(t.read_text().replace("127.0.0.1:3000", "127.0.0.1:8080"))),
         ("P2", "Caddy mendefinisikan ulang header", lambda t: t.write_text(t.read_text().replace("encode zstd gzip", "header X-Frame-Options DENY"))),
+        ("P4", "Caddy membuka /metrics ke publik", lambda t: t.write_text(t.read_text().replace("\t\tnot remote_ip 127.0.0.1/32 ::1/128 10.0.0.0/8\n", ""))),
         ("S3", "backup tanpa menghentikan penulis", lambda t: t.write_text(t.read_text().replace("docker compose stop app worker\n", ""))),
         ("S4", "backup menyalin app.db saja", lambda t: t.write_text(t.read_text().replace("tar czf /backup", "cp /data/app.db /backup"))),
         ("S5", "arsip tidak diverifikasi", lambda t: t.write_text(t.read_text().replace("tar tzf /backup/a.tar.gz", "true"))),

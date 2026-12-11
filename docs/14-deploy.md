@@ -91,6 +91,14 @@ tidak boleh ada di server publik. Migrasi dijalankan otomatis oleh `serve` saat 
 
 ```bash
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # ganti domain di dalamnya
+
+Setelah reload, buktikan `/metrics` memang tertutup dari luar dan tetap terbuka dari server
+sendiri (dua jawaban berbeda = aturannya bekerja, bukan sekadar ada di berkas):
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://DOMAIN-ANDA/metrics   # 403 dari luar
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/metrics # 200 dari host
+```
 sudo systemctl reload caddy
 ```
 
@@ -112,7 +120,7 @@ Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
 |---|---|---|
 | Volume untuk `/data` | `DATABASE_URL=sqlite:///data/app.db`, `UPLOAD_DIR=/data/uploads` | Tanpa volume, **semua PO hilang setiap redeploy** |
 | Health check | `GET /healthz` → 200 | Supaya platform tahu kapan siap |
-| Metrik | `GET /metrics` (teks Prometheus) | Isinya hanya hitungan, tetapi **tanpa autentikasi** karena perayap tidak memegang sesi — batasi di reverse proxy (`deny` untuk publik) |
+| Metrik | `GET /metrics` (teks Prometheus) | Isinya hanya hitungan, tetapi **tanpa autentikasi** karena perayap tidak memegang sesi. `deploy/Caddyfile` menutupnya untuk jaringan luar (`@metrik_luar` → `403`), jadi hanya `127.0.0.1`/LAN yang bisa membaca |
 | Port | `BIND_ADDR=0.0.0.0:3000` di dalam container, diterbitkan hanya ke `127.0.0.1` | Akses publik harus lewat proxy yang menangani TLS |
 | Reverse proxy | Caddy/Nginx + HTTPS, lalu `COOKIE_SECURE=1` | Cookie sesi diberi `Secure` hanya lewat HTTPS |
 | Worker | `po-app extract-queue` terjadwal, bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |

@@ -1192,3 +1192,17 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   penggabungan PR, tidak lagi sekadar berwarna merah di daftar.
 - Dokumen yang tadinya jujur menulis "belum wajib / menunggu admin" diperbarui supaya tidak
   berbohong ke arah sebaliknya (README, CONTRIBUTING, docs/20 §2/§5/§7, CHANGELOG).
+
+## 2026-12-10 (lanjutan) — "Batasi di proxy" akhirnya punya berkasnya
+
+- **Celah kecil tapi memalukan**: PR #46 menambahkan `/metrics` tanpa autentikasi lalu menulis
+  "wajib dibatasi di reverse proxy". Tidak ada satu baris pun di `deploy/Caddyfile` yang
+  melakukannya — pembaca yang percaya dokumen akan menyebarkan metrik ke publik.
+- **Dikerjakan**: matcher `@metrik_luar` di `deploy/Caddyfile` (`path /metrics` + `not remote_ip`
+  untuk loopback & RFC1918) yang membalas `403`. Prometheus di host yang sama tetap mengambil
+  lewat `127.0.0.1`.
+- **Supaya tidak hilang diam-diam**: pemeriksaan baru `P4` di `tools/ci/cek_docker.py` plus
+  **mutasi** — menghapus baris `not remote_ip` harus membuat self-test gagal (25 mutasi kini,
+  semuanya terdeteksi).
+- `docs/14` memuat perintah verifikasi dua baris (403 dari luar, 200 dari host) supaya yang
+  membuktikannya bukan klaim dokumen.
