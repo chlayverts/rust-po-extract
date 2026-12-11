@@ -113,8 +113,8 @@ mengubah cara pakai.
 - **`gerbang kualitas (wajib)`**: satu check yang mewakili `aksesibilitas (axe-core)` dan
   `kinerja p50/p95 (inti domain)`. Ia memeriksa `needs.*.result` dan menolak apa pun selain
   `success` — termasuk job `skipped`, yang oleh GitHub dianggap lulus saat dipakai sebagai
-  required check. Menandainya wajib cukup satu klik admin di ruleset; token otomasi ditolak
-  `403`, dan itu dicatat apa adanya di `CONTRIBUTING.md` alih-alih diklaim beres.
+  required check. Sejak 2026-12-10 ia juga **check wajib ke-8** di ruleset `proteksi-main`,
+  sehingga aksesibilitas dan kinerja benar-benar memblokir penggabungan PR.
 - **Anggaran kinerja dibuktikan menggigit**: job kinerja menjalankan harness dengan anggaran
   negatif dan memastikan keluarannya kode 1. Sebelumnya ambang p95 hanya berupa komentar —
   tidak ada yang menjaga angka itu tetap bermakna.

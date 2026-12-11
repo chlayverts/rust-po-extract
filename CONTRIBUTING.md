@@ -116,7 +116,7 @@ riwayat yang sudah direview) kecuali diminta sebaliknya.
 
 `main` dilindungi oleh **ruleset** bernama `proteksi-main` di *Settings → Rules → Rulesets*:
 wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan branch), dan
-**tujuh status check wajib**:
+**delapan status check wajib**:
 
 | # | Nama check |
 |---|---|
@@ -127,9 +127,9 @@ wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan
 | 5 | `lisensi & sumber dependensi (cargo-deny)` |
 | 6 | `cakupan uji (cargo-llvm-cov)` |
 | 7 | `make verify-all (tanpa Rust)` |
+| 8 | `gerbang kualitas (wajib)` |
 
-**Satu check lagi menunggu diaktifkan admin repo: `gerbang kualitas (wajib)`** (check ke-8).
-Job itu tidak menguji apa pun sendiri; ia memeriksa `needs.*.result` dari
+`gerbang kualitas (wajib)` tidak menguji apa pun sendiri; ia memeriksa `needs.*.result` dari
 `aksesibilitas (axe-core)` dan `kinerja p50/p95 (inti domain)` dan gagal bila salah satunya
 bukan `success`. Dua alasan bentuk ini dipilih alih-alih menandai kedua job langsung:
 
@@ -137,9 +137,10 @@ bukan `success`. Dua alasan bentuk ini dipilih alih-alih menandai kedua job lang
    diam-diam; gerbang ini menolaknya.
 2. Satu check wajib cukup ditambah `needs`-nya bila nanti ada job sinyal ketiga.
 
-Menambahkannya: *Settings → Rules → Rulesets → `proteksi-main` → Required status checks →
-tambah `gerbang kualitas (wajib)`*. Token otomasi (`GITHUB_TOKEN`/aplikasi) **tidak** berwenang
-mengubah ruleset — percobaan lewat API berakhir `403 Resource not accessible by integration`.
+Check ke-8 itu diaktifkan 2026-12-10 lewat *Settings → Rules → Rulesets → `proteksi-main` →
+Required status checks*. Catatan untuk lain kali: token otomasi (`GITHUB_TOKEN`/aplikasi)
+**tidak** berwenang mengubah ruleset — percobaan lewat API berakhir
+`403 Resource not accessible by integration`, jadi langkah ini selalu butuh admin repo.
 
 **Tiga job sengaja TIDAK dijadikan wajib**, dan alasannya bukan kelalaian:
 

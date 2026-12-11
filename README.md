@@ -399,15 +399,13 @@ Setiap commit, `ci.yml` menjalankan **14 job**: `build + test` (7 crate), `e2e w
 `kinerja p50/p95`, `gerbang kualitas (wajib)`, `SBOM (CycloneDX)`, `eval E0 (mock)`,
 `tangkapan layar`, dan `kunci dependensi`. `docker.yml` menambah `build image + uji asap`, dan CodeQL berjalan terpisah.
 
-**Tujuh** di antaranya wajib untuk menggabung PR (ruleset `proteksi-main`): `build + test`,
-`e2e web`, `fmt + clippy`, `RUSTSEC`, `cargo-deny`, `cakupan uji`, `make verify-all`. Sisanya
-pemberi sinyal — pemisahan itu beserta alasannya ada di [`docs/20`](docs/20-audit-sistem.md) §2.
-Aksesibilitas dan kinerja kini dirangkum job **`gerbang kualitas (wajib)`**: job itu menolak
-hasil apa pun selain `success`, termasuk job yang *skipped* — yang oleh GitHub dianggap lulus.
-Menjadikannya check wajib ke-8 adalah satu klik admin repo (*Settings → Rules → Rulesets →
-`proteksi-main`*); token otomasi tidak berwenang mengubahnya, jadi langkah itu dicatat di
-[`CONTRIBUTING.md`](CONTRIBUTING.md) alih-alih diklaim sudah beres. Angka cakupan tersimpan
-sebagai artefak `cakupan-lcov`, bukan klaim.
+**Delapan** di antaranya wajib untuk menggabung PR (ruleset `proteksi-main`): `build + test`,
+`e2e web`, `fmt + clippy`, `RUSTSEC`, `cargo-deny`, `cakupan uji`, `make verify-all`, dan
+`gerbang kualitas (wajib)`. Sisanya pemberi sinyal — pemisahan itu beserta alasannya ada di
+[`docs/20`](docs/20-audit-sistem.md) §2. Gerbang itu menolak hasil apa pun selain `success`,
+termasuk job yang *skipped* — yang oleh GitHub dianggap lulus; ia mewakili `aksesibilitas
+(axe-core)` dan `kinerja p50/p95`, sehingga keduanya kini benar-benar memblokir. Angka cakupan
+tersimpan sebagai artefak `cakupan-lcov`, bukan klaim.
 
 ---
 
