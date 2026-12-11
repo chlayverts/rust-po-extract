@@ -3,7 +3,12 @@
 name: diag
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ["arena/**"]
+    paths:
+      - "crates/**"
+      - "eval/**"
+      - ".github/workflows/diag.yml"
 
 permissions:
   contents: read
