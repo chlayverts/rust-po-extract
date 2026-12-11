@@ -1224,3 +1224,17 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   healthcheck, `REDIS_URL` menunjuk nama layanan) + 3 mutasi; total 28 mutasi terdeteksi.
 - **Utang kecil yang dibayar**: blok kode di `docs/14` yang rusak akibat PR #49 diperbaiki —
   dan itu menunjukkan belum ada pemeriksa pagar kode Markdown; kandidat berikutnya.
+
+## 2026-12-10 (lanjutan) — Pemeriksa pagar kode Markdown
+
+- **Asal-usul**: PR #49 merusak blok kode di `docs/14` (paragraf masuk ke dalam blok
+  `bash`). Yang mencurigakan: tidak satu pun pemeriksaan berbunyi — tautan benar,
+  jumlah pagar genap, dan `make verify-all` hijau.
+- **Alat baru** `tools/ci/cek_pagar.py`: menelusuri pagar sesuai CommonMark (penutup harus
+  ≥ pembuka dan tanpa info string), sehingga blok menggantung, pagar bersarang, dan bahasa
+  salah ketik terdeteksi. 132 blok di 43 dokumen; `.claude/` dan `.github/` dilewati.
+- **Dibuktikan bisa gagal**: `--self-test` membangun dokumen sehat (termasuk blok berpagar
+  empat yang sah memuat pagar tiga di dalamnya) lalu merusaknya empat cara; keempatnya
+  tertangkap.
+- **Masuk `make verify-all`** lewat `make dokumen`, jadi ikut check wajib `make verify-all
+  (tanpa Rust)` tanpa perlu mengubah ruleset.

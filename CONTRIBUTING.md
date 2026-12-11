@@ -67,7 +67,7 @@ Semua job CI yang wajib hijau:
 | `lisensi & sumber (cargo-deny)` | lisensi dependensi, crate duplikat, sumber tak sah |
 | `cakupan uji (cargo-llvm-cov)` | angka cakupan, diunggah sebagai artefak |
 | `kontrak API divalidasi` | `api/openapi.yaml` sah dan sesuai rute |
-| `make verify-all` | dataset, skema DB, pratinjau web, bahan BAB 5, aturan deploy |
+| `make verify-all` | dataset, skema DB, pratinjau web, bahan BAB 5, aturan deploy, pagar kode dokumen |
 | `build image + uji asap` | Dockerfile + image berjalan & sehat |
 
 ## 5. Mengubah hal tertentu: berkas yang wajib ikut
@@ -202,6 +202,7 @@ gh api repos/<owner>/<repo>/rulesets --jq '.[0] | .conditions.ref_name.include'
 | semua `uses:` di `.github/workflows/` | dipin ke commit SHA + komentar versi | `make pin` (juga bagian `make verify-all`) |
 | `tools/ci/sbom.py` | SBOM CycloneDX 1.5 dari `Cargo.lock` | job `SBOM (CycloneDX)` di CI |
 | `tools/ci/cek_kontras.py` | kontras warna teks ≥ 4,5:1 (WCAG AA) | `make kontras` (juga bagian `make verify-all`) |
+| `tools/ci/cek_pagar.py` | pagar kode Markdown: tidak bersarang, tidak menggantung, bahasanya dikenal | `make dokumen` (juga bagian `make verify-all`), dengan 4 mutasi di `--self-test` |
 | `tools/demo/aksesibilitas.py` | pelanggaran WCAG yang bisa dideteksi mesin | job `aksesibilitas (axe-core)` |
 | `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
 | `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |
