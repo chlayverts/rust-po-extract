@@ -83,6 +83,10 @@ COOKIE_SECURE=0     # bawaan compose = 1 (HTTPS). Di HTTP polos, login akan "ber
 TRUST_PROXY=0       # hanya 1 bila benar-benar di belakang Caddy/Nginx milik sendiri
 ```
 
+`docker compose up` juga menyalakan layanan `redis` untuk pembatas login bersama; setel
+`REDIS_URL=` (kosong) di `.env` bila sengaja ingin hitungan percobaan login disimpan di
+memori proses — benar untuk satu container, tetapi dua replika berarti dua kali jatah.
+
 ### 3. Bangun dan nyalakan
 
 ```bash
@@ -493,8 +497,10 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 - `serve` memperingatkan di log bila `COOKIE_SECURE` tidak disetel padahal bind bukan loopback —
   salah setel keamanan harus berisik saat start, bukan ditemukan saat audit.
 - CSRF dijaga lewat `Origin`/`Referer`/`Sec-Fetch-Site` untuk semua `POST`.
-- Pembatas percobaan login per (IP + akun) dan per IP; hitungannya di memori proses, jadi
-  `docker restart` mengosongkannya (diketahui, bukan diabaikan).
+- Pembatas percobaan login per (IP + akun) dan per IP. Hitungannya disimpan di Redis
+  (`REDIS_URL`, disediakan `docker-compose.yml`) sehingga tidak berlipat antar-replika dan
+  tidak hilang saat restart; tanpa `REDIS_URL` ia kembali ke memori proses. Bila Redis mati,
+  hitungan jatuh ke memori (bukan terbuka) dan kegagalannya terlihat di `/metrics`.
 - Satu advisory RustSec yang tersisa bersifat *unmaintained* (bukan kerentanan), dicatat lengkap
   dengan rencana keluar di [`audit.toml`](audit.toml).
 

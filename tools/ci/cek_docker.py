@@ -360,6 +360,31 @@ def periksa_compose(root: Path, h: Hasil) -> set[str]:
     # ENTRYPOINT image adalah `po-app`; `command` compose menjadi argumennya. Tanpa
     # `entrypoint`, worker menjalankan `po-app sh -c ...` dan langsung gagal.
     h.cek("C18", re.search(r"^\s*entrypoint:", w, re.M) is not None, "worker menimpa ENTRYPOINT image")
+
+    # ------------------------------------------------- Redis (pembatas login)
+    #
+    # Tanpa Redis, batas "10 percobaan per akun / 15 menit" hanya berlaku per proses:
+    # dua replika = dua kali jatah, dan restart menghapus hitungan. Empat pemeriksaan di
+    # bawah menjaga agar layanan itu **tidak** menjadi celah baru: tidak menerbitkan port
+    # (tanpa TLS + tanpa AUTH itu berarti terbuka ke internet), menyimpan datanya (kalau
+    # tidak, penyerang cukup menunggu `restart`), dan dijangkau lewat nama layanan.
+    ada_redis = "redis" in layanan
+    h.cek("C19", ada_redis, f"layanan `redis` (pembatas login bersama) ada ({sorted(layanan)})")
+    if ada_redis:
+        r = layanan["redis"]
+        h.cek("C20", not _isi_daftar(r, "ports"), "redis tidak menerbitkan port ke luar jaringan compose")
+        h.cek(
+            "C21",
+            re.search(r"--appendonly\b[\s\S]{0,40}?\byes\b", r) is not None,
+            "redis menyimpan hitungan (appendonly) agar restart tidak mengembalikan jatah",
+        )
+        h.cek("C22", re.search(r"^\s*healthcheck:", r, re.M) is not None, "redis punya healthcheck")
+        m = re.search(r"REDIS_URL:\s*(\S+)", env_app)
+        h.cek(
+            "C23",
+            bool(m) and "redis:6379" in (m.group(1) if m else ""),
+            "REDIS_URL menunjuk layanan `redis` di jaringan compose",
+        )
     return kunci_app
 
 
@@ -539,6 +564,7 @@ x-lingkungan: &lingkungan
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   GROQ_API_KEY: ${GROQ_API_KEY:-}
   COOKIE_SECURE: ${COOKIE_SECURE:-1}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379}
   RUST_LOG: ${RUST_LOG:-info}
 
 services:
@@ -565,8 +591,17 @@ services:
     healthcheck:
       disable: true
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+
 volumes:
   data:
+  redis:
 """
 
 IGNORE_BAIK = """\
@@ -707,6 +742,9 @@ def uji_sendiri() -> int:
         ("C18", "worker tanpa override ENTRYPOINT", lambda t: t.write_text(t.read_text().replace('    entrypoint: ["sh", "-c"]\n', ""))),
         ("P1", "Caddy ke alamat lain", lambda t: t.write_text(t.read_text().replace("127.0.0.1:3000", "127.0.0.1:8080"))),
         ("P2", "Caddy mendefinisikan ulang header", lambda t: t.write_text(t.read_text().replace("encode zstd gzip", "header X-Frame-Options DENY"))),
+        ("C19", "tanpa layanan redis", lambda t: t.write_text(t.read_text().replace("  redis:\n    image: redis:7-alpine\n    command: [\"redis-server\", \"--appendonly\", \"yes\"]\n    volumes:\n      - redis:/data\n    healthcheck:\n      test: [\"CMD\", \"redis-cli\", \"ping\"]\n\n", ""))),
+        ("C20", "redis membuka port ke host", lambda t: t.write_text(t.read_text().replace("    image: redis:7-alpine\n", "    image: redis:7-alpine\n    ports:\n      - \"6379:6379\"\n", 1))),
+        ("C21", "redis tanpa penyimpanan", lambda t: t.write_text(t.read_text().replace("\"--appendonly\", \"yes\"", "\"--appendonly\", \"no\""))),
         ("P4", "Caddy membuka /metrics ke publik", lambda t: t.write_text(t.read_text().replace("\t\tnot remote_ip 127.0.0.1/32 ::1/128 10.0.0.0/8\n", ""))),
         ("S3", "backup tanpa menghentikan penulis", lambda t: t.write_text(t.read_text().replace("docker compose stop app worker\n", ""))),
         ("S4", "backup menyalin app.db saja", lambda t: t.write_text(t.read_text().replace("tar czf /backup", "cp /data/app.db /backup"))),

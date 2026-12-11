@@ -269,7 +269,10 @@ mod tests {
     fn mode_redis_tidak_melaporkan_gauge_kunci() {
         let m = Metrik::new();
         let t = m.render(None, None, "redis", 4);
-        assert!(t.contains("po_login_pembatas_mode{mode=\"redis\"} 1"), "{t}");
+        assert!(
+            t.contains("po_login_pembatas_mode{mode=\"redis\"} 1"),
+            "{t}"
+        );
         assert!(
             !t.contains("po_login_pembatas_kunci{"),
             "gauge kunci tidak boleh muncul sama sekali: {t}"

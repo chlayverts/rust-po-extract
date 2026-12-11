@@ -69,6 +69,25 @@ mengubah cara pakai.
 
 ### Added
 
+- **Pembatas login lintas replika di Redis (`REDIS_URL`).** Sebelumnya `LoginLimiter` hanya
+  hidup di memori proses: dua replika berarti jatah percobaan login berlipat dua, dan
+  `docker restart` mengosongkan hitungan sehingga penyerang cukup menunggu deploy. Sekarang
+  hitungan disimpan di Redis (`INCR` + `PEXPIRE`, kunci diringkas FNV-64), dan
+  `docker-compose.yml` menyediakan layanan `redis` tanpa port terbuka dengan
+  `appendonly yes` serta `maxmemory 64mb`/`allkeys-lru`.
+  - Klien RESP ditulis sendiri (~150 baris) karena kebutuhannya hanya empat perintah;
+    menambah `redis` + `connection-manager` berarti belasan crate baru untuk lockfile yang
+    auditnya harus dijaga. `rediss://` (TLS) ditolak dengan pesan, bukan diam-diam tanpa TLS.
+  - **Redis mati ≠ login terbuka**: setiap galat jatuh ke catatan memori proses dan
+    menaikkan `po_login_pembatas_galat_total` — perlindungan melemah terlihat, bukan hilang
+    diam-diam. Uji `redis_mati_jatuh_ke_memori_dan_tercatat` membuktikannya.
+  - Kunci Redis diringkas (16 heksadesimal) supaya email 100 KB tidak menjadi kunci 100 KB.
+  - `/metrics`: baris baru `po_login_pembatas_mode{mode="memori|redis"}` dan
+    `po_login_pembatas_galat_total`; gauge `po_login_pembatas_kunci` **tidak** dilaporkan di
+    mode Redis (melaporkan 0 akan berbohong — hitungannya bukan milik proses ini).
+- **`docs/14` diperbaiki**: blok kode `sudo cp ... / sudo systemctl reload caddy` sempat
+  terpotong oleh sisipan PR #49 sehingga teks penjelasan berada di dalam pagar kode.
+
 - **`deploy/Caddyfile` menutup `/metrics` untuk jaringan luar.** Sebelum ini, dokumen menyuruh
   "batasi di reverse proxy" tetapi tidak ada satu baris konfigurasi pun yang melakukannya —
   klaim tanpa berkas. Sekarang ada matcher `@metrik_luar` (`path /metrics` + `not remote_ip

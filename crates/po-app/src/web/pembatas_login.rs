@@ -152,9 +152,9 @@ pub fn urai_url(url: &str) -> Hasil<AlamatRedis> {
             .split_once(']')
             .ok_or_else(|| GalatRedis::baru("IPv6 pada REDIS_URL harus ditutup `]`"))?;
         let port = match sisa.strip_prefix(':') {
-            Some(p) if !p.is_empty() => p.parse::<u16>().map_err(|_| {
-                GalatRedis::baru(format!("port `{p}` bukan angka pada REDIS_URL"))
-            })?,
+            Some(p) if !p.is_empty() => p
+                .parse::<u16>()
+                .map_err(|_| GalatRedis::baru(format!("port `{p}` bukan angka pada REDIS_URL")))?,
             Some(_) => return Err(GalatRedis::baru("port kosong setelah `:` pada REDIS_URL")),
             None => 6379,
         };
@@ -283,12 +283,14 @@ impl KlienRedis {
 
     async fn sambung(&self) -> Hasil<BufReader<TcpStream>> {
         let kerja = async {
-            let aliran = TcpStream::connect(self.alamat.alamat()).await.map_err(|e| {
-                GalatRedis::baru(format!(
-                    "gagal menyambung ke Redis di {}: {e}",
-                    self.alamat.alamat()
-                ))
-            })?;
+            let aliran = TcpStream::connect(self.alamat.alamat())
+                .await
+                .map_err(|e| {
+                    GalatRedis::baru(format!(
+                        "gagal menyambung ke Redis di {}: {e}",
+                        self.alamat.alamat()
+                    ))
+                })?;
             let _ = aliran.set_nodelay(true);
             let mut r = BufReader::new(aliran);
             if let Some(sandi) = &self.alamat.sandi {
@@ -350,13 +352,14 @@ async fn terima(r: &mut BufReader<TcpStream>) -> Hasil<Balasan> {
     match tanda {
         "+" => Ok(Balasan::Teks(isi.to_string())),
         "-" => Err(GalatRedis::baru(format!("Redis: {isi}"))),
-        ":" => isi.parse::<i64>().map(Balasan::Angka).map_err(|_| {
-            GalatRedis::baru(format!("bilangan bulat Redis tidak terbaca: `{isi}`"))
-        }),
+        ":" => isi
+            .parse::<i64>()
+            .map(Balasan::Angka)
+            .map_err(|_| GalatRedis::baru(format!("bilangan bulat Redis tidak terbaca: `{isi}`"))),
         "$" => {
-            let panjang = isi
-                .parse::<i64>()
-                .map_err(|_| GalatRedis::baru(format!("panjang data Redis tidak terbaca: `{isi}`")))?;
+            let panjang = isi.parse::<i64>().map_err(|_| {
+                GalatRedis::baru(format!("panjang data Redis tidak terbaca: `{isi}`"))
+            })?;
             if panjang < 0 {
                 return Ok(Balasan::Data(None));
             }
@@ -438,7 +441,9 @@ impl PembatasRedis {
             // Jaring pengaman untuk kunci yang terlanjur tanpa TTL (proses mati tepat di
             // antara INCR dan PEXPIRE). Tanpa `PTTL`, satu key permanen = blokir permanen.
             if self.klien.perintah_angka(&["PTTL", &k]).await? == -1 {
-                self.klien.perintah_angka(&["PEXPIRE", &k, &jendela]).await?;
+                self.klien
+                    .perintah_angka(&["PEXPIRE", &k, &jendela])
+                    .await?;
             }
         }
         Ok(n as usize > self.maks)
@@ -501,12 +506,7 @@ impl Pembatas {
         Pembatas::Memori(LoginLimiter::dengan_batas(jendela, maks))
     }
 
-    pub fn redis(
-        url: &str,
-        jenis: &'static str,
-        jendela: Duration,
-        maks: usize,
-    ) -> Hasil<Self> {
+    pub fn redis(url: &str, jenis: &'static str, jendela: Duration, maks: usize) -> Hasil<Self> {
         PembatasRedis::baru(url, jenis, jendela, maks).map(|p| Pembatas::Redis(Box::new(p)))
     }
 
@@ -573,9 +573,16 @@ mod tests {
     /// Tujuannya bukan meniru Redis, melainkan membuktikan **byte yang dikirim klien ini**
     /// dan cara klien membaca jawabannya. Uji terhadap Redis sungguhan akan menuntut
     /// layanan tambahan di CI; yang diuji di sini justru bagian yang mudah salah.
+    /// Isi server palsu: kunci → (hitungan, TTL sisa dalam ms atau `None`).
+    ///
+    /// Dinamai agar clippy tidak menuntut `type_complexity` pada setiap tanda tangan uji —
+    /// dan agar maksud tupelnya terbaca tanpa membuka komentar.
+    type PetaRedis = HashMap<String, (i64, Option<i64>)>;
+    type IsiRedis = Arc<std::sync::Mutex<PetaRedis>>;
+
     struct RedisPalsu {
         alamat: String,
-        isi: Arc<std::sync::Mutex<HashMap<String, (i64, Option<i64>)>>>,
+        isi: IsiRedis,
         perintah_dilihat: Arc<std::sync::Mutex<Vec<String>>>,
     }
 
@@ -583,8 +590,7 @@ mod tests {
         async fn mulai() -> RedisPalsu {
             let pendengar = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let alamat = pendengar.local_addr().unwrap().to_string();
-            let isi: Arc<std::sync::Mutex<HashMap<String, (i64, Option<i64>)>>> =
-                Arc::new(std::sync::Mutex::new(HashMap::new()));
+            let isi: IsiRedis = Arc::new(std::sync::Mutex::new(HashMap::new()));
             let dilihat = Arc::new(std::sync::Mutex::new(Vec::new()));
             let (isi2, dilihat2) = (isi.clone(), dilihat.clone());
             tokio::spawn(async move {
@@ -654,10 +660,7 @@ mod tests {
         Some(args)
     }
 
-    fn jawab_perintah(
-        args: &[String],
-        isi: &std::sync::Mutex<HashMap<String, (i64, Option<i64>)>>,
-    ) -> String {
+    fn jawab_perintah(args: &[String], isi: &std::sync::Mutex<PetaRedis>) -> String {
         let nama = args[0].to_ascii_uppercase();
         match nama.as_str() {
             "PING" => "+PONG\r\n".to_string(),
@@ -787,7 +790,10 @@ mod tests {
             assert!(!p.catat_gagal("10.0.0.1|a@b.c").await, "kegagalan ke-{i}");
             assert!(!p.diblokir("10.0.0.1|a@b.c").await);
         }
-        assert!(p.catat_gagal("10.0.0.1|a@b.c").await, "kegagalan ke-4 harus memblokir");
+        assert!(
+            p.catat_gagal("10.0.0.1|a@b.c").await,
+            "kegagalan ke-4 harus memblokir"
+        );
         assert!(p.diblokir("10.0.0.1|a@b.c").await);
 
         // Klien lain tidak terpengaruh.
@@ -795,7 +801,11 @@ mod tests {
 
         p.lupakan("10.0.0.1|a@b.c").await;
         assert!(!p.diblokir("10.0.0.1|a@b.c").await);
-        assert_eq!(p.galat_redis(), 0, "jalur normal tidak boleh menaikkan penghitung galat");
+        assert_eq!(
+            p.galat_redis(),
+            0,
+            "jalur normal tidak boleh menaikkan penghitung galat"
+        );
     }
 
     #[tokio::test]
@@ -807,12 +817,20 @@ mod tests {
         let kunci = s.kunci_pertama().expect("kunci tersimpan");
         let (n, ttl) = s.isi_mentah(&kunci).unwrap();
         assert_eq!(n, 1);
-        assert_eq!(ttl, Some(60_000), "TTL dipasang 60 detik sejak kegagalan pertama");
+        assert_eq!(
+            ttl,
+            Some(60_000),
+            "TTL dipasang 60 detik sejak kegagalan pertama"
+        );
 
         p.catat_gagal("1.2.3.4").await;
         let (n, ttl) = s.isi_mentah(&kunci).unwrap();
         assert_eq!(n, 2);
-        assert_eq!(ttl, Some(60_000), "kegagalan berikutnya tidak memperpanjang jendela");
+        assert_eq!(
+            ttl,
+            Some(60_000),
+            "kegagalan berikutnya tidak memperpanjang jendela"
+        );
     }
 
     #[tokio::test]
@@ -847,10 +865,16 @@ mod tests {
             "perlindungan tidak boleh hilang total saat Redis mati"
         );
         assert!(p.diblokir("k").await);
-        assert!(p.galat_redis() >= 3, "setiap galat harus terlihat di /metrics");
+        assert!(
+            p.galat_redis() >= 3,
+            "setiap galat harus terlihat di /metrics"
+        );
 
         p.lupakan("k").await;
-        assert!(!p.diblokir("k").await, "lupakan juga harus berlaku di catatan memori");
+        assert!(
+            !p.diblokir("k").await,
+            "lupakan juga harus berlaku di catatan memori"
+        );
     }
 
     #[tokio::test]
@@ -861,7 +885,10 @@ mod tests {
         let b = Pembatas::redis(&s.url(), "ip_akun", Duration::from_secs(900), 2).unwrap();
         assert!(!a.catat_gagal("ip|akun").await);
         assert!(!b.catat_gagal("ip|akun").await);
-        assert!(a.catat_gagal("ip|akun").await, "instance A melihat hitungan instance B");
+        assert!(
+            a.catat_gagal("ip|akun").await,
+            "instance A melihat hitungan instance B"
+        );
         assert!(b.diblokir("ip|akun").await);
     }
 
@@ -871,7 +898,10 @@ mod tests {
         let akun = Pembatas::redis(&s.url(), "ip_akun", Duration::from_secs(900), 1).unwrap();
         let ip = Pembatas::redis(&s.url(), "ip", Duration::from_secs(900), 1).unwrap();
         assert!(!akun.catat_gagal("sama").await);
-        assert!(!ip.catat_gagal("sama").await, "pembatas ip punya jatah sendiri");
+        assert!(
+            !ip.catat_gagal("sama").await,
+            "pembatas ip punya jatah sendiri"
+        );
         assert!(akun.catat_gagal("sama").await);
         assert!(!ip.diblokir("sama").await);
     }
@@ -883,7 +913,11 @@ mod tests {
         let p = Pembatas::redis(&url, "ip", Duration::from_secs(900), 5).unwrap();
         p.catat_gagal("k").await;
         let dilihat = s.perintah();
-        assert_eq!(dilihat.first().map(String::as_str), Some("AUTH"), "{dilihat:?}");
+        assert_eq!(
+            dilihat.first().map(String::as_str),
+            Some("AUTH"),
+            "{dilihat:?}"
+        );
         assert!(dilihat.iter().any(|c| c == "INCR"), "{dilihat:?}");
     }
 
@@ -900,8 +934,8 @@ mod tests {
 
     #[test]
     fn jumlah_kunci_redis_tidak_dilaporkan() {
-        let p = Pembatas::redis("redis://127.0.0.1:6379", "ip", Duration::from_secs(60), 3)
-            .unwrap();
+        let p =
+            Pembatas::redis("redis://127.0.0.1:6379", "ip", Duration::from_secs(60), 3).unwrap();
         assert_eq!(p.jumlah_kunci(), None);
     }
 }
