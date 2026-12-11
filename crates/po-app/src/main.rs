@@ -276,13 +276,27 @@ async fn run_serve(cfg: &config::Config, bind_override: Option<&str>) -> Result<
     if cfg.trust_proxy {
         println!("• X-Forwarded-For dipercaya (TRUST_PROXY=1): pembatas login per klien asli");
     }
-    let state = po_app::app_state_dengan_proxy(
+    // `REDIS_URL` yang salah tulis adalah kesalahan konfigurasi, bukan gangguan sesaat:
+    // lebih baik gagal start dengan pesan jelas daripada diam-diam berjalan dengan
+    // pembatas per-proses sementara operator mengira sudah bersama.
+    let state = po_app::app_state_dengan_pembatas(
         pool,
         cfg.ocr_engine.clone(),
         cfg.llm_model.clone(),
         cfg.upload_dir.clone(),
         cfg.trust_proxy,
-    );
+        cfg.redis_url.as_deref(),
+    )
+    .context("REDIS_URL tidak dapat dipakai")?;
+    match &cfg.redis_url {
+        Some(_) => println!(
+            "• pembatas login bersama di Redis (REDIS_URL): tahan restart dan antarreplika"
+        ),
+        None => println!(
+            "• pembatas login di memori proses (REDIS_URL kosong): benar untuk satu proses, \
+             hilang saat restart"
+        ),
+    }
     let bind = bind_override.unwrap_or(&cfg.bind_addr);
     // Salah setel keamanan harus berisik saat start, bukan ditemukan saat audit.
     if let Some(pesan) =

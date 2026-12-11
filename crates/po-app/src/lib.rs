@@ -54,6 +54,30 @@ pub fn app_state_dengan_proxy(
     web::AppState::new(db, ocr_engine, llm_model, upload_dir).dengan_trust_proxy(trust_proxy)
 }
 
+/// [`app_state_dengan_proxy`] plus pembatas login bersama di Redis (`REDIS_URL`).
+///
+/// Dua pembatas dibangun dari satu URL dengan jatah berbeda — 10 kegagalan per (IP+akun)
+/// dan 50 per IP dalam 15 menit — persis batas bawaan versi memori. `None` berarti tetap
+/// di memori proses.
+pub fn app_state_dengan_pembatas(
+    db: sqlx::SqlitePool,
+    ocr_engine: impl Into<String>,
+    llm_model: impl Into<String>,
+    upload_dir: impl Into<String>,
+    trust_proxy: bool,
+    redis_url: Option<&str>,
+) -> Result<web::AppState, web::pembatas_login::GalatRedis> {
+    let state =
+        web::AppState::new(db, ocr_engine, llm_model, upload_dir).dengan_trust_proxy(trust_proxy);
+    let Some(url) = redis_url else {
+        return Ok(state);
+    };
+    let jendela = std::time::Duration::from_secs(15 * 60);
+    let per_akun = web::pembatas_login::Pembatas::redis(url, "ip_akun", jendela, 10)?;
+    let per_ip = web::pembatas_login::Pembatas::redis(url, "ip", jendela, 50)?;
+    Ok(state.dengan_pembatas(per_akun, per_ip))
+}
+
 /// Jalankan pipeline satu berkas dengan setelan default aplikasi.
 ///
 /// "Default" di sini berarti: ambang keyakinan bawaan `po-core` dan tanggal acuan hari

@@ -365,7 +365,9 @@ pub async fn login_submit(
     // Blokir **sebelum** memeriksa kata sandi. Kalau pemeriksaan dilakukan lebih dulu,
     // kata sandi yang kebetulan benar tetap diterima meski IP-nya sudah diblokir — artinya
     // pembatas hanya memperlambat tebakan yang salah, bukan menghentikan percobaan.
-    if state.login_limiter.diblokir(&kunci) || state.login_limiter_ip.diblokir(&ip) {
+    let diblokir =
+        state.login_limiter.diblokir(&kunci).await || state.login_limiter_ip.diblokir(&ip).await;
+    if diblokir {
         state.metrik.catat_login_diblokir();
         tracing::warn!(ip = %ip, "login dari IP/akun yang diblokir ditolak");
         return Err(WebError::TooManyRequests(
@@ -383,8 +385,8 @@ pub async fn login_submit(
 
     match outcome {
         Ok(ok) => {
-            state.login_limiter.lupakan(&kunci);
-            state.login_limiter_ip.lupakan(&ip);
+            state.login_limiter.lupakan(&kunci).await;
+            state.login_limiter_ip.lupakan(&ip).await;
             tracing::info!(user_id = ok.user_id, "sesi dibuat");
             let mut resp = Redirect::to(&next).into_response();
             if let Ok(hv) = session_cookie(&ok.token, SESSION_TTL).parse() {
@@ -393,9 +395,9 @@ pub async fn login_submit(
             Ok(resp)
         }
         Err(err) => {
-            let terbatas = state.login_limiter.catat_gagal(&kunci);
+            let terbatas = state.login_limiter.catat_gagal(&kunci).await;
             // Agregat per IP: penyemprotan ke banyak akun dari satu alamat tetap berhenti.
-            let terbatas_ip = state.login_limiter_ip.catat_gagal(&ip);
+            let terbatas_ip = state.login_limiter_ip.catat_gagal(&ip).await;
             let terbatas = terbatas || terbatas_ip;
             tracing::warn!(%err, terbatas, "login ditolak");
             // Pesan seragam: tidak membocorkan apakah akun terdaftar. Setelah batas

@@ -89,8 +89,19 @@ impl Metrik {
     ///
     /// `kunci_ip_akun` dan `kunci_ip` berasal dari pembatas login: kunci yang tumbuh tanpa
     /// batas adalah kebocoran memori, dan satu-satunya cara mengetahuinya sebelum proses
-    /// mati adalah mengukurnya.
-    pub fn render(&self, kunci_ip_akun: usize, kunci_ip: usize) -> String {
+    /// mati adalah mengukurnya. Nilainya `None` bila pembatasnya di Redis — hitungannya
+    /// bukan milik proses ini, dan melaporkan 0 akan berbohong.
+    ///
+    /// `mode` menyebut backend (`memori`/`redis`); `galat_redis` menghitung kejadian
+    /// "Redis galat → jatuh ke memori", satu-satunya cara mengetahui perlindungan sedang
+    /// berjalan setengah tanpa membuka log.
+    pub fn render(
+        &self,
+        kunci_ip_akun: Option<usize>,
+        kunci_ip: Option<usize>,
+        mode: &str,
+        galat_redis: u64,
+    ) -> String {
         let kelas = |i: usize| self.kelas[i].load(Ordering::Relaxed);
         let mut s = String::with_capacity(1024);
         s.push_str(
@@ -134,15 +145,28 @@ impl Metrik {
             self.login_diblokir.load(Ordering::Relaxed)
         ));
         s.push_str(
-            "# HELP po_login_pembatas_kunci Kunci pembatas login yang sedang disimpan.\n\
+            "# HELP po_login_pembatas_mode Backend pembatas login yang aktif (1 = aktif).\n\
+             # TYPE po_login_pembatas_mode gauge\n",
+        );
+        s.push_str(&format!("po_login_pembatas_mode{{mode=\"{mode}\"}} 1\n"));
+        s.push_str(
+            "# HELP po_login_pembatas_kunci Kunci pembatas login yang disimpan proses ini.\n\
              # TYPE po_login_pembatas_kunci gauge\n",
         );
-        s.push_str(&format!(
-            "po_login_pembatas_kunci{{jenis=\"ip_akun\"}} {kunci_ip_akun}\n"
-        ));
-        s.push_str(&format!(
-            "po_login_pembatas_kunci{{jenis=\"ip\"}} {kunci_ip}\n"
-        ));
+        if let Some(n) = kunci_ip_akun {
+            s.push_str(&format!(
+                "po_login_pembatas_kunci{{jenis=\"ip_akun\"}} {n}\n"
+            ));
+        }
+        if let Some(n) = kunci_ip {
+            s.push_str(&format!("po_login_pembatas_kunci{{jenis=\"ip\"}} {n}\n"));
+        }
+        s.push_str(
+            "# HELP po_login_pembatas_galat_total Kejadian Redis galat sehingga pembatas\
+             jatuh ke catatan memori proses.\n\
+             # TYPE po_login_pembatas_galat_total counter\n",
+        );
+        s.push_str(&format!("po_login_pembatas_galat_total {galat_redis}\n"));
         s
     }
 }
@@ -209,6 +233,8 @@ pub async fn metrics(State(state): State<crate::web::AppState>) -> impl IntoResp
     let isi = state.metrik.render(
         state.login_limiter.jumlah_kunci(),
         state.login_limiter_ip.jumlah_kunci(),
+        state.login_limiter.mode(),
+        state.login_limiter.galat_redis() + state.login_limiter_ip.galat_redis(),
     );
     // `version=0.0.4` adalah format eksposisi teks Prometheus; tanpa itu, perayap menebak.
     (
@@ -237,6 +263,23 @@ mod tests {
         assert_eq!(kelas_dari(100), 4, "1xx tidak punya label sendiri");
     }
 
+    /// Di Redis, jumlah kunci bukan milik proses ini. Melaporkan `0` akan membuat dasbor
+    /// memperlihatkan "pembatas kosong" padahal justru sedang menyimpan hitungan.
+    #[test]
+    fn mode_redis_tidak_melaporkan_gauge_kunci() {
+        let m = Metrik::new();
+        let t = m.render(None, None, "redis", 4);
+        assert!(
+            t.contains("po_login_pembatas_mode{mode=\"redis\"} 1"),
+            "{t}"
+        );
+        assert!(
+            !t.contains("po_login_pembatas_kunci{"),
+            "gauge kunci tidak boleh muncul sama sekali: {t}"
+        );
+        assert!(t.contains("po_login_pembatas_galat_total 4"), "{t}");
+    }
+
     #[test]
     fn render_memuat_angka_yang_dicatat() {
         let m = Metrik::new();
@@ -246,7 +289,7 @@ mod tests {
         m.catat(500);
         m.catat_login_diblokir();
 
-        let t = m.render(7, 3);
+        let t = m.render(Some(7), Some(3), "memori", 0);
         assert!(
             t.contains("po_http_permintaan_total{kelas=\"2xx\"} 2"),
             "{t}"
@@ -279,7 +322,7 @@ mod tests {
     fn render_tidak_memuat_data_yang_tidak_perlu() {
         let m = Metrik::new();
         m.catat(200);
-        let t = m.render(0, 0);
+        let t = m.render(Some(0), Some(0), "memori", 0);
         for baris in t.lines().filter(|b| !b.starts_with('#') && !b.is_empty()) {
             assert!(
                 baris.starts_with("po_"),
@@ -360,7 +403,7 @@ mod tests {
             .unwrap();
         assert_eq!(r3.status(), StatusCode::NOT_FOUND);
 
-        let isi = metrik.render(0, 0);
+        let isi = metrik.render(Some(0), Some(0), "memori", 0);
         assert!(
             isi.contains("po_http_permintaan_total{kelas=\"2xx\"} 1"),
             "{isi}"

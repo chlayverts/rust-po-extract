@@ -80,6 +80,7 @@ docker compose run --rm app doctor
 |---|---|---|
 | `app` | `po-app serve` | port hanya `127.0.0.1:3000`; healthcheck `GET /healthz` |
 | `worker` | loop `po-app extract-queue` tiap 10 detik | menunggu `app` sehat; ekstraksi tidak menahan request HTTP |
+| `redis` | hitungan percobaan login | **tanpa port**: hanya jaringan compose yang menjangkaunya; `appendonly` agar restart tidak mengembalikan jatah tebak |
 | volume `data` | `/data/app.db` + `/data/uploads` | tanpa ini **semua PO hilang setiap redeploy** |
 
 Image produksi berisi biner release, Poppler, dan Tesseract (`ind` + `eng`), berjalan
@@ -91,15 +92,15 @@ tidak boleh ada di server publik. Migrasi dijalankan otomatis oleh `serve` saat 
 
 ```bash
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # ganti domain di dalamnya
+sudo systemctl reload caddy
+```
 
 Setelah reload, buktikan `/metrics` memang tertutup dari luar dan tetap terbuka dari server
-sendiri (dua jawaban berbeda = aturannya bekerja, bukan sekadar ada di berkas):
+sendiri — dua jawaban berbeda berarti aturannya bekerja, bukan sekadar ada di berkas:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://DOMAIN-ANDA/metrics   # 403 dari luar
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/metrics # 200 dari host
-```
-sudo systemctl reload caddy
 ```
 
 Caddy menerbitkan sertifikat Let's Encrypt otomatis. Header keamanan tidak perlu
@@ -114,6 +115,38 @@ docker run --rm -v po-extract_data:/data:ro -v "$PWD:/backup" alpine \
 
 Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
 
+### Redis (pembatas login bersama)
+
+Redis di sini **hanya** menyimpan hitungan percobaan login yang berumur 15 menit — bukan
+cache halaman, bukan database kedua. Alasannya satu: `LoginLimiter` versi memori berlaku
+per proses, sehingga dua replika mendapat jatah dua kali lipat dan restart menghapus
+hitungan (penyerang cukup menunggu deploy). Dengan `REDIS_URL` terisi, kedua replika
+berbagi hitungan yang sama.
+
+```bash
+docker compose exec redis redis-cli PING                 # PONG
+docker compose exec redis redis-cli --scan --pattern 'po-extract:login:*' | head
+curl -s http://127.0.0.1:3000/metrics | grep pembatas    # mode="redis" 1
+```
+
+Yang perlu diketahui tentang pilihan ini, jujur:
+
+- **Tanpa port dan tanpa AUTH.** `redis` tidak menerbitkan port, jadi hanya container di
+  jaringan compose yang bisa menjangkaunya. AUTH tidak dipasang karena tanpa TLS ia hanya
+  menambah rahasia yang bisa tertinggal di berkas, bukan menambah keamanan dari jaringan
+  internal. `tools/ci/cek_docker.py` (C20) menjaga agar port tidak pernah terbuka.
+- **`appendonly yes`, memori dibatasi 64 MB** dengan `allkeys-lru`: kunci yang dibuang
+  adalah yang paling lama — jatah terbaru (yang paling relevan) bertahan, dan penyerang
+  yang membanjiri kunci tidak membuat Redis kehabisan memori.
+- **Bila Redis mati, login tidak ikut mati.** Aplikasi jatuh ke catatan memori proses,
+  menaikkan `po_login_pembatas_galat_total`, dan menulis `WARN` di log. Perlindungan
+  menjadi per-proses lagi, bukan hilang — dan itu terlihat di `/metrics`, bukan hanya di log.
+- **Jendela waktu Redis bersifat tetap**, bukan geser seperti versi memori: penyerang yang
+  menembak tepat di batas jendela bisa mendapat hingga dua kali batas. Untuk memperlambat
+  penebakan kata sandi itu memadai; kalau butuh presisi geser, jendelanya harus diperkecil.
+- **`rediss://` (TLS) ditolak** dengan pesan, bukan diam-diam menyambung tanpa enkripsi.
+- Kosongkan `REDIS_URL=` untuk kembali ke memori proses (satu container, demo laptop).
+
 ### Yang wajib ada di konfigurasi container
 
 | Hal | Nilai | Kenapa |
@@ -123,6 +156,7 @@ Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
 | Metrik | `GET /metrics` (teks Prometheus) | Isinya hanya hitungan, tetapi **tanpa autentikasi** karena perayap tidak memegang sesi. `deploy/Caddyfile` menutupnya untuk jaringan luar (`@metrik_luar` → `403`), jadi hanya `127.0.0.1`/LAN yang bisa membaca |
 | Port | `BIND_ADDR=0.0.0.0:3000` di dalam container, diterbitkan hanya ke `127.0.0.1` | Akses publik harus lewat proxy yang menangani TLS |
 | Reverse proxy | Caddy/Nginx + HTTPS, lalu `COOKIE_SECURE=1` | Cookie sesi diberi `Secure` hanya lewat HTTPS |
+| Pembatas login | `REDIS_URL=redis://redis:6379` (bawaan compose) | Tanpa ini batas percobaan berlaku per proses: dua replika = dua kali jatah, restart = hitungan nol |
 | Worker | `po-app extract-queue` terjadwal, bukan di dalam request | Ekstraksi bisa puluhan detik; menahannya di request membuat browser menggantung |
 
 Semua butir di atas sudah diterapkan di `docker-compose.yml`; tabelnya disimpan karena
@@ -142,9 +176,9 @@ Ini bukan teori; semuanya terbaca dari kode sekarang.
    dengan Caddy/Nginx: **setel `COOKIE_SECURE=1`**.
 2. **Pembatasan percobaan login sudah ada** — 10 kegagalan per (alamat IP **+ akun**) dalam
    jendela 15 menit, dijawab `429` (`LoginLimiter` di `handlers/auth.rs`), dan diperiksa
-   **sebelum** kata sandi diverifikasi. Batas ini disimpan di memori proses: cukup untuk satu
-   container, tetapi bila dijalankan lebih dari satu replika, pembatasnya harus dipindah ke
-   Redis.
+   **sebelum** kata sandi diverifikasi. Di `docker-compose.yml` hitungannya disimpan di
+   layanan `redis` (`REDIS_URL`), sehingga berlaku antar-replika dan bertahan saat restart;
+   tanpa `REDIS_URL` ia kembali ke memori proses. Lihat §4 "Redis (pembatas login bersama)".
    Alamat IP diambil dari `ConnectInfo`, atau dari entri **paling kanan**
    `X-Forwarded-For` bila `TRUST_PROXY=1` (bawaan `docker-compose.yml`). Entri paling kanan
    dipilih karena ditulis oleh proxy kita sendiri; entri di kirinya bisa dikarang klien.
@@ -226,7 +260,7 @@ pulihkan → akun harus ada lagi. Itu sebabnya statusnya di §8 kini ✅, bukan 
 | Jadwal `extract-queue` (cron/timer di container) | ✅ layanan `worker` di compose |
 | Lockfile dependensi (`Cargo.lock`) | ✅ ada (302 paket); image dibangun dengan `--locked` |
 | Pemeriksa statis berkas despliegue | ✅ `tools/ci/cek_docker.py`, ikut `make verify-all` |
-| Pembatas login lintas replika | ⬜ tetap terbuka: pembatas disimpan di memori proses; perlu Redis bila lebih dari satu replika `app` |
+| Pembatas login lintas replika | ✅ dikerjakan: `REDIS_URL` + layanan `redis` di compose; uji `dua_proses_berbagi_hitungan` membuktikan dua instance melihat hitungan yang sama, dan `cek_docker.py` (C19–C23) menjaga agar Redis tidak terbuka ke luar atau kehilangan penyimpanan |
 | HSTS (`Strict-Transport-Security`) | ✅ dipasang `deploy/Caddyfile` (max-age 1 tahun, tanpa `includeSubDomains`); aplikasi tidak dapat menambahkannya karena tidak tahu apakah diakses lewat HTTPS |
 | Cadangan aman-WAL (`deploy/backup.sh`) + rotasi | ✅ menyalin seluruh volume setelah penulis berhenti; arsip diverifikasi |
 | Pemulihan bencana (`deploy/restore.sh`) | ✅ **diuji** di CI: buat akun → cadangkan → hapus volume → pulihkan → akun ada lagi |

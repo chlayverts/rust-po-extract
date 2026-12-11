@@ -1206,3 +1206,21 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   semuanya terdeteksi).
 - `docs/14` memuat perintah verifikasi dua baris (403 dari luar, 200 dari host) supaya yang
   membuktikannya bukan klaim dokumen.
+
+## 2026-12-10 (lanjutan) — Pembatas login pindah ke Redis (pilihan pemilik repo)
+
+- **Celah yang ditutup**: `LoginLimiter` hanya di memori proses — dua replika = dua kali
+  jatah, `docker restart` = hitungan nol. Ini butuh keputusan pemilik repo (Redis vs tabel
+  DB); dipilih **Redis**.
+- **Klien RESP sendiri**, bukan crate `redis`: kebutuhannya `INCR`, `PEXPIRE`, `DEL`, `GET`,
+  `PTTL`, dan sandbox ini bahkan tidak dapat mengunduh crate baru dari crates.io. Perilakunya
+  dibuktikan dengan server Redis palsu di dalam uji unit (protokol dikirim/dibaca byte demi
+  byte), bukan dengan klaim.
+- **Keputusan yang dicatat jujur**: jendela Redis tetap (bisa 2× batas di batas jendela,
+  berbeda dari versi memori yang geser); Redis tanpa AUTH karena tidak menerbitkan port;
+  `rediss://` ditolak alih-alih menyambung tanpa TLS; galat Redis → jatuh ke memori +
+  `po_login_pembatas_galat_total`, bukan membuka login.
+- **Penjaga baru**: `cek_docker.py` C19–C23 (layanan redis ada, tanpa port, `appendonly`,
+  healthcheck, `REDIS_URL` menunjuk nama layanan) + 3 mutasi; total 28 mutasi terdeteksi.
+- **Utang kecil yang dibayar**: blok kode di `docs/14` yang rusak akibat PR #49 diperbaiki —
+  dan itu menunjukkan belum ada pemeriksa pagar kode Markdown; kandidat berikutnya.

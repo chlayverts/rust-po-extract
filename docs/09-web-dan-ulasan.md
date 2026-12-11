@@ -185,7 +185,8 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 | Path traversal (unggah) | berkas disimpan dengan nama **hash**; komponen jalur dibuang dari nama tampilan | `upload.rs` |
 | Open redirect | `/login?next=` hanya menerima jalur internal (`/...`, bukan `//` atau `\`) | `auth.rs` |
 | Brute force | pembatas dalam aplikasi: 10 kegagalan / 15 menit per (IP + akun), plus 50 per IP; diperiksa **sebelum** sandi diverifikasi → `429` | `handlers::auth::LoginLimiter` |
-| Memori pembatas | peta kunci dibatasi **8.192** entri, disapu tiap 512 sisipan (bukan tiap panggilan), kunci memotong email di 120 karakter | `LoginLimiter`, `sapu()` |
+| Brute force lintas replika | hitungan disimpan di Redis bila `REDIS_URL` disetel (bawaan `docker-compose.yml`), sehingga dua replika berbagi jatah dan restart tidak menghapusnya. Redis mati → jatuh ke memori proses + `po_login_pembatas_galat_total` naik | `web::pembatas_login` |
+| Memori pembatas | peta kunci dibatasi **8.192** entri, disapu tiap 512 sisipan (bukan tiap panggilan), kunci memotong email di 120 karakter; di Redis kunci diringkas sidik jari FNV-64 (16 heksadesimal) | `LoginLimiter`, `sapu()`, `sidik()` |
 | CSRF | POST/PUT/PATCH/DELETE diperiksa terhadap `Sec-Fetch-Site`, `Origin`, lalu `Referer`; asal asing → `403` | `web::csrf_guard` |
 | Kebocoran detail internal | halaman galat tidak menampilkan pesan database; detail hanya di log | `handlers::WebError` |
 | Akses tanpa sesi | setiap handler yang mengubah data memanggil `require_write()` | `po-auth` |
@@ -194,8 +195,9 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 
 - cookie memakai `Secure` **hanya** bila `COOKIE_SECURE=1` (demo berjalan di
   `http://localhost`, dan cookie `Secure` di HTTP polos dibuang peramban);
-- pembatas login disimpan di memori proses: cukup untuk satu container, tetapi
-  banyak replika memerlukan penyimpanan bersama (Redis);
+- pembatas login memakai Redis **hanya** bila `REDIS_URL` diisi (compose mengisinya);
+  tanpa itu ia per proses, dan jendela Redis bersifat tetap sehingga di batas jendela
+  penyerang bisa mendapat hingga dua kali batas;
 - CSRF dijaga dengan verifikasi `Origin`/`Referer`/`Sec-Fetch-Site`, **bukan** token
   per-formulir. Ini menutup pengiriman formulir lintas-situs di peramban modern;
   token tetap disarankan bila nanti ada klien non-peramban yang mengirim cookie;
