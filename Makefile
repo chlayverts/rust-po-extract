@@ -33,6 +33,7 @@ help:
 	@echo "    make deny             lisensi & sumber dependensi (butuh cargo-deny)"
 	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
 	@echo "    make deploy-verify    periksa Dockerfile, compose, .dockerignore, Caddyfile"
+	@echo "    make dokumen          periksa pagar kode (\`\`\`) di seluruh dokumen Markdown"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"
@@ -151,6 +152,14 @@ annotate-errors:
 deploy-verify:
 	python3 tools/ci/cek_docker.py
 
+# Dokumentasi juga bisa rusak tanpa satu pun tautan putus: pagar kode yang tidak ditutup
+# atau bersarang membuat perintah berubah menjadi teks dan sebaliknya (persis yang terjadi
+# di docs/14 pada PR #49, dan tidak ada alat yang menangkapnya saat itu).
+.PHONY: dokumen
+dokumen:
+	python3 tools/ci/cek_pagar.py --self-test
+	python3 tools/ci/cek_pagar.py
+
 # Janji "tidak ada unsafe di kode kita" hanya bertahan bila atributnya benar-benar dipasang di
 # **setiap** akar crate (lib, main, bin/*). Atribut di lib.rs tidak melindungi biner, dan crate
 # baru tidak mewarisi apa pun — karena itu diperiksa dari daftar `members` di Cargo.toml.
@@ -171,7 +180,7 @@ atribut-crate:
 	python3 tools/ci/cek_atribut.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify atribut-crate eval-siap api-validate a11y-test kontras d4-cek-test pin sbom
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify dokumen atribut-crate eval-siap api-validate a11y-test kontras d4-cek-test pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 
