@@ -9,7 +9,7 @@ Pillow>=13.0.0
 reportlab>=5.1.3
 # Dibaca `tools/eval/preview.py` (pratinjau evaluasi + bahan BAB 5). Tanpa pypdf,
 # pratinjau tidak dapat membuka text layer PDF dan `make bab5` kehilangan bahan latihan.
-pypdf>=7.2.0
+pypdf>=7.3.0
 # Digambar `tools/bab5/grafik.py` untuk g5-1, g5-2, g5-5. Hanya dipakai saat membuat
 # gambar BAB 5; `make verify-all` tidak membutuhkannya (self-test-nya tanpa matplotlib).
 matplotlib>=3.11.2
