@@ -106,7 +106,7 @@ sistem pengadaan. Diuji sebagai unit test (`po-auth`: `sesi_pimpinan_tidak_boleh
 | `/po/:id/approve` | POST | Setujui / tolak (keputusan manusia) | `handlers/review.rs` |
 | `/upload` | GET/POST | Unggah PDF/PNG/JPG ke antrean | `handlers/upload.rs` |
 | `/healthz` | GET | Status server + database | `handlers/health.rs` |
-| `/metrics` | GET | Metrik teks (Prometheus): jumlah permintaan per kelas status, umur proses, ukuran pembatas login. **Tanpa autentikasi** — batasi di reverse proxy | `web/metrics.rs` |
+| `/metrics` | GET | Metrik teks (Prometheus): jumlah permintaan per kelas status, umur proses, ukuran pembatas login. **Tanpa autentikasi** oleh aplikasi; `deploy/Caddyfile` membalas `403` untuk jaringan luar | `web/metrics.rs` |
 | `/api/stats` | GET | Statistik JSON | `handlers/api.rs` |
 | `/api/pos` | GET | Daftar JSON (`page`, `per_page` ≤ 100, `status`, **`priority`**, `q`); item memuat `priority` + `priority_source` | `handlers/api.rs` |
 | `/api/pos/:id` | GET | Detail + item + job + field JSON | `handlers/api.rs` |

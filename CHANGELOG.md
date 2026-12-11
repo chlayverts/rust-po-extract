@@ -69,6 +69,13 @@ mengubah cara pakai.
 
 ### Added
 
+- **`deploy/Caddyfile` menutup `/metrics` untuk jaringan luar.** Sebelum ini, dokumen menyuruh
+  "batasi di reverse proxy" tetapi tidak ada satu baris konfigurasi pun yang melakukannya —
+  klaim tanpa berkas. Sekarang ada matcher `@metrik_luar` (`path /metrics` + `not remote_ip
+  127.0.0.1/32 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16`) yang membalas `403`.
+  Diperiksa `tools/ci/cek_docker.py` (P4) dan **diuji mutasinya**: menghapus baris `not
+  remote_ip` membuat self-test gagal — jadi aturannya tidak bisa hilang diam-diam.
+
 - **`make eval-siap` / `make eval-kesepakatan`** (`tools/eval/cek_ground_truth.py`). Ground
   truth yang salah akan tampil sebagai mesin yang buruk: `total_amount` berupa float, tanggal
   `02/11/2026`, atau `confidence` yang ikut tersalin dari keluaran sistem semuanya tetap "JSON
