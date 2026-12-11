@@ -1,0 +1,37 @@
+# SEMENTARA (dihapus sebelum PR digabung): memposting keluaran kompilasi ke sebuah
+# check run agar dapat dibaca lewat API dari sandbox tanpa toolchain Rust.
+name: diag
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Kompilasi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          {
+            echo "=== fmt ==="
+            cargo fmt --all -- --check 2>&1 | head -60
+            echo "=== clippy ==="
+            cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -250
+            echo "=== build (test, no run) ==="
+            cargo test -p po-app --no-run 2>&1 | tail -150
+          } > /tmp/out.txt
+          head -c 60000 /tmp/out.txt > /tmp/kirim.txt
+          jq -n --rawfile t /tmp/kirim.txt --arg sha "$GITHUB_SHA" \
+            '{name:"diagnostik", head_sha:$sha, status:"completed", conclusion:"neutral", output:{title:"diagnostik", summary:"keluaran cargo", text:$t}}' > /tmp/body.json
+          gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input /tmp/body.json > /dev/null && echo terkirim

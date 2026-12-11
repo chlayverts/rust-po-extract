@@ -89,8 +89,19 @@ impl Metrik {
     ///
     /// `kunci_ip_akun` dan `kunci_ip` berasal dari pembatas login: kunci yang tumbuh tanpa
     /// batas adalah kebocoran memori, dan satu-satunya cara mengetahuinya sebelum proses
-    /// mati adalah mengukurnya.
-    pub fn render(&self, kunci_ip_akun: usize, kunci_ip: usize) -> String {
+    /// mati adalah mengukurnya. Nilainya `None` bila pembatasnya di Redis — hitungannya
+    /// bukan milik proses ini, dan melaporkan 0 akan berbohong.
+    ///
+    /// `mode` menyebut backend (`memori`/`redis`); `galat_redis` menghitung kejadian
+    /// "Redis galat → jatuh ke memori", satu-satunya cara mengetahui perlindungan sedang
+    /// berjalan setengah tanpa membuka log.
+    pub fn render(
+        &self,
+        kunci_ip_akun: Option<usize>,
+        kunci_ip: Option<usize>,
+        mode: &str,
+        galat_redis: u64,
+    ) -> String {
         let kelas = |i: usize| self.kelas[i].load(Ordering::Relaxed);
         let mut s = String::with_capacity(1024);
         s.push_str(
@@ -134,15 +145,30 @@ impl Metrik {
             self.login_diblokir.load(Ordering::Relaxed)
         ));
         s.push_str(
-            "# HELP po_login_pembatas_kunci Kunci pembatas login yang sedang disimpan.\n\
-             # TYPE po_login_pembatas_kunci gauge\n",
+            "# HELP po_login_pembatas_mode Backend pembatas login yang aktif (1 = aktif).\n\
+             # TYPE po_login_pembatas_mode gauge\n",
         );
         s.push_str(&format!(
-            "po_login_pembatas_kunci{{jenis=\"ip_akun\"}} {kunci_ip_akun}\n"
+            "po_login_pembatas_mode{{mode=\"{mode}\"}} 1\n"
         ));
-        s.push_str(&format!(
-            "po_login_pembatas_kunci{{jenis=\"ip\"}} {kunci_ip}\n"
-        ));
+        s.push_str(
+            "# HELP po_login_pembatas_kunci Kunci pembatas login yang disimpan proses ini.\n\
+             # TYPE po_login_pembatas_kunci gauge\n",
+        );
+        if let Some(n) = kunci_ip_akun {
+            s.push_str(&format!(
+                "po_login_pembatas_kunci{{jenis=\"ip_akun\"}} {n}\n"
+            ));
+        }
+        if let Some(n) = kunci_ip {
+            s.push_str(&format!("po_login_pembatas_kunci{{jenis=\"ip\"}} {n}\n"));
+        }
+        s.push_str(
+            "# HELP po_login_pembatas_galat_total Kejadian Redis galat sehingga pembatas\
+             jatuh ke catatan memori proses.\n\
+             # TYPE po_login_pembatas_galat_total counter\n",
+        );
+        s.push_str(&format!("po_login_pembatas_galat_total {galat_redis}\n"));
         s
     }
 }
@@ -209,6 +235,8 @@ pub async fn metrics(State(state): State<crate::web::AppState>) -> impl IntoResp
     let isi = state.metrik.render(
         state.login_limiter.jumlah_kunci(),
         state.login_limiter_ip.jumlah_kunci(),
+        state.login_limiter.mode(),
+        state.login_limiter.galat_redis() + state.login_limiter_ip.galat_redis(),
     );
     // `version=0.0.4` adalah format eksposisi teks Prometheus; tanpa itu, perayap menebak.
     (
