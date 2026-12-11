@@ -67,8 +67,8 @@ pub fn app_state_dengan_pembatas(
     trust_proxy: bool,
     redis_url: Option<&str>,
 ) -> Result<web::AppState, web::pembatas_login::GalatRedis> {
-    let state = web::AppState::new(db, ocr_engine, llm_model, upload_dir)
-        .dengan_trust_proxy(trust_proxy);
+    let state =
+        web::AppState::new(db, ocr_engine, llm_model, upload_dir).dengan_trust_proxy(trust_proxy);
     let Some(url) = redis_url else {
         return Ok(state);
     };

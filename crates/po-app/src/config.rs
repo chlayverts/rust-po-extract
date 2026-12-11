@@ -48,7 +48,9 @@ impl Config {
             // Nama variabel ditulis literal di sini (bukan lewat parameter fungsi) agar
             // `tools/ci/cek_docker.py` — yang mencari pemanggilan env var literal — tetap dapat
             // membuktikan bahwa setiap kunci di `.env.example` benar-benar dibaca kode.
-            redis_url: std::env::var("REDIS_URL").ok().filter(|v| !v.trim().is_empty()),
+            redis_url: std::env::var("REDIS_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
             trust_proxy: env_bool(std::env::var("TRUST_PROXY").ok()),
         })
     }

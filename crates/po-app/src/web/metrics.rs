@@ -148,9 +148,7 @@ impl Metrik {
             "# HELP po_login_pembatas_mode Backend pembatas login yang aktif (1 = aktif).\n\
              # TYPE po_login_pembatas_mode gauge\n",
         );
-        s.push_str(&format!(
-            "po_login_pembatas_mode{{mode=\"{mode}\"}} 1\n"
-        ));
+        s.push_str(&format!("po_login_pembatas_mode{{mode=\"{mode}\"}} 1\n"));
         s.push_str(
             "# HELP po_login_pembatas_kunci Kunci pembatas login yang disimpan proses ini.\n\
              # TYPE po_login_pembatas_kunci gauge\n",
@@ -265,6 +263,20 @@ mod tests {
         assert_eq!(kelas_dari(100), 4, "1xx tidak punya label sendiri");
     }
 
+    /// Di Redis, jumlah kunci bukan milik proses ini. Melaporkan `0` akan membuat dasbor
+    /// memperlihatkan "pembatas kosong" padahal justru sedang menyimpan hitungan.
+    #[test]
+    fn mode_redis_tidak_melaporkan_gauge_kunci() {
+        let m = Metrik::new();
+        let t = m.render(None, None, "redis", 4);
+        assert!(t.contains("po_login_pembatas_mode{mode=\"redis\"} 1"), "{t}");
+        assert!(
+            !t.contains("po_login_pembatas_kunci{"),
+            "gauge kunci tidak boleh muncul sama sekali: {t}"
+        );
+        assert!(t.contains("po_login_pembatas_galat_total 4"), "{t}");
+    }
+
     #[test]
     fn render_memuat_angka_yang_dicatat() {
         let m = Metrik::new();
@@ -274,7 +286,7 @@ mod tests {
         m.catat(500);
         m.catat_login_diblokir();
 
-        let t = m.render(7, 3);
+        let t = m.render(Some(7), Some(3), "memori", 0);
         assert!(
             t.contains("po_http_permintaan_total{kelas=\"2xx\"} 2"),
             "{t}"
@@ -307,7 +319,7 @@ mod tests {
     fn render_tidak_memuat_data_yang_tidak_perlu() {
         let m = Metrik::new();
         m.catat(200);
-        let t = m.render(0, 0);
+        let t = m.render(Some(0), Some(0), "memori", 0);
         for baris in t.lines().filter(|b| !b.starts_with('#') && !b.is_empty()) {
             assert!(
                 baris.starts_with("po_"),
@@ -388,7 +400,7 @@ mod tests {
             .unwrap();
         assert_eq!(r3.status(), StatusCode::NOT_FOUND);
 
-        let isi = metrik.render(0, 0);
+        let isi = metrik.render(Some(0), Some(0), "memori", 0);
         assert!(
             isi.contains("po_http_permintaan_total{kelas=\"2xx\"} 1"),
             "{isi}"

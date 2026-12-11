@@ -1,4 +1,4 @@
-# SEMENTARA (dihapus sebelum PR digabung): memposting keluaran kompilasi ke sebuah
+# SEMENTARA (dihapus sebelum PR digabung): memposting keluaran kompilasi + uji ke sebuah
 # check run agar dapat dibaca lewat API dari sandbox tanpa toolchain Rust.
 name: diag
 
@@ -28,13 +28,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
+          # Patch format, bukan sekadar daftar beda: bisa diterapkan langsung di sandbox
+          # tanpa rustfmt (`git apply`).
+          cargo fmt --all >/dev/null 2>&1
+          git diff > /tmp/fmt.patch
+          git checkout -- .
           {
-            echo "=== fmt ==="
-            cargo fmt --all -- --check 2>&1 | head -60
+            echo "=== fmt patch ==="
+            head -c 20000 /tmp/fmt.patch
             echo "=== clippy ==="
-            cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -250
-            echo "=== build (test, no run) ==="
-            cargo test -p po-app --no-run 2>&1 | tail -150
+            cargo clippy --workspace --all-targets -- -D warnings 2>&1 \
+              | grep -vE "Compiling|Checking|Blocking" | tail -180
+            echo "=== uji unit po-app ==="
+            cargo test -p po-app --lib 2>&1 | grep -vE "Compiling|Checking|Blocking" | tail -120
           } > /tmp/out.txt
           head -c 60000 /tmp/out.txt > /tmp/kirim.txt
           jq -n --rawfile t /tmp/kirim.txt --arg sha "$GITHUB_SHA" \

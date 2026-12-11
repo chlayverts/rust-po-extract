@@ -365,8 +365,8 @@ pub async fn login_submit(
     // Blokir **sebelum** memeriksa kata sandi. Kalau pemeriksaan dilakukan lebih dulu,
     // kata sandi yang kebetulan benar tetap diterima meski IP-nya sudah diblokir — artinya
     // pembatas hanya memperlambat tebakan yang salah, bukan menghentikan percobaan.
-    let diblokir = state.login_limiter.diblokir(&kunci).await
-        || state.login_limiter_ip.diblokir(&ip).await;
+    let diblokir =
+        state.login_limiter.diblokir(&kunci).await || state.login_limiter_ip.diblokir(&ip).await;
     if diblokir {
         state.metrik.catat_login_diblokir();
         tracing::warn!(ip = %ip, "login dari IP/akun yang diblokir ditolak");

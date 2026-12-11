@@ -32,7 +32,6 @@
 //! gangguan Redis menjadi cara mematikan perlindungan login; memilih "tolak semua"
 //! akan mengunci kantor karena satu layanan tambahan mati.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -140,7 +139,7 @@ pub fn urai_url(url: &str) -> Hasil<AlamatRedis> {
 
     let (pengguna, sandi) = match akun {
         None => (None, None),
-        Some(a) if a.is_empty() => (None, None),
+        Some("") => (None, None),
         Some(a) => match a.split_once(':') {
             Some((u, p)) if !u.is_empty() => (Some(u.to_string()), Some(p.to_string())),
             Some((_, p)) => (None, Some(p.to_string())),
@@ -490,7 +489,11 @@ impl PembatasRedis {
 /// Pembatas login yang dipakai handler: memori (satu proses) atau Redis (banyak proses).
 pub enum Pembatas {
     Memori(LoginLimiter),
-    Redis(PembatasRedis),
+    // Di-`Box` karena `Pembatas` disimpan di `AppState`: tanpa kotak, varian Redis (satu
+    // klien + mutex + cadangan memori ≈ 350 byte) membuat **setiap** `Pembatas` — termasuk
+    // yang memori — sebesar itu. Clippy menandainya sebagai `large_enum_variant`, dan
+    // alasan mengikuti saran itu memang benar: `AppState` di-`Clone` per request.
+    Redis(Box<PembatasRedis>),
 }
 
 impl Pembatas {
@@ -504,7 +507,7 @@ impl Pembatas {
         jendela: Duration,
         maks: usize,
     ) -> Hasil<Self> {
-        PembatasRedis::baru(url, jenis, jendela, maks).map(Pembatas::Redis)
+        PembatasRedis::baru(url, jenis, jendela, maks).map(|p| Pembatas::Redis(Box::new(p)))
     }
 
     /// `"memori"` atau `"redis"` — dipakai baris log start dan `/metrics`.
@@ -560,6 +563,7 @@ impl Pembatas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     // ------------------------------------------------------- server Redis palsu
