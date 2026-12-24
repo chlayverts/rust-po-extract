@@ -67,7 +67,7 @@ Semua job CI yang wajib hijau:
 | `lisensi & sumber (cargo-deny)` | lisensi dependensi, crate duplikat, sumber tak sah |
 | `cakupan uji (cargo-llvm-cov)` | angka cakupan, diunggah sebagai artefak |
 | `kontrak API divalidasi` | `api/openapi.yaml` sah dan sesuai rute |
-| `make verify-all` | dataset, skema DB, pratinjau web, bahan BAB 5, aturan deploy |
+| `make verify-all` | dataset, skema DB, pratinjau web, bahan BAB 5, aturan deploy, pagar kode dokumen |
 | `build image + uji asap` | Dockerfile + image berjalan & sehat |
 
 ## 5. Mengubah hal tertentu: berkas yang wajib ikut
@@ -116,7 +116,7 @@ riwayat yang sudah direview) kecuali diminta sebaliknya.
 
 `main` dilindungi oleh **ruleset** bernama `proteksi-main` di *Settings → Rules → Rulesets*:
 wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan branch), dan
-**tujuh status check wajib**:
+**delapan status check wajib**:
 
 | # | Nama check |
 |---|---|
@@ -127,6 +127,20 @@ wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan
 | 5 | `lisensi & sumber dependensi (cargo-deny)` |
 | 6 | `cakupan uji (cargo-llvm-cov)` |
 | 7 | `make verify-all (tanpa Rust)` |
+| 8 | `gerbang kualitas (wajib)` |
+
+`gerbang kualitas (wajib)` tidak menguji apa pun sendiri; ia memeriksa `needs.*.result` dari
+`aksesibilitas (axe-core)` dan `kinerja p50/p95 (inti domain)` dan gagal bila salah satunya
+bukan `success`. Dua alasan bentuk ini dipilih alih-alih menandai kedua job langsung:
+
+1. GitHub menganggap check **skipped** sebagai lulus. Job yang berhenti karena `if:` bisa lolos
+   diam-diam; gerbang ini menolaknya.
+2. Satu check wajib cukup ditambah `needs`-nya bila nanti ada job sinyal ketiga.
+
+Check ke-8 itu diaktifkan 2026-12-10 lewat *Settings → Rules → Rulesets → `proteksi-main` →
+Required status checks*. Catatan untuk lain kali: token otomasi (`GITHUB_TOKEN`/aplikasi)
+**tidak** berwenang mengubah ruleset — percobaan lewat API berakhir
+`403 Resource not accessible by integration`, jadi langkah ini selalu butuh admin repo.
 
 **Tiga job sengaja TIDAK dijadikan wajib**, dan alasannya bukan kelalaian:
 
@@ -134,6 +148,9 @@ wajib PR, **0 persetujuan**, riwayat linear (tanpa force-push, tanpa penghapusan
   (`Dockerfile`, `crates/**`, `Cargo.*`, …). Menjadikannya wajib akan membuat PR dokumentasi
   menunggu pemeriksaan yang tidak akan pernah muncul.
 - `eval E0 baseline` dan `kunci dependensi` hanya berjalan lewat *Run workflow* manual.
+- `SBOM`, `tangkapan layar`, dan kedua job masukan gerbang (`aksesibilitas`, `kinerja`) tidak
+  perlu wajib sendiri: gerbang sudah mewakili keduanya, dan status wajib ganda hanya membuat
+  daftar di ruleset lebih mudah basi.
 
 > Bila nama job di `ci.yml` berubah, daftar di ruleset **harus diperbarui**. Kalau tidak, PR
 > akan menunggu check yang tidak pernah muncul — kegagalan yang membingungkan karena tidak
@@ -185,6 +202,7 @@ gh api repos/<owner>/<repo>/rulesets --jq '.[0] | .conditions.ref_name.include'
 | semua `uses:` di `.github/workflows/` | dipin ke commit SHA + komentar versi | `make pin` (juga bagian `make verify-all`) |
 | `tools/ci/sbom.py` | SBOM CycloneDX 1.5 dari `Cargo.lock` | job `SBOM (CycloneDX)` di CI |
 | `tools/ci/cek_kontras.py` | kontras warna teks ≥ 4,5:1 (WCAG AA) | `make kontras` (juga bagian `make verify-all`) |
+| `tools/ci/cek_pagar.py` | pagar kode Markdown: tidak bersarang, tidak menggantung, bahasanya dikenal | `make dokumen` (juga bagian `make verify-all`), dengan 4 mutasi di `--self-test` |
 | `tools/demo/aksesibilitas.py` | pelanggaran WCAG yang bisa dideteksi mesin | job `aksesibilitas (axe-core)` |
 | `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
 | `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |

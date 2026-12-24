@@ -73,3 +73,6 @@ sbom.cdx.json
 
 # Laporan aksesibilitas hasil CI (artefak, bukan sumber)
 docs/bab5/aksesibilitas.json
+
+# Arsip cadangan lokal (deploy/backup.sh) — data nyata, jangan masuk Git.
+backup/

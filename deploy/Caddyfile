@@ -27,5 +27,18 @@
 	# ber-HTTPS, penambahan itu akan mengunci pengunjung keluar dari subdomain tersebut.
 	header Strict-Transport-Security "max-age=31536000"
 
+	# `/metrics` sengaja **tanpa** autentikasi di aplikasi: perayap metrik tidak memegang
+	# sesi, dan memaksanya login akan membuat metriknya hilang justru saat dibutuhkan.
+	# Karena itu pembatasannya ada di sini — hanya jaringan internal yang boleh membaca.
+	# Isinya memang hanya angka (tanpa email, ID PO, atau jalur), tetapi jumlah permintaan
+	# dan ukuran pembatas login tetap termasuk informasi operasional.
+	#
+	# Prometheus di host yang sama tetap bisa mengambilnya lewat 127.0.0.1.
+	@metrik_luar {
+		path /metrics
+		not remote_ip 127.0.0.1/32 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+	}
+	respond @metrik_luar "403 Forbidden: /metrics hanya untuk jaringan internal\n" 403
+
 	reverse_proxy 127.0.0.1:3000
 }

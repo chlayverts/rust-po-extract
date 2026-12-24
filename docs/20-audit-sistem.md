@@ -47,6 +47,13 @@ Diukur dari CI pada `main` (`de314f2`), bukan dari ingatan:
 Empat job berguna tetapi **tidak wajib**: aksesibilitas, kinerja, SBOM, CodeQL. Artinya,
 regresi di sana bisa masuk ke `main` tanpa ada yang menghalangi — lihat temuan P1-5.
 
+> **Diperbarui 2026-12-10:** temuan ini **ditutup**. Aksesibilitas dan kinerja dirangkum job
+> `gerbang kualitas (wajib)` yang menolak hasil selain `success` — termasuk job `skipped`,
+> yang oleh GitHub dianggap lulus — dan sejak 10 Desember job itu juga **check wajib ke-8** di
+> ruleset `proteksi-main`. Bentuk gerbang dipilih agar aturan proteksi tidak perlu disentuh lagi
+> bila kelak ada job sinyal ketiga; logika putusannya diuji (anggaran kinerja dibuktikan
+> menggigit lewat exit 1, ambang aksesibilitas lewat `aksesibilitas.py --self-test`).
+
 ---
 
 ## 3. Temuan
@@ -75,14 +82,26 @@ uji *restore*. SQLite tanpa backup = kehilangan seluruh data pilot sekaligus.
 **5. Empat job berguna tidak wajib** (tabel §2). Rekomendasi: jadikan **aksesibilitas** dan
 **kinerja** wajib (masing-masing < 5 menit, deterministik). SBOM & CodeQL tetap pemberi sinyal.
 
+> **Diperbarui 2026-12-10:** selesai — `gerbang kualitas (wajib)` menolak `skipped` dan sudah
+> menjadi check wajib ke-8 di ruleset. Lihat catatan §2.
+
 **6. Jalur provider nyata tidak pernah dieksekusi di CI.** Semua uji memakai `LLM_PROVIDER=mock`
 dan `OCR_ENGINE=mock` — keputusan yang benar (tanpa API key, tanpa biaya), tetapi berarti
 pembacaan respons OpenAI/Gemini hanya diuji terhadap fixture. Perubahan format API provider baru
 akan terdeteksi saat dipakai, bukan saat commit.
 
+> **Diperbarui 2026-12-09:** ditutup — `crates/po-llm/tests/fixtures/` berisi bentuk respons
+> dari dokumentasi resmi (termasuk medan yang tidak kita pakai), dan uji HTTP lokal
+> membuktikan kebijakan retry: kuota habis tidak diulang, 429 sementara diulang, 4xx
+> diteruskan apa adanya.
+
 **7. Tidak ada uji beban/konkurensi.** WAL + `busy_timeout 10 s` (`po-db/src/lib.rs:42`) dirancang
 untuk dua proses (web + `extract-queue`) menulis bersamaan, tetapi tidak ada uji yang menjalankan
 dua penulis sungguhan.
+
+> **Diperbarui 2026-12-09:** temuan ini sudah ditutup — `crates/po-db/tests/konkurensi.rs`
+> menjalankan dua penulis bersamaan dalam empat skenario (lihat §7). Teks aslinya dibiarkan utuh
+> karena dokumen ini bukti bertanggal.
 
 **8. `eval/src/main.rs` cakupan 41,48 %** — terendah di repo. Ironisnya, biner inilah yang
 menghasilkan angka BAB 5, jadi kesalahan di sana paling mahal.
@@ -130,6 +149,7 @@ Ini bukan pujian, ini daftar agar tidak "diperbaiki" tanpa alasan:
 | 2 | Backup terjadwal + uji *restore* | 30 menit | data pilot tidak bisa diulang |
 | 3 | `COOKIE_SECURE=1`, `TRUST_PROXY=1`, hapus akun seed di server | 10 menit | risiko langsung saat dipakai |
 | 4 | Jadikan aksesibilitas + kinerja wajib | 5 menit | nilainya hilang bila tidak memblokir |
+| 4a | ↳ ~~diklik di ruleset~~ — **selesai 2026-12-10**: check wajib ke-8 | — | butuh admin; token otomasi ditolak `403` |
 | 5 | Uji konkurensi dua penulis | 1–2 jam | satu-satunya klaim arsitektur yang belum diuji |
 | 6 | Fixture respons provider nyata | 2 jam | perubahan API provider |
 
@@ -172,8 +192,18 @@ minggu membuatnya tidak dapat dipercaya sebagai bukti. Yang berubah dicatat di s
 | HSTS | tidak ada, juga tidak di Caddy | **`deploy/Caddyfile`, `max-age=31536000`** | `deploy/Caddyfile` |
 | `COOKIE_SECURE` kosong | senyap | **peringatan saat `serve`** bila bind non-loopback | `config::peringatan_cookie_secure` |
 | Resep cadangan README | `compose cp app.db` (bocor WAL) | `stop` + `tar` seluruh volume | `README.md`, `docs/14` |
+| Uji konkurensi dua penulis | tidak ada | **4 uji** di `crates/po-db/tests/konkurensi.rs` | job `build + test` |
 
-Yang **tetap** ada di §5 dan belum dikerjakan: backup terjadwal + uji *restore*, aksesibilitas
-dan kinerja sebagai job wajib, uji konkurensi dua penulis, dan fixture respons provider nyata.
+`#![forbid(unsafe_code)]` sekarang dipasang di **9 akar crate** (lib, main, dan
+`bin/perf`), bukan hanya di `lib.rs` — atribut di pustaka tidak melindungi biner. Penjaganya
+`tools/ci/cek_atribut.py` (dengan self-test) yang membaca daftar `members` dari `Cargo.toml`,
+jadi crate baru ikut diperiksa sejak commit pertama dan tidak bisa "lupa" diam-diam.
+
+Yang **tetap** ada di §5 dan belum dikerjakan: hanya data yang memang milik pemilik repo —
+30 PO *ground truth* dan eksperimen E1–E4 dengan kunci API sungguhan; `make eval-siap`
+menunjukkan sisanya baris per baris. Aksesibilitas dan kinerja kini **check wajib** (gerbang
+`gerbang kualitas (wajib)`, diaktifkan 2026-12-10). Backup + uji *restore* (PR #34), uji
+konkurensi dua penulis (PR #39), kebijakan coba-ulang job (PR #35), dan fixture respons provider
+nyata (PR #40) sudah ditutup sejak audit ini ditulis.
 Celah `main.rs`/`cli.rs` yang tadinya 0 % sudah ditutup — itulah satu-satunya temuan P0 §3 yang
 hilang dari daftar ini.

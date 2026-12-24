@@ -26,6 +26,40 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Pembatas login tidak lagi bisa dipakai untuk menghabiskan memori atau CPU.** Kuncinya
+  adalah `ip|email`, keduanya dari permintaan, jadi jumlah dan panjangnya ditentukan
+  penyerang. Tiga perbaikan:
+  1. peta dibatasi keras **8.192** kunci; bila masih penuh setelah entri kedaluwarsa dibuang,
+     yang dibuang adalah kegagalan **terlama** (blokir terbaru bertahan);
+  2. penyapuan berjalan sekali per **512** sisipan, bukan setiap kali `len()` melewati ambang —
+     dulu, begitu peta penuh entri hidup, seluruh peta dipindai pada *setiap* percobaan login
+     (O(n) per permintaan yang justru bisa dipicu penyerang);
+  3. email dipotong di **120 karakter** saat membentuk kunci: `maxlength` di formulir hanya
+     berlaku di peramban, sedangkan kunci disimpan 15 menit di memori — satu permintaan dengan
+     email 100 KB dulu meninggalkan kunci 100 KB.
+
+- **Langkah pemasangan Poppler di CI tidak lagi gagal karena cermin apt.** `sudo apt-get
+  update && install poppler-utils` dijalankan apa adanya di enam job; tiga kali sesi ini langkah
+  itu gagal sementara (bukan karena kode) dan menahan PR karena ia bagian dari check wajib —
+  `e2e web`, `cakupan uji`, lalu `build + test` & `tangkapan layar` sekaligus. Sekarang: lewati
+  bila `pdftoppm` sudah ada di image runner, coba **pasang tanpa `update`** lebih dulu (kalau
+  yang bermasalah hanya indeks paket), baru menyegarkan indeks, dengan `Acquire::Retries=3` dan
+  lima percobaan berjeda sebelum menyerah.
+
+- **Transaksi tulis memakai `BEGIN IMMEDIATE`** (`po_db::transaksi_tulis`). Uji konkurensi
+  menemukan cacat nyata: `pool.begin()` memakai `BEGIN DEFERRED`, dan transaksi yang sudah
+  membaca lalu ingin menulis harus naik dari snapshot baca ke kunci tulis — di titik itu SQLite
+  mengembalikan `SQLITE_BUSY` **seketika**, tanpa menunggu `busy_timeout`. Diukur: **41 dari 80**
+  transaksi berbentuk `create_job` gagal saat `app` dan `worker` menyimpan bersamaan. Dengan
+  `BEGIN IMMEDIATE` kunci tulis diambil di awal, penulis kedua menunggu (sampai 10 detik), dan
+  hasil ukurnya 0 galat.
+
+- **Berkas yang ditolak precheck dipungut worker selamanya.** Penolakan E6 (PDF terenkripsi,
+  berkas kosong, jenis tidak dikenal) terjadi **sebelum** job dibuat, sedangkan antrean mencari
+  "lampiran tanpa job" — jadi berkas yang sama masuk antrean setiap 10 detik, tanpa akhir dan
+  tanpa jejak di database. Job kini dicatat lebih dulu, sehingga penolakan pun terlihat,
+  terdokumentasi, dan tidak diulang.
+
 - **README menyalahi kenyataan di enam tempat**: jumlah uji, jumlah job CI, angka cakupan +
   "ambang belum ditetapkan" (padahal 71,5 % memblokir sejak 0.2.0), CSP yang disebut lebih ketat
   dari aslinya, Leptos 0.6 (aslinya 0.8), dan daftar dokumen 00–17 (aslinya 00–20).
@@ -34,6 +68,158 @@ mengubah cara pakai.
   berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
 
 ### Added
+
+- **`tools/ci/cek_pagar.py` — pemeriksa pagar kode Markdown.** PR #49 menyisipkan paragraf
+  di tengah blok kode `bash` di `docs/14`; dokumennya tetap "seimbang" (jumlah pagar genap)
+  sehingga tidak ada yang mengeluh, padahal `sudo systemctl reload caddy` berubah menjadi
+  teks dan paragraf penjelasan menjadi perintah shell. Pemeriksa ini menelusuri pagar
+  menurut aturan CommonMark (penutup harus sepanjang atau lebih panjang, tanpa info string),
+  jadi blok yang tidak ditutup, **pagar bersarang**, dan bahasa yang salah ketik ketahuan.
+  132 blok di 43 dokumen diperiksa; `--self-test` merusak dokumen dengan 4 cara dan
+  memastikan setiap kerusakan tertangkap. Ikut `make verify-all` lewat `make dokumen`.
+  Direktori alat bertitik (`.claude/`, `.github/`) sengaja dilewati: isinya bukan dokumen
+  yang dibaca pengguna repo.
+
+- **Pembatas login lintas replika di Redis (`REDIS_URL`).** Sebelumnya `LoginLimiter` hanya
+  hidup di memori proses: dua replika berarti jatah percobaan login berlipat dua, dan
+  `docker restart` mengosongkan hitungan sehingga penyerang cukup menunggu deploy. Sekarang
+  hitungan disimpan di Redis (`INCR` + `PEXPIRE`, kunci diringkas FNV-64), dan
+  `docker-compose.yml` menyediakan layanan `redis` tanpa port terbuka dengan
+  `appendonly yes` serta `maxmemory 64mb`/`allkeys-lru`.
+  - Klien RESP ditulis sendiri (~150 baris) karena kebutuhannya hanya empat perintah;
+    menambah `redis` + `connection-manager` berarti belasan crate baru untuk lockfile yang
+    auditnya harus dijaga. `rediss://` (TLS) ditolak dengan pesan, bukan diam-diam tanpa TLS.
+  - **Redis mati ≠ login terbuka**: setiap galat jatuh ke catatan memori proses dan
+    menaikkan `po_login_pembatas_galat_total` — perlindungan melemah terlihat, bukan hilang
+    diam-diam. Uji `redis_mati_jatuh_ke_memori_dan_tercatat` membuktikannya.
+  - Kunci Redis diringkas (16 heksadesimal) supaya email 100 KB tidak menjadi kunci 100 KB.
+  - `/metrics`: baris baru `po_login_pembatas_mode{mode="memori|redis"}` dan
+    `po_login_pembatas_galat_total`; gauge `po_login_pembatas_kunci` **tidak** dilaporkan di
+    mode Redis (melaporkan 0 akan berbohong — hitungannya bukan milik proses ini).
+- **`docs/14` diperbaiki**: blok kode `sudo cp ... / sudo systemctl reload caddy` sempat
+  terpotong oleh sisipan PR #49 sehingga teks penjelasan berada di dalam pagar kode.
+
+- **`deploy/Caddyfile` menutup `/metrics` untuk jaringan luar.** Sebelum ini, dokumen menyuruh
+  "batasi di reverse proxy" tetapi tidak ada satu baris konfigurasi pun yang melakukannya —
+  klaim tanpa berkas. Sekarang ada matcher `@metrik_luar` (`path /metrics` + `not remote_ip
+  127.0.0.1/32 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16`) yang membalas `403`.
+  Diperiksa `tools/ci/cek_docker.py` (P4) dan **diuji mutasinya**: menghapus baris `not
+  remote_ip` membuat self-test gagal — jadi aturannya tidak bisa hilang diam-diam.
+
+- **`make eval-siap` / `make eval-kesepakatan`** (`tools/eval/cek_ground_truth.py`). Ground
+  truth yang salah akan tampil sebagai mesin yang buruk: `total_amount` berupa float, tanggal
+  `02/11/2026`, atau `confidence` yang ikut tersalin dari keluaran sistem semuanya tetap "JSON
+  sah", jadi pemeriksaan *parse* tidak menangkapnya. Pemeriksa ini menolak ketiganya, memeriksa
+  `po_number` unik antar dokumen, kategori & anotator di `notes.md`, lalu melaporkan kesiapan
+  E1–E4 (jumlah dokumen vs sasaran 30, pasangan anotasi, kunci API, dataset sintetis).
+  `--kesepakatan` menghitung persentase kesepakatan **dan Cohen's kappa** untuk pasangan
+  `expected.json` + `expected.<inisial>.json` — aturan "5 dokumen dianotasi dua orang" di
+  `docs/06` §1 kini bisa dijalankan, bukan hanya ditulis.
+  Self-test-nya masuk `make verify-all`; pemeriksaan dokumennya sendiri tidak, karena
+  `data/ground_truth/` berisi data komersial yang tidak di-commit.
+
+- **`GET /metrics`** — eksposisi teks format Prometheus: jumlah permintaan per kelas status
+  (`2xx`…`5xx`, tanpa kode per rute agar kardinalitasnya terkendali), umur proses, jumlah
+  percobaan login yang diblokir, dan ukuran peta pembatas login (gauge terakhir itulah
+  satu-satunya cara melihat kebocoran memori pembatas sebelum prosesnya mati). Isinya dijaga
+  agar hanya berisi angka — tidak ada jalur, email, atau ID.
+- **`x-request-id` di setiap jawaban** — penanda per permintaan yang juga ditulis ke log.
+  Tanpa ini, satu halaman galat yang dilaporkan operator tidak bisa dicocokkan dengan baris
+  log mana pun karena semuanya terlihat sama. Middleware metrik dipasang **paling luar**,
+  sehingga jawaban yang ditolak middleware CSRF/sesi dan galat Axum ikut terhitung — metrik
+  yang hanya menghitung permintaan berhasil akan tampak sehat tepat saat sistem bermasalah.
+
+- **Uji in-process untuk jalur socket `web/server.rs`.** Uji web lain memakai
+  `tower::oneshot` — tidak ada socket yang dibuka, jadi tiga hal di `server.rs` tidak pernah
+  dijalankan siapa pun: pengikatan alamat (`BIND_ADDR`), penyediaan `ConnectInfo`, dan
+  `with_graceful_shutdown`. Yang kedua paling berbahaya: tanpa `ConnectInfo`, pembatas login
+  jatuh ke penanda `"lokal"` dan memperlakukan semua klien sebagai satu sumber — satu
+  penyerang lalu mengunci seluruh kantor, tanpa satu uji pun merah.
+  `serve` dipecah menjadi `alamat_bind` + `sajikan(listener, app, mati)`, sehingga uji bisa
+  menentukan sendiri kapan server berhenti (Ctrl+C tidak bisa dikirim ke satu tugas saja).
+  Tiga uji baru: pesan galat `BIND_ADDR`, bentuk alamat yang sah, dan uji socket sungguhan
+  yang membuktikan `ConnectInfo` terisi IP peer serta port benar-benar tertutup setelah
+  penghentian rapi.
+
+- **`#![forbid(unsafe_code)]` di 9 akar crate** — setiap `src/lib.rs`, `src/main.rs`, dan
+  `src/bin/*.rs` di 7 crate workspace. Atribut di `lib.rs` tidak melindungi biner, dan crate
+  baru tidak mewarisi apa pun; karena itu ada penjaga `make atribut-crate`
+  (`tools/ci/cek_atribut.py` + self-test) yang membaca daftar `members` dari `Cargo.toml`,
+  sehingga crate yang ditambahkan belakangan ikut diperiksa sejak commit pertama.
+
+- **`gerbang kualitas (wajib)`**: satu check yang mewakili `aksesibilitas (axe-core)` dan
+  `kinerja p50/p95 (inti domain)`. Ia memeriksa `needs.*.result` dan menolak apa pun selain
+  `success` — termasuk job `skipped`, yang oleh GitHub dianggap lulus saat dipakai sebagai
+  required check. Sejak 2026-12-10 ia juga **check wajib ke-8** di ruleset `proteksi-main`,
+  sehingga aksesibilitas dan kinerja benar-benar memblokir penggabungan PR.
+- **Anggaran kinerja dibuktikan menggigit**: job kinerja menjalankan harness dengan anggaran
+  negatif dan memastikan keluarannya kode 1. Sebelumnya ambang p95 hanya berupa komentar —
+  tidak ada yang menjaga angka itu tetap bermakna.
+
+- **Fixture bentuk respons penyedia nyata** (`crates/po-llm/tests/fixtures/`). Semua uji
+  `po-llm` sebelumnya memakai JSON yang kita tulis sendiri dari bentuk yang kita kira; kalau
+  OpenAI menambah medan atau Gemini mengirim `promptFeedback` alih-alih `candidates`, semuanya
+  tetap hijau dan kegagalan baru muncul di server. Fixture kini disalin dari bentuk respons
+  dokumentasi resmi — termasuk medan yang **tidak** kita pakai, karena itulah yang berubah
+  lebih dulu — dan uji HTTP lokal (tanpa jaringan luar, tanpa kunci API) membuktikan kebijakan
+  retry: kuota habis tidak diulang, 429 sementara diulang, 4xx diteruskan apa adanya.
+- Dua jenis kegagalan kini punya nama sendiri: `LlmError::Quota` (kuota habis — percobaan ulang
+  tidak menolong) dan `LlmError::Refused` (model/filter menolak menjawab, beserta alasannya).
+
+### Fixed
+
+- **Kuota habis tidak lagi dicoba ulang.** 429 dengan `insufficient_quota`/billing selalu dicoba
+  ulang 3 kali dengan tidur 1+2+4 detik — tujuh detik per berkas, untuk kegagalan yang pasti
+  berulang, sementara berkas lain di antrean menunggu.
+- **Penolakan model tidak lagi tampil sebagai "jawaban kosong".** OpenAI mengirim `content: null`
+  + `refusal: "…"`; Gemini mengirim `promptFeedback.blockReason` atau `finishReason` tanpa
+  `parts`. Sebelumnya semuanya menjadi `LlmError::Empty`, yang membuat operator menyimpulkan
+  promptnya rusak padahal penyedia yang menolak. Sekarang alasannya ikut disebut.
+- **Galat LLM yang pasti terulang tidak lagi dijadwalkan ulang.** Pipeline dulu menganggap
+  semua galat LLM transien, sehingga API key salah, kuota habis, atau penolakan filter dicoba
+  ulang sampai batas percobaan. Kini `LlmError::boleh_ulang()` memisahkan gangguan sesaat
+  (`RateLimited`, `Network`) dari kegagalan yang hanya berubah bila operator bertindak.
+- Jalur teks dan gambar Gemini memakai **satu** fungsi parsing (`parse_gemini_response`);
+  sebelumnya dua salinan, dan salinan selalu menyimpang.
+
+- **Uji konkurensi dua penulis** (`crates/po-db/tests/konkurensi.rs`). Klaim arsitektur — "WAL +
+  `busy_timeout` 10 detik membuat `app` dan `worker` bisa menulis ke satu file SQLite" — selama
+  ini hanya penalaran; tidak satu pun uji menjalankan dua penulis bersamaan. Empat skenario diuji
+  dengan dua pool terpisah (SQLite mengunci di tingkat berkas, bukan proses): penulisan
+  autocommit, transaksi tulis, transaksi **baca-lalu-tulis** (bentuk `repo::create_job`, yang
+  paling rawan karena harus naik dari snapshot baca ke kunci tulis), dan pembaca yang tetap
+  berjalan saat penulis aktif. Tidak ada `SQLITE_BUSY`, tidak ada baris hilang atau transaksi
+  setengah jadi.
+
+- **Job ekstraksi yang gagal kini dicoba ulang.** Sebelumnya kegagalan bersifat final:
+  `pending_uploads` hanya memilih lampiran yang belum punya job, dan `finish_job(..., 'failed')`
+  membuat job permanen. Kegagalan sesaat — LLM menjawab 503 setelah retry internalnya habis —
+  berarti berkas itu tidak akan pernah diproses lagi. Sekarang `finish_job_gagal` menjadwalkan
+  percobaan ulang (`extraction_jobs.next_attempt_at`, migrasi 0005) dengan jeda 30 detik lalu
+  2 menit, berhenti setelah tiga kegagalan, dan **hanya** untuk kegagalan yang layak diulang:
+  PDF terenkripsi, teks OCR terlalu pendek, dan keluaran model yang tidak sesuai skema tidak
+  diulang otomatis.
+- **`po-app retry-failed`** — memberi satu kesempatan lagi atas keputusan final, misalnya
+  setelah API key diperbaiki. Satu permintaan = satu percobaan, supaya berkas yang tidak bisa
+  diproses tidak memutar antrean selamanya. Dasbor kini menyebut perintah ini, bukan hanya
+  "periksa log pipeline".
+- Uji: lima uji repo untuk kebijakan (jeda, batas tiga, kegagalan permanen, kesempatan manual,
+  job terakhir yang menentukan) dan satu uji CLI yang menjalankan alur lengkap dengan biner
+  sungguhan: ditolak → tercatat → `retry-failed` → dicoba sekali → berhenti.
+
+- **`deploy/backup.sh` + `deploy/restore.sh`** — cadangan aman-WAL dan pemulihannya.
+  Database berjalan dalam mode WAL, jadi menyalin `app.db` saja bisa kehilangan commit
+  terakhir sambil tetap terlihat berhasil; skrip menghentikan penulis dulu, menyalin
+  **seluruh** volume, memverifikasi isi arsip, lalu menghidupkan layanan lagi lewat `trap`.
+  Rotasi menyimpan 7 arsip terbaru (dapat diatur lewat `SIMPAN`).
+- **Pemulihan diuji di CI, bukan hanya didokumentasikan.** Workflow `docker-image` kini
+  membuat akun → mencadangkan → **menghapus volume** → memulihkan → memastikan akun itu ada
+  lagi, dan memastikan pemulihan kedua ditolak tanpa `--paksa`. Status di `docs/14` naik
+  dari ⬜ menjadi ✅.
+- **`cek_docker.py` memeriksa skrip cadangan** (S1–S9): penulis berhenti sebelum menyalin,
+  `app.db` sendirian bukan cadangan, arsip diverifikasi, layanan hidup lagi, dan `docs/14`
+  benar-benar menunjuk kedua skrip. Setiap aturan punya mutasi di `--self-test` (24 mutasi),
+  sehingga pemeriksa itu sendiri tidak bisa membusuk diam-diam.
 
 - **Uji lapisan CLI** (`crates/po-app/tests/cli.rs` + uji parsing di `cli.rs`). Sebelumnya
   `main.rs`/`cli.rs` bercakupan **0 %**: semua uji menyentuh fungsi pustaka, bukan perintah yang

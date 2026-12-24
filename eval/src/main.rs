@@ -15,6 +15,7 @@
 //! ```
 //!
 //! Keluaran: `eval/report.md`, `eval/metrics.csv`, `eval/details.csv`.
+#![forbid(unsafe_code)]
 
 mod experiments;
 mod metrics;

@@ -83,6 +83,10 @@ COOKIE_SECURE=0     # bawaan compose = 1 (HTTPS). Di HTTP polos, login akan "ber
 TRUST_PROXY=0       # hanya 1 bila benar-benar di belakang Caddy/Nginx milik sendiri
 ```
 
+`docker compose up` juga menyalakan layanan `redis` untuk pembatas login bersama; setel
+`REDIS_URL=` (kosong) di `.env` bila sengaja ingin hitungan percobaan login disimpan di
+memori proses — benar untuk satu container, tetapi dua replika berarti dua kali jatah.
+
 ### 3. Bangun dan nyalakan
 
 ```bash
@@ -116,13 +120,13 @@ docker compose exec app po-app extract-queue --limit 5
 ```bash
 docker compose exec app po-app status          # ringkasan PO per status
 
-# Cadangan: hentikan penulis, lalu salin SELURUH volume — bukan app.db saja.
-# Database berjalan dalam WAL, jadi commit terakhir bisa masih berada di app.db-wal;
-# menyalin app.db sendirian menghasilkan cadangan yang diam-diam kehilangan data terbaru.
-docker compose stop app worker
-docker run --rm -v po-extract_data:/data:ro -v "${PWD}:/backup" alpine \
-    tar czf /backup/data.tar.gz -C /data .
-docker compose start app worker
+# Cadangan: satu perintah. Skripnya menghentikan penulis, menyalin SELURUH volume
+# (bukan app.db saja — database berjalan dalam WAL), memverifikasi arsip, lalu
+# menghidupkan layanan lagi lewat trap.
+sh deploy/backup.sh                             # → backup/data-<UTC>.tar.gz
+
+# Pemulihan (menolak menimpa volume berisi tanpa --paksa):
+# sh deploy/restore.sh backup/data-<UTC>.tar.gz
 
 docker compose down                            # berhenti (data tetap ada di volume)
 docker compose down -v                         # ⚠️ berhenti DAN menghapus semua data
@@ -373,6 +377,7 @@ rust-po-extract/
 | Proses antrean unggahan | `make queue` | `cargo run -p po-app -- extract-queue` |
 | Buat akun | `make user` | `PO_PASSWORD='...' cargo run -p po-app -- create-user --email ... --role admin` |
 | Daftar akun / setel ulang sandi | — | `cargo run -p po-app -- users` · `PO_PASSWORD='...' cargo run -p po-app -- reset-password --email ...` |
+| Ekstraksi gagal | — | `cargo run -p po-app -- retry-failed` — satu kesempatan lagi per permintaan; kegagalan sesaat sudah dicoba otomatis 2× dulu |
 | Verifikasi tanpa Rust | `make verify-all` | `python3 tools/dataset/verify.py` + `python3 tools/db/init_sqlite.py --verify-only` |
 | Demo sidang | `make demo` | `bash tools/demo/sidang.sh` |
 
@@ -382,24 +387,29 @@ rust-po-extract/
 
 | Perintah | Yang dibuktikan | Butuh Rust? |
 |---|---|---|
-| `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy | ❌ |
+| `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy, pagar kode Markdown | ❌ |
 | `cargo test --workspace` | **408 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
+| `make atribut-crate` | setiap akar crate (`lib`, `main`, `bin/*`) memasang `#![forbid(unsafe_code)]` | ❌ |
+| `make eval-siap` | ground truth layak pakai (skema, uang integer, tanggal ISO, nomor unik) + kesiapan E1–E4 | ❌ |
 | `make api-validate` | `api/openapi.yaml` sah **dan** cocok dengan rute `/api/*` yang terpasang | ❌ |
 | `cargo run -p po-app -- doctor` | Tesseract, Poppler, `ind`, kunci API, database | ✅ |
 | `cargo run -p eval -- --provider mock` | metrik akurasi E1 per field (tanpa API key) | ✅ |
 | `cargo run -p eval -- compare --prompts v1,v2` | E2: bandingkan versi prompt (butuh provider sungguhan) | ✅ |
 
-Setiap commit, `ci.yml` menjalankan **13 job**: `build + test` (7 crate), `e2e web`, `fmt + clippy
+Setiap commit, `ci.yml` menjalankan **14 job**: `build + test` (7 crate), `e2e web`, `fmt + clippy
 (wajib)`, `RUSTSEC (cargo audit)`, `lisensi & sumber dependensi (cargo-deny)`, `cakupan uji
 (cargo-llvm-cov)`, `make verify-all` (termasuk kontrak OpenAPI), `aksesibilitas (axe-core)`,
-`kinerja p50/p95`, `SBOM (CycloneDX)`, `eval E0 (mock)`, `tangkapan layar`, dan `kunci
-dependensi`. `docker.yml` menambah `build image + uji asap`, dan CodeQL berjalan terpisah.
+`kinerja p50/p95`, `gerbang kualitas (wajib)`, `SBOM (CycloneDX)`, `eval E0 (mock)`,
+`tangkapan layar`, dan `kunci dependensi`. `docker.yml` menambah `build image + uji asap`, dan CodeQL berjalan terpisah.
 
-**Tujuh** di antaranya wajib untuk menggabung PR (ruleset `proteksi-main`): `build + test`,
-`e2e web`, `fmt + clippy`, `RUSTSEC`, `cargo-deny`, `cakupan uji`, `make verify-all`. Sisanya
-pemberi sinyal — pemisahan itu beserta alasannya ada di [`docs/20`](docs/20-audit-sistem.md) §2.
-Angka cakupan tersimpan sebagai artefak `cakupan-lcov`, bukan klaim.
+**Delapan** di antaranya wajib untuk menggabung PR (ruleset `proteksi-main`): `build + test`,
+`e2e web`, `fmt + clippy`, `RUSTSEC`, `cargo-deny`, `cakupan uji`, `make verify-all`, dan
+`gerbang kualitas (wajib)`. Sisanya pemberi sinyal — pemisahan itu beserta alasannya ada di
+[`docs/20`](docs/20-audit-sistem.md) §2. Gerbang itu menolak hasil apa pun selain `success`,
+termasuk job yang *skipped* — yang oleh GitHub dianggap lulus; ia mewakili `aksesibilitas
+(axe-core)` dan `kinerja p50/p95`, sehingga keduanya kini benar-benar memblokir. Angka cakupan
+tersimpan sebagai artefak `cakupan-lcov`, bukan klaim.
 
 ---
 
@@ -465,6 +475,8 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 | Pipeline OCR→LLM→validasi→skor + antrean | ✅ |
 | Web: SSR, sesi, RBAC, CSRF, pembatas login, review HITL | ✅ uji e2e |
 | CLI: `users`, `reset-password`, `create-user`, parsing argumen | ✅ biner sungguhan ([`tests/cli.rs`](crates/po-app/tests/cli.rs)) — `main.rs` 0 % → 28 %, `cli.rs` 0 % → 40 % cakupan |
+| Konkurensi dua penulis (web + worker, satu file SQLite) | ✅ `crates/po-db/tests/konkurensi.rs`: autocommit, transaksi tulis, dan pola `create_job` (baca-lalu-tulis) — 0 `SQLITE_BUSY`, 0 baris hilang |
+| Bentuk respons penyedia (OpenAI/Gemini) | ✅ `crates/po-llm/tests/fixtures/*.json` + uji HTTP lokal: sukses, terpotong, penolakan model, kuota habis, blokir filter, 400 |
 | `eval` E0–E7 + uji ketahanan berkas | ✅ kode + CI |
 | Hardening: audit RUSTSEC nol kerentanan, WAL, CSP, TRUST_PROXY | ✅ |
 | Kebijakan lisensi dependensi (`cargo-deny`) + kontrak API (`openapi.yaml`) | ✅ tertaut ke CI |
@@ -485,8 +497,10 @@ Tabel lengkap 13 gejala: [`docs/00`](docs/00-mulai-cepat.md) §9.
 - `serve` memperingatkan di log bila `COOKIE_SECURE` tidak disetel padahal bind bukan loopback —
   salah setel keamanan harus berisik saat start, bukan ditemukan saat audit.
 - CSRF dijaga lewat `Origin`/`Referer`/`Sec-Fetch-Site` untuk semua `POST`.
-- Pembatas percobaan login per (IP + akun) dan per IP; hitungannya di memori proses, jadi
-  `docker restart` mengosongkannya (diketahui, bukan diabaikan).
+- Pembatas percobaan login per (IP + akun) dan per IP. Hitungannya disimpan di Redis
+  (`REDIS_URL`, disediakan `docker-compose.yml`) sehingga tidak berlipat antar-replika dan
+  tidak hilang saat restart; tanpa `REDIS_URL` ia kembali ke memori proses. Bila Redis mati,
+  hitungan jatuh ke memori (bukan terbuka) dan kegagalannya terlihat di `/metrics`.
 - Satu advisory RustSec yang tersisa bersifat *unmaintained* (bukan kerentanan), dicatat lengkap
   dengan rencana keluar di [`audit.toml`](audit.toml).
 
