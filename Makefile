@@ -34,6 +34,7 @@ help:
 	@echo "    make annotate-errors  uji alat peringkas galat cargo (dipakai CI)"
 	@echo "    make deploy-verify    periksa Dockerfile, compose, .dockerignore, Caddyfile"
 	@echo "    make dokumen          periksa pagar kode (\`\`\`) di seluruh dokumen Markdown"
+	@echo "    make angka            periksa angka klaim dokumentasi (uji, job, crate, ambang cakupan)"
 	@echo "    make web-preview      pratinjau logika web & PDF pratinjau (tanpa Rust)"
 	@echo ""
 	@echo "  Ekstraksi & evaluasi"
@@ -160,6 +161,15 @@ dokumen:
 	python3 tools/ci/cek_pagar.py --self-test
 	python3 tools/ci/cek_pagar.py
 
+# Angka di dokumentasi juga bisa berbohong: "408 uji" di README dan "389 uji" di
+# CONTRIBUTING pernah hidup berdampingan tanpa satu pun pemeriksaan berbunyi. Di CI,
+# target ini menerima `LOG_UJI` sehingga jumlahnya diperiksa terhadap `cargo test`
+# yang sesungguhnya; di laptop, fakta statisnya tetap diperiksa.
+.PHONY: angka
+angka:
+	python3 tools/ci/cek_angka.py --self-test
+	python3 tools/ci/cek_angka.py $(if $(LOG_UJI),--log '$(LOG_UJI)',)
+
 # Janji "tidak ada unsafe di kode kita" hanya bertahan bila atributnya benar-benar dipasang di
 # **setiap** akar crate (lib, main, bin/*). Atribut di lib.rs tidak melindungi biner, dan crate
 # baru tidak mewarisi apa pun — karena itu diperiksa dari daftar `members` di Cargo.toml.
@@ -180,7 +190,7 @@ atribut-crate:
 	python3 tools/ci/cek_atribut.py
 
 .PHONY: verify-all
-verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify dokumen atribut-crate eval-siap api-validate a11y-test kontras d4-cek-test pin sbom
+verify-all: dataset-verify db-verify web-preview d4-test bab5-test demo-test annotate-errors deploy-verify dokumen angka atribut-crate eval-siap api-validate a11y-test kontras d4-cek-test pin sbom
 	@echo ""
 	@echo "✔ semua verifikasi lulus (tanpa memerlukan toolchain Rust)"
 

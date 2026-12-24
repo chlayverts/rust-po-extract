@@ -1262,3 +1262,47 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   anotasi saat itu.
 - Pelajaran yang dicatat: diagnostik bukan hanya untuk kegagalan lama — ia langsung
   menangkap kesalahan yang dibuat saat menambahkan diagnostik itu sendiri.
+
+## 2026-12-10 (lanjutan) — GHCR bisa didorong, belum tentu bisa ditarik
+
+- Setelah publikasi GHCR hijau, satu klaim di `docs/14` perlu diperiksa: `docker pull` pada
+  paket yang baru dibuat. Paket GHCR dari `GITHUB_TOKEN` **lahir privat**, jadi perintah itu
+  gagal untuk siapa pun selain pemilik sampai visibilitasnya diubah.
+- Tidak bisa dipastikan dari sini (API paket menolak token otomasi: `403`), jadi dokumen
+  ditulis dengan cara yang membuat pemilik repo bisa membuktikannya sendiri dalam dua
+  perintah: `docker logout` lalu `docker pull` tanpa kredensial.
+
+## 2026-12-10 (lanjutan) — Angka dokumentasi diawasi mesin
+
+- Ditemukan saat membaca ulang: README "**408 uji**" vs CONTRIBUTING "389 uji" — dua angka
+  berbeda untuk hal yang sama, dan `make verify-all` hijau. Angka lain ("14 job", "7 crate",
+  "ambang 71,5 %") juga selama ini hanya dipercaya.
+- `tools/ci/cek_angka.py`: memeriksa keempatnya. Tanpa log, ia sudah menangkap pertentangan
+  antardokumen; dengan `--log '/tmp/test-*.log'` (dipakai CI setelah `cargo test per crate`)
+  ia membandingkan dengan jumlah uji yang benar-benar dijalankan.
+- `--self-test` merusak repo palsu lima cara (job, crate, silang dokumen, ambang, log) dan
+  memastikan setiap kerusakan tertangkap.
+- **Angka sebenarnya bergerak seiring uji baru**: 459 uji setelah #50, lalu 462 setelah tiga
+  uji Redis sungguhan. Setiap kali, anotasi CI yang menyebut selisihnya — bukan tebakan.
+
+## 2026-12-10 (lanjutan) — Bukti Redis: dari server palsu ke Redis sungguhan
+
+- Celah yang saya tinggalkan di #50: bukti lintas-proses hanya dari server palsu. Server
+  palsu membuktikan **protokol** klien, bukan perilaku Redis.
+- Uji integrasi baru `crates/po-app/tests/redis_sungguhan.rs` berjalan di job `build + test`
+  dengan layanan `redis:7-alpine`: dua instance berbagi hitungan, `PEXPIRE` benar-benar
+  mengedaluwarsakan kunci (jendela 2 detik), dan Redis mati jatuh ke memori.
+- Tanpa `PO_TEST_REDIS_URL` (mis. di laptop tanpa Redis) uji melewati diri sendiri dengan
+  pesan — pola yang sama dengan uji Tesseract, bukan lulus diam-diam.
+
+## 2026-12-10 (lanjutan) — Skill agen: paket ECC dipilih, bukan dipasang semua
+
+- Aplikasi GitHub "ECC Tools" (`/apps/ecc-tools`) tidak dapat dipasang dari sandbox: token
+  di sini adalah token instalasi app tanpa OAuth scope, dan pemasangan app butuh sesi
+  peramban pemilik repo. Yang bisa dikerjakan sekarang: mengambil skill-nya langsung.
+- Diambil 5 dari ~300 skill (`rust-patterns`, `rust-testing`, `redis-patterns`,
+  `verification-loop`, `conventional-commit-review`) — verbatim, MIT, commit `88e768f`,
+  di `.claude/skills/ecc/` dengan README berisi alasan pemilihan dan aturan repo yang
+  menang atas isi skill.
+- `docker-patterns` sengaja tidak diambil: `cek_docker.py` (93 pemeriksaan) + workflow
+  `docker-image` sudah menguji apa yang skill itu sarankan, dan isinya berorientasi Node/TS.

@@ -186,6 +186,7 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 | Open redirect | `/login?next=` hanya menerima jalur internal (`/...`, bukan `//` atau `\`) | `auth.rs` |
 | Brute force | pembatas dalam aplikasi: 10 kegagalan / 15 menit per (IP + akun), plus 50 per IP; diperiksa **sebelum** sandi diverifikasi → `429` | `handlers::auth::LoginLimiter` |
 | Brute force lintas replika | hitungan disimpan di Redis bila `REDIS_URL` disetel (bawaan `docker-compose.yml`), sehingga dua replika berbagi jatah dan restart tidak menghapusnya. Redis mati → jatuh ke memori proses + `po_login_pembatas_galat_total` naik | `web::pembatas_login` |
+| Brute force — bukti | uji unit memakai server Redis palsu (protokol dikirim/dibaca byte demi byte); uji integrasi `tests/redis_sungguhan.rs` memakai **Redis asli** di CI: dua instance berbagi hitungan, dan `PEXPIRE` membuat kunci benar-benar kedaluwarsa setelah jendela lewat | `crates/po-app/tests/redis_sungguhan.rs` |
 | Memori pembatas | peta kunci dibatasi **8.192** entri, disapu tiap 512 sisipan (bukan tiap panggilan), kunci memotong email di 120 karakter; di Redis kunci diringkas sidik jari FNV-64 (16 heksadesimal) | `LoginLimiter`, `sapu()`, `sidik()` |
 | CSRF | POST/PUT/PATCH/DELETE diperiksa terhadap `Sec-Fetch-Site`, `Origin`, lalu `Referer`; asal asing → `403` | `web::csrf_guard` |
 | Kebocoran detail internal | halaman galat tidak menampilkan pesan database; detail hanya di log | `handlers::WebError` |

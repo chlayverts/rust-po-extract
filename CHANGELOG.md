@@ -26,6 +26,27 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Angka di dokumentasi kini diperiksa mesin.** `README.md` menulis "**408 uji**" sementara
+  `CONTRIBUTING.md` menulis "389 uji saat ini" — dua kalimat yang bertentangan di repo yang
+  sama, dan tidak ada satu pun pemeriksaan yang berbunyi. `tools/ci/cek_angka.py` memeriksa
+  empat angka yang selama ini hanya dipercaya: jumlah job di `ci.yml`, jumlah anggota
+  workspace, jumlah uji, dan ambang cakupan. Di CI angkanya dibandingkan dengan log
+  `cargo test` yang baru saja dijalankan (`test result: ok. N passed`), dan ketidakcocokan
+  muncul sebagai anotasi `::error::` — bukan hanya di log.
+  Angka yang **tidak** dapat diverifikasi di sini (jumlah check wajib di ruleset, hanya
+  terbaca lewat API oleh pemilik repo) sengaja tidak diklaim dapat diverifikasi.
+
+### Fixed
+
+- **`docs/14` mengoreksi klaim `docker pull` GHCR.** Paket yang didorong memakai
+  `GITHUB_TOKEN` lahir **privat**, sehingga perintah pull di dokumen itu gagal
+  (`unauthorized`) sampai pemilik repo mengubah visibilitasnya di *Package settings*. Dokumen
+  kini menyebut langkah itu beserta cara membuktikannya sendiri (`docker logout` lalu pull
+  tanpa kredensial). Klaim "image bisa ditarik" tanpa catatan visibilitas adalah klaim yang
+  benar di kertas dan salah di VPS.
+
+### Fixed
+
 - **Pembatas login tidak lagi bisa dipakai untuk menghabiskan memori atau CPU.** Kuncinya
   adalah `ip|email`, keduanya dari permintaan, jadi jumlah dan panjangnya ditentukan
   penyerang. Tiga perbaikan:
@@ -81,6 +102,25 @@ mengubah cara pakai.
   benar. Kedua tag dibuat lebih dulu, lalu didorong, dan setiap kegagalan menyebut tag
   mana yang gagal beserta tiga baris terakhir keluaran `docker`.
 
+### Added
+
+- **Paket skill ECC untuk agen** (`.claude/skills/ecc/`, 5 skill, MIT, upstream
+  `affaan-m/ECC` commit `88e768f`). Mengisi celah yang tidak dibahas paket engineering:
+  `rust-patterns`, `rust-testing`, `redis-patterns` (pembatas login), `verification-loop`,
+  `conventional-commit-review`. Diambil verbatim; `README.md` di folder itu mencatat
+  alasan pemilihan, yang sengaja **tidak** diambil (`docker-patterns` — sudah dijaga
+  `cek_docker.py`), dan lima aturan repo yang mengalahkan isi skill. `AGENTS.md`
+  ditautkan ke sana supaya agen berikutnya tahu urutannya: berkas repo menang.
+### Added
+
+- **Uji pembatas login terhadap Redis sungguhan** (`crates/po-app/tests/redis_sungguhan.rs`).
+  Uji unit sudah membuktikan klien RESP berbicara protokol dengan benar lewat server palsu,
+  tetapi server palsu tidak membuktikan perilaku Redis: apakah `PEXPIRE` benar-benar
+  menghapus kunci dan apakah dua instance benar-benar berbagi hitungan. Job `build + test`
+  kini menyalakan layanan `redis:7-alpine`, dan uji itu memverifikasi:
+  (a) dua `Pembatas` berbagi hitungan dan blokir, (b) kunci kedaluwarsa sendiri setelah
+  jendela 2 detik, (c) Redis yang tidak dapat dijangkau jatuh ke memori dengan penghitung
+  galat naik. Tanpa `PO_TEST_REDIS_URL`, uji melewati diri sendiri dengan pesan jelas.
 ### Added
 
 - **Publikasi image ke GHCR kini menjelaskan kegagalannya.** Job `docker-image` di `main`

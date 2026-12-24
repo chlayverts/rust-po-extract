@@ -57,11 +57,22 @@ cargo test --workspace # uji Rust (butuh toolchain; tidak tersedia di sandbox)
 ## Agent skills
 
 Kumpulan skill dari [mattpocock/skills](https://github.com/mattpocock/skills) ada di
-`.claude/skills/` (engineering + productivity, 27 skill, disinkronkan ke upstream
-v1.3.2 commit `3e16bfa` pada 2026-12-07). Dipakai lewat `/nama-skill`. Kategori
-`in-progress/` (belum stabil) dan `misc/` (beku, tidak dipelihara) dari upstream
-sengaja tidak dipasang; `docs/agents/` sudah identik dengan template upstream
-terbaru sehingga tidak perlu di-refresh.
+`.claude/skills/engineering/` dan `.claude/skills/productivity/` (20 + 7 skill,
+disinkronkan ke upstream v1.3.2 commit `3e16bfa` pada 2026-12-07). Dipakai lewat `/nama-skill`. Kategori `in-progress/` (belum stabil) dan
+`misc/` (beku, tidak dipelihara) dari upstream sengaja tidak dipasang; `docs/agents/`
+sudah identik dengan template upstream terbaru sehingga tidak perlu di-refresh.
+
+**Paket kedua: ECC** (`.claude/skills/ecc/`, 5 skill, upstream
+[affaan-m/ECC](https://github.com/affaan-m/ECC) MIT commit `88e768f`, 2026-12-23).
+Diambil **verbatim** — jangan menyunting isinya, cukup perbarui dari upstream (perintahnya
+di `.claude/skills/ecc/README.md`). Isinya mengisi celah yang tidak dibahas paket
+engineering: `rust-patterns`, `rust-testing`, `redis-patterns` (dipakai untuk
+`pembatas_login.rs`), `verification-loop`, `conventional-commit-review`. Yang **tidak**
+diambil dan alasannya juga dicatat di README itu (`docker-patterns` — repo sudah punya
+`cek_docker.py` dengan 93 pemeriksaan).
+
+Bila skill bertentangan dengan berkas ini, **berkas ini yang menang**: uang `i64`,
+`approved` hanya dari manusia, tanpa angka karangan, commit berbahasa Indonesia.
 
 ### Issue tracker
 
@@ -87,6 +98,9 @@ Satu konteks: `GLOSSARY.md` di akar repo + `docs/adr/` untuk keputusan arsitektu
 | `/code-review` | Sebelum merge: periksa diff terhadap standar repo + maksud tiket |
 | `/writing-for-agents` | Menulis ulang `docs/` agar mudah dibaca agen berikutnya |
 | `/retro` | Setelah satu fase selesai, untuk menangkap pelajaran |
+| `/verification-loop` | Sebelum bilang "selesai": jalankan `make verify-all` + gerbang CI, bukan menebak |
+| `/rust-testing` | Menulis uji integrasi yang butuh layanan sungguhan (Redis, web) |
+| `/redis-patterns` | Mengubah pembatas login atau apa pun yang menyentuh `REDIS_URL` |
 
 Jangan menjalankan `/setup-matt-pocock-skills` lagi: konfigurasi per-repo sudah ditulis
 (`docs/agents/`, label triage, blok di atas). Jalankan ulang hanya bila ingin mengganti

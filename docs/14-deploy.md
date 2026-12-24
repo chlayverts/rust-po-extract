@@ -126,6 +126,20 @@ pemeriksaan tidak pernah sampai ke registry. Untuk mengambilnya di VPS:
 docker pull ghcr.io/PEMILIK/REPO:latest
 ```
 
+**Paket yang didorong dengan `GITHUB_TOKEN` lahir privat.** Selama belum diubah, `docker
+pull` di atas gagal dengan `unauthorized` untuk siapa pun selain pemilik repo. Mengubahnya
+satu kali di halaman paket: *Package settings → Change visibility → Public*. Setelah itu
+buktikan sendiri tanpa kredensial:
+
+```bash
+docker logout ghcr.io                    # buang kredensial dulu
+docker pull ghcr.io/PEMILIK/REPO:latest  # harus berhasil tanpa login
+```
+
+Kalau pull tanpa login itu gagal, dokumen ini sedang berbohong — dan yang perlu diperbaiki
+setelannya, bukan dokumennya. Sengaja ditulis begitu: baris `docker pull` tanpa catatan
+visibilitas adalah klaim yang benar di kertas dan salah di VPS.
+
 Bila langkah publikasi gagal dengan pesan `denied`/`permission`, penyebabnya hampir selalu
 setelan repositori, bukan kode: *Settings → Actions → General → Workflow permissions* harus
 **Read and write permissions** agar `GITHUB_TOKEN` berwenang menulis paket. Langkah itu kini
