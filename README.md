@@ -388,7 +388,7 @@ rust-po-extract/
 | Perintah | Yang dibuktikan | Butuh Rust? |
 |---|---|---|
 | `make verify-all` | dataset valid, skema ↔ seed konsisten, pratinjau web, uji D4, bahan BAB 5, skrip demo, aturan deploy, pagar kode Markdown, angka dokumentasi | ❌ |
-| `cargo test --workspace` | **408 uji** unit & integrasi di 7 crate | ✅ |
+| `cargo test --workspace` | **459 uji** unit & integrasi di 7 crate | ✅ |
 | `bash tools/e2e/smoke.sh` | alur HTTP nyata: login → unggah → ekstraksi → review → setujui | ✅ |
 | `make atribut-crate` | setiap akar crate (`lib`, `main`, `bin/*`) memasang `#![forbid(unsafe_code)]` | ❌ |
 | `make eval-siap` | ground truth layak pakai (skema, uang integer, tanggal ISO, nomor unik) + kesiapan E1–E4 | ❌ |

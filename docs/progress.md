@@ -1282,3 +1282,5 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   ia membandingkan dengan jumlah uji yang benar-benar dijalankan.
 - `--self-test` merusak repo palsu lima cara (job, crate, silang dokumen, ambang, log) dan
   memastikan setiap kerusakan tertangkap.
+- **Angka sebenarnya: 459 uji** — bukan 408 (README) atau 389 (CONTRIBUTING). Keduanya
+  dikoreksi setelah anotasi CI menyebut selisihnya; jauh lebih jujur daripada mengira-ngira.
