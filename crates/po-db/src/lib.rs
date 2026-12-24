@@ -8,6 +8,7 @@
 //! 2. **Semua penulisan PO memakai transaksi** — header dan item harus masuk bersama,
 //!    atau tidak sama sekali.
 //! 3. **Tidak ada `unwrap()`** pada query yang bergantung pada input pengguna.
+#![forbid(unsafe_code)]
 
 pub mod error;
 pub mod migrate;
@@ -50,6 +51,25 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, DbError> {
 
     tracing::debug!(url = database_url, "koneksi database terbuka");
     Ok(pool)
+}
+
+/// Mulai transaksi **tulis** dengan `BEGIN IMMEDIATE`.
+///
+/// `pool.begin()` memakai `BEGIN DEFERRED`. Selama transaksi itu hanya membaca, ia
+/// memegang snapshot baca; begitu ia ingin menulis, SQLite harus menaikkannya ke kunci
+/// tulis — dan pada saat itu SQLite mengembalikan `SQLITE_BUSY` **seketika**.
+/// `busy_timeout` tidak berlaku untuk kenaikan kunci, hanya untuk menunggu kunci di
+/// awal pernyataan tulis.
+///
+/// Ini bukan teori. `tests/konkurensi.rs` menjalankan bentuk `repo::create_job`
+/// (`BEGIN` → `SELECT` → `INSERT`) dari dua penulis bersamaan: **41 dari 80 transaksi
+/// gagal** dengan `database is locked` sebelum perubahan ini. `BEGIN IMMEDIATE`
+/// mengambil kunci tulis di awal, sehingga penulis kedua menunggu (sampai 10 detik)
+/// alih-alih gagal, dan bentuk transaksinya tetap utuh.
+pub async fn transaksi_tulis(
+    pool: &SqlitePool,
+) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, DbError> {
+    Ok(pool.begin_with("BEGIN IMMEDIATE").await?)
 }
 
 /// Buka database di memori (untuk unit test).

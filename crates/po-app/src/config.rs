@@ -17,6 +17,12 @@ pub struct Config {
     pub ocr_engine: String,
     /// Folder `traineddata` Tesseract.
     pub tessdata: Option<String>,
+    /// `REDIS_URL` — pembatas login bersama antar-replika (`redis://host:port`).
+    ///
+    /// Kosong berarti pembatas login disimpan di memori proses: benar untuk satu proses,
+    /// tetapi batas percobaan menjadi dua kali lipat bila dijalankan dua replika, dan
+    /// hilang setiap restart. Nilainya **tidak** dicetak ke log karena dapat memuat sandi.
+    pub redis_url: Option<String>,
     /// `TRUST_PROXY=1` bila aplikasi berada di belakang reverse proxy milik sendiri.
     ///
     /// Hanya dengan ini `X-Forwarded-For` dibaca untuk pembatas login. Default **mati**:
@@ -42,6 +48,9 @@ impl Config {
             // Nama variabel ditulis literal di sini (bukan lewat parameter fungsi) agar
             // `tools/ci/cek_docker.py` — yang mencari pemanggilan env var literal — tetap dapat
             // membuktikan bahwa setiap kunci di `.env.example` benar-benar dibaca kode.
+            redis_url: std::env::var("REDIS_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
             trust_proxy: env_bool(std::env::var("TRUST_PROXY").ok()),
         })
     }

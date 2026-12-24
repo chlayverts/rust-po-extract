@@ -32,6 +32,14 @@ pub enum Command {
     /// Muat dataset sintetis dari data/synthetic/seed.sql.
     SeedSynthetic,
 
+    /// Jadwalkan ulang job ekstraksi yang sudah gagal final.
+    ///
+    /// Worker memberi kesempatan otomatis dua kali (jeda 30 detik, lalu 2 menit) untuk
+    /// kegagalan yang bersifat sesaat. Setelah itu job menjadi final dan hanya
+    /// perintah ini yang dapat menghidupkannya lagi — satu kesempatan per permintaan,
+    /// supaya berkas yang memang tidak bisa diproses tidak memutar antrean selamanya.
+    RetryFailed,
+
     /// Verifikasi skema dan hitung isi tabel.
     Check,
 
@@ -291,6 +299,12 @@ mod tests {
             }
             lain => panic!("perintah salah: {lain:?}"),
         }
+    }
+
+    #[test]
+    fn retry_failed_dikenali() {
+        let cli = urai(&["retry-failed"]).expect("sah");
+        assert!(matches!(cli.command, Command::RetryFailed));
     }
 
     /// Tanpa `--email`, clap harus menolak — bukan diam-diam memakai string kosong dan
