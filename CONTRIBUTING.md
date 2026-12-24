@@ -51,7 +51,7 @@ Jalankan sendiri, jangan menunggu CI:
 ```bash
 cargo fmt --all                     # format
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace              # 459 uji saat ini
+cargo test --workspace              # 462 uji saat ini
 make verify-all                     # verifikasi tanpa Rust
 bash tools/e2e/smoke.sh             # alur HTTP nyata (butuh server, lihat skripnya)
 ```
