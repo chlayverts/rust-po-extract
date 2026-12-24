@@ -1250,3 +1250,15 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   image di runner dan petunjuk setelan `Workflow permissions`.
 - Penyebab pastinya (izin token vs nama image vs disk) baru bisa dipastikan dari anotasi
   pada run berikutnya di `main`; menebaknya lebih dulu akan melanggar kebiasaan repo ini.
+
+## 2026-12-10 (lanjutan) — GHCR: diagnostik menjawab pertanyaannya sendiri
+
+- Run `d6fd3a0` di `main` gagal lagi, tetapi kini **dengan alasan**:
+  `docker push sha-d6fd3a0: tag does not exist`. Penyebabnya kesalahan di PR #55: loop
+  `docker push` menjalankan dua tag sementara hanya `latest` yang dibuat.
+- Yang penting: anotasi yang sama menunjukkan `latest` **berhasil** didorong. Artinya
+  `GITHUB_TOKEN` berwenang menulis paket, dan dugaan "Workflow permissions read-only"
+  salah untuk repo ini. Kegagalan asli #33 tetap tanpa penjelasan karena tidak ada
+  anotasi saat itu.
+- Pelajaran yang dicatat: diagnostik bukan hanya untuk kegagalan lama — ia langsung
+  menangkap kesalahan yang dibuat saat menambahkan diagnostik itu sendiri.

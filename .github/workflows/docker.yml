@@ -365,12 +365,20 @@ jobs:
             exit 1
           }
 
-          docker tag po-extract:latest "$image:latest" 2>/tmp/tag.log \
-            || gagal "docker tag: $(tail -n 3 /tmp/tag.log | tr '\n' ' ')"
+          # **Setiap** tag yang akan didorong harus dibuat dulu di sisi lokal. Percobaan
+          # pertama setelah langkah ini diberi diagnostik lupa baris `docker tag` untuk tag
+          # `sha-…`, dan hasilnya tepat seperti yang diharapkan dari alat yang baik:
+          # `docker push sha-d6fd3a0: tag does not exist` — terbaca dari anotasi job,
+          # bukan dari log yang tidak dapat dibuka.
+          for tag in latest "sha-${GITHUB_SHA::7}"; do
+            docker tag po-extract:latest "$image:$tag" 2>/tmp/tag-$tag.log \
+              || gagal "docker tag $tag: $(tail -n 3 /tmp/tag-$tag.log | tr '\n' ' ')"
+          done
 
           for tag in latest "sha-${GITHUB_SHA::7}"; do
             if ! docker push "$image:$tag" 2>"/tmp/push-$tag.log"; then
               gagal "docker push $tag: $(tail -n 3 "/tmp/push-$tag.log" | tr '\n' ' ')"
             fi
+            echo "✔ didorong: $image:$tag"
           done
           echo "✔ image dipublikasikan: $image:latest dan $image:sha-${GITHUB_SHA::7}"

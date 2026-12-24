@@ -67,6 +67,20 @@ mengubah cara pakai.
   hanya menyalin berkas utama, padahal database berjalan dalam WAL — commit terakhir bisa masih
   berada di `app.db-wal`. Diganti: hentikan penulis, lalu `tar` **seluruh volume**.
 
+### Fixed
+
+- **Penyebab merah di GHCR diketahui: bukan izin, melainkan tag yang tidak pernah dibuat.**
+  Anotasi dari run `d6fd3a0` (efek PR #55) berbunyi
+  `docker push sha-d6fd3a0: tag does not exist` — langkah publikasi membuat tag `sha-…`
+  di sisi remote tanpa pernah membuatnya di sisi lokal. Kesalahan itu **diperkenalkan oleh
+  PR #55 sendiri**, dan justru tertangkap karena PR itu menambahkan diagnostik.
+  Bukti tambahan dari run yang sama: `latest` berhasil didorong, jadi `GITHUB_TOKEN`
+  memang berwenang menulis paket dan dugaan "Workflow permissions read-only" **tidak**
+  benar untuk repo ini. Kegagalan pertama (#33, `6f660f7`) tetap tidak dapat dijelaskan
+  karena tidak ada anotasi saat itu; yang bisa dipastikan sekarang: jalur publikasinya
+  benar. Kedua tag dibuat lebih dulu, lalu didorong, dan setiap kegagalan menyebut tag
+  mana yang gagal beserta tiga baris terakhir keluaran `docker`.
+
 ### Added
 
 - **Publikasi image ke GHCR kini menjelaskan kegagalannya.** Job `docker-image` di `main`
