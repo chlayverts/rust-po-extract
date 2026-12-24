@@ -17,4 +17,4 @@ matplotlib>=3.11.2
 # yang benar-benar terpasang di `crates/po-app/src/web/mod.rs`. Tanpa ini, "kontrak stabil"
 # hanya klaim: rute bisa berubah tanpa ada yang gagal.
 pyyaml>=6.0.4
-openapi-spec-validator>=0.7
+openapi-spec-validator>=0.9.0
