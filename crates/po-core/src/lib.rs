@@ -23,6 +23,7 @@
 //! - [`confidence`] — perhitungan skor & keputusan auto-accept/review/reject
 //! - [`priority`] — prioritas dokumen (PO bertanda SEGERA) dan dasar penetapannya
 //! - [`supplier_match`] — pencocokan nama supplier ke master data
+#![forbid(unsafe_code)]
 
 pub mod confidence;
 pub mod date;

@@ -34,6 +34,10 @@ x-lingkungan: &lingkungan
   # 1 = aplikasi di belakang reverse proxy (port hanya 127.0.0.1), sehingga
   # `X-Forwarded-For` dipakai untuk pembatas login per klien asli.
   TRUST_PROXY: ${TRUST_PROXY:-1}
+  # Pembatas percobaan login bersama. Tanpa ini, batas 10 percobaan per akun/15 menit
+  # berlaku **per proses**: dua replika berarti dua kali jatah, dan restart menghapus
+  # hitungan. Kosongkan (`REDIS_URL=`) untuk memakai memori proses.
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379}
   RUST_LOG: ${RUST_LOG:-info,po_app=info,po_db=info}
 
 services:
@@ -74,5 +78,37 @@ services:
     healthcheck:
       disable: true
 
+  # Pembatas login bersama. Redis di sini **bukan** cache halaman dan bukan database:
+  # isinya hanya hitungan percobaan login ber-TTL 15 menit. Karena itu:
+  #   - tidak ada `ports:` — hanya jaringan compose yang dapat menjangkaunya, sehingga
+  #     `redis://redis:6379` tidak pernah terbuka ke internet;
+  #   - `appendonly yes` agar hitungan bertahan saat container di-restart, volume kecil;
+  #     tanpa ini, penyerang cukup menunggu `docker compose restart` untuk mendapat jatah
+  #     baru — persis celah yang ditutup modul ini;
+  #   - `maxmemory 64mb` + `allkeys-lru`: bila penyerang membanjiri kunci, Redis membuang
+  #     yang paling lama, bukan menolak tulisan atau tumbuh sampai kehabisan memori.
+  # Tanpa AUTH karena tidak dijangkau dari luar jaringan compose (docs/14).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "64mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
 volumes:
   data:
+  redis:
