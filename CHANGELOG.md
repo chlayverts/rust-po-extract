@@ -69,6 +69,17 @@ mengubah cara pakai.
 
 ### Added
 
+- **`tools/ci/cek_pagar.py` — pemeriksa pagar kode Markdown.** PR #49 menyisipkan paragraf
+  di tengah blok kode `bash` di `docs/14`; dokumennya tetap "seimbang" (jumlah pagar genap)
+  sehingga tidak ada yang mengeluh, padahal `sudo systemctl reload caddy` berubah menjadi
+  teks dan paragraf penjelasan menjadi perintah shell. Pemeriksa ini menelusuri pagar
+  menurut aturan CommonMark (penutup harus sepanjang atau lebih panjang, tanpa info string),
+  jadi blok yang tidak ditutup, **pagar bersarang**, dan bahasa yang salah ketik ketahuan.
+  132 blok di 43 dokumen diperiksa; `--self-test` merusak dokumen dengan 4 cara dan
+  memastikan setiap kerusakan tertangkap. Ikut `make verify-all` lewat `make dokumen`.
+  Direktori alat bertitik (`.claude/`, `.github/`) sengaja dilewati: isinya bukan dokumen
+  yang dibaca pengguna repo.
+
 - **Pembatas login lintas replika di Redis (`REDIS_URL`).** Sebelumnya `LoginLimiter` hanya
   hidup di memori proses: dua replika berarti jatah percobaan login berlipat dua, dan
   `docker restart` mengosongkan hitungan sehingga penyerang cukup menunggu deploy. Sekarang
