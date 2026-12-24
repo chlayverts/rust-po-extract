@@ -115,6 +115,23 @@ docker run --rm -v po-extract_data:/data:ro -v "$PWD:/backup" alpine \
 
 Perintah itu diuji di workflow `docker-image` (hasilnya harus memuat `app.db`).
 
+### Image di GHCR
+
+Setiap push ke `main` yang lulus seluruh uji asap mempublikasikan image ke
+`ghcr.io/<pemilik>/<repo>` dengan dua tag: `latest` dan `sha-<7 digit>`
+(`.github/workflows/docker.yml`). Uji asap berjalan **lebih dulu**; image yang gagal
+pemeriksaan tidak pernah sampai ke registry. Untuk mengambilnya di VPS:
+
+```bash
+docker pull ghcr.io/PEMILIK/REPO:latest
+```
+
+Bila langkah publikasi gagal dengan pesan `denied`/`permission`, penyebabnya hampir selalu
+setelan repositori, bukan kode: *Settings → Actions → General → Workflow permissions* harus
+**Read and write permissions** agar `GITHUB_TOKEN` berwenang menulis paket. Langkah itu kini
+meneruskan galat `docker` dan petunjuk ini sebagai anotasi job — kegagalan yang hanya
+terbaca di log membuat pemilik repo menebak-nebak.
+
 ### Redis (pembatas login bersama)
 
 Redis di sini **hanya** menyimpan hitungan percobaan login yang berumur 15 menit — bukan

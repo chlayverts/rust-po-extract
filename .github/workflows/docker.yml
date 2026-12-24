@@ -334,19 +334,43 @@ jobs:
           echo "--- ocr ---"; tail -n 20 /tmp/ocr.log 2>/dev/null || true
 
       # Publikasikan hanya image yang sudah lulus seluruh uji asap di main.
+      #
+      # Langkah ini sempat gagal di main (commit 6f660f7) dengan `exit code 1` tanpa satu
+      # pun pesan di anotasi, karena `docker` menulis galatnya ke stderr yang hanya hidup
+      # di log job — dan log job tidak dapat dibaca dari sesi pengembangan ini. Kegagalan
+      # yang tidak menjelaskan dirinya sendiri adalah kegagalan yang mahal: pemilik repo
+      # hanya melihat "merah" tanpa tahu apakah yang salah izin, nama image, atau disk.
+      # Karena itu setiap langkah di bawah menangkap keluaran docker dan meneruskannya
+      # sebagai `::error::` (batas 10 anotasi per langkah tetap dipatuhi).
       - name: Login ke GitHub Container Registry
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        run: |
+          if ! echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin 2>/tmp/login.log; then
+            echo "::error title=Login GHCR gagal::$(tail -n 3 /tmp/login.log | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Publikasikan image ke GHCR
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         shell: bash
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker tag po-extract:latest "$image:latest"
-          docker tag po-extract:latest "$image:sha-${GITHUB_SHA::7}"
-          docker push "$image:latest"
-          docker push "$image:sha-${GITHUB_SHA::7}"
+          gagal() {
+            echo "::error title=Publikasi GHCR gagal::$1"
+            echo "::notice title=Image yang ada di runner::$(docker images --format '{{.Repository}}:{{.Tag}}' | head -n 5 | tr '\n' ' ')"
+            echo "::notice title=Petunjuk::bila pesannya 'denied'/'permission', setel Settings → Actions → General → Workflow permissions = 'Read and write permissions' (token otomasi tidak berwenang mengubahnya)"
+            exit 1
+          }
+
+          docker tag po-extract:latest "$image:latest" 2>/tmp/tag.log \
+            || gagal "docker tag: $(tail -n 3 /tmp/tag.log | tr '\n' ' ')"
+
+          for tag in latest "sha-${GITHUB_SHA::7}"; do
+            if ! docker push "$image:$tag" 2>"/tmp/push-$tag.log"; then
+              gagal "docker push $tag: $(tail -n 3 "/tmp/push-$tag.log" | tr '\n' ' ')"
+            fi
+          done
+          echo "✔ image dipublikasikan: $image:latest dan $image:sha-${GITHUB_SHA::7}"
