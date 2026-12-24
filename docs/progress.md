@@ -1284,3 +1284,13 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   memastikan setiap kerusakan tertangkap.
 - **Angka sebenarnya: 459 uji** — bukan 408 (README) atau 389 (CONTRIBUTING). Keduanya
   dikoreksi setelah anotasi CI menyebut selisihnya; jauh lebih jujur daripada mengira-ngira.
+
+## 2026-12-10 (lanjutan) — Bukti Redis: dari server palsu ke Redis sungguhan
+
+- Celah yang saya tinggalkan di #50: bukti lintas-proses hanya dari server palsu. Server
+  palsu membuktikan **protokol** klien, bukan perilaku Redis.
+- Uji integrasi baru `crates/po-app/tests/redis_sungguhan.rs` berjalan di job `build + test`
+  dengan layanan `redis:7-alpine`: dua instance berbagi hitungan, `PEXPIRE` benar-benar
+  mengedaluwarsakan kunci (jendela 2 detik), dan Redis mati jatuh ke memori.
+- Tanpa `PO_TEST_REDIS_URL` (mis. di laptop tanpa Redis) uji melewati diri sendiri dengan
+  pesan — pola yang sama dengan uji Tesseract, bukan lulus diam-diam.

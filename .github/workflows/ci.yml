@@ -44,6 +44,23 @@ jobs:
   build-test:
     name: build + test
     runs-on: ubuntu-latest
+    # Redis **sungguhan** untuk uji pembatas login lintas-proses
+    # (`crates/po-app/tests/redis_sungguhan.rs`). Uji unit sudah memakai server palsu yang
+    # membuktikan protokolnya benar, tetapi hanya Redis asli yang membuktikan `PEXPIRE`
+    # benar-benar membuat kunci kedaluwarsa dan dua instance benar-benar berbagi hitungan.
+    # Tanpa layanan ini, uji tersebut melewati diri sendiri dengan pesan yang jelas.
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PO_TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

@@ -104,6 +104,16 @@ mengubah cara pakai.
 
 ### Added
 
+- **Uji pembatas login terhadap Redis sungguhan** (`crates/po-app/tests/redis_sungguhan.rs`).
+  Uji unit sudah membuktikan klien RESP berbicara protokol dengan benar lewat server palsu,
+  tetapi server palsu tidak membuktikan perilaku Redis: apakah `PEXPIRE` benar-benar
+  menghapus kunci dan apakah dua instance benar-benar berbagi hitungan. Job `build + test`
+  kini menyalakan layanan `redis:7-alpine`, dan uji itu memverifikasi:
+  (a) dua `Pembatas` berbagi hitungan dan blokir, (b) kunci kedaluwarsa sendiri setelah
+  jendela 2 detik, (c) Redis yang tidak dapat dijangkau jatuh ke memori dengan penghitung
+  galat naik. Tanpa `PO_TEST_REDIS_URL`, uji melewati diri sendiri dengan pesan jelas.
+### Added
+
 - **Publikasi image ke GHCR kini menjelaskan kegagalannya.** Job `docker-image` di `main`
   sempat merah (`6f660f7`) pada langkah "Publikasikan image ke GHCR" dengan `exit code 1`
   **tanpa satu pun pesan**: `docker` menulis galatnya ke stderr, dan stderr hanya hidup di
