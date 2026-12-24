@@ -49,7 +49,10 @@ async fn dua_instance_berbagi_hitungan_di_redis_sungguhan() {
         a.catat_gagal(&kunci).await,
         "instance A harus melihat hitungan milik instance B"
     );
-    assert!(b.diblokir(&kunci).await, "B juga harus melihat blokir yang sama");
+    assert!(
+        b.diblokir(&kunci).await,
+        "B juga harus melihat blokir yang sama"
+    );
     assert_eq!(a.galat_redis(), 0, "tidak boleh ada galat: Redis tersedia");
 
     // Login berhasil → catatan hilang untuk **kedua** instance.
@@ -68,7 +71,10 @@ async fn kedaluwarsa_benar_benar_bekerja_di_redis_sungguhan() {
     let kunci = kunci_unik("ttl");
 
     assert!(!p.catat_gagal(&kunci).await);
-    assert!(p.catat_gagal(&kunci).await, "batas 1: kegagalan kedua memblokir");
+    assert!(
+        p.catat_gagal(&kunci).await,
+        "batas 1: kegagalan kedua memblokir"
+    );
     assert!(p.diblokir(&kunci).await);
 
     // Server palsu tidak pernah benar-benar menghapus kunci; Redis sungguhan melakukannya
@@ -90,6 +96,12 @@ async fn galat_redis_tetap_menghasilkan_pembatas_yang_bekerja() {
         .expect("url sah walau servernya tidak ada");
     let kunci = kunci_unik("mati");
     assert!(!p.catat_gagal(&kunci).await);
-    assert!(p.catat_gagal(&kunci).await, "cadangan memori harus tetap berlaku");
-    assert!(p.galat_redis() >= 2, "setiap galat harus terlihat di /metrics");
+    assert!(
+        p.catat_gagal(&kunci).await,
+        "cadangan memori harus tetap berlaku"
+    );
+    assert!(
+        p.galat_redis() >= 2,
+        "setiap galat harus terlihat di /metrics"
+    );
 }
