@@ -26,6 +26,18 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **Angka di dokumentasi kini diperiksa mesin.** `README.md` menulis "**408 uji**" sementara
+  `CONTRIBUTING.md` menulis "389 uji saat ini" — dua kalimat yang bertentangan di repo yang
+  sama, dan tidak ada satu pun pemeriksaan yang berbunyi. `tools/ci/cek_angka.py` memeriksa
+  empat angka yang selama ini hanya dipercaya: jumlah job di `ci.yml`, jumlah anggota
+  workspace, jumlah uji, dan ambang cakupan. Di CI angkanya dibandingkan dengan log
+  `cargo test` yang baru saja dijalankan (`test result: ok. N passed`), dan ketidakcocokan
+  muncul sebagai anotasi `::error::` — bukan hanya di log.
+  Angka yang **tidak** dapat diverifikasi di sini (jumlah check wajib di ruleset, hanya
+  terbaca lewat API oleh pemilik repo) sengaja tidak diklaim dapat diverifikasi.
+
+### Fixed
+
 - **`docs/14` mengoreksi klaim `docker pull` GHCR.** Paket yang didorong memakai
   `GITHUB_TOKEN` lahir **privat**, sehingga perintah pull di dokumen itu gagal
   (`unauthorized`) sampai pemilik repo mengubah visibilitasnya di *Package settings*. Dokumen

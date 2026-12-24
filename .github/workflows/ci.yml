@@ -152,6 +152,20 @@ jobs:
           done
           exit $gagal
 
+      # Angka di dokumentasi diperiksa terhadap kenyataan, bukan dipercaya: jumlah uji di
+      # README/CONTRIBUTING harus sama dengan jumlah `test result: ok. N passed` di log
+      # crate yang baru saja dijalankan. Anotasi dibuat di sini (bukan dibiarkan di log)
+      # supaya ketidakcocokan terbaca lewat API, sama seperti diagnostik lain di repo ini.
+      - name: Angka dokumentasi cocok dengan kenyataan
+        run: |
+          set +e
+          python3 tools/ci/cek_angka.py --log '/tmp/test-*.log' > /tmp/angka.log 2>&1
+          status=$?
+          set -e
+          grep -E '^  ✘' /tmp/angka.log | sed 's/^  ✘ /::error title=Angka dokumentasi::/' || true
+          cat /tmp/angka.log
+          exit $status
+
       - name: Ringkas hasil test
         if: always()
         run: |

@@ -51,7 +51,7 @@ Jalankan sendiri, jangan menunggu CI:
 ```bash
 cargo fmt --all                     # format
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace              # 389 uji saat ini
+cargo test --workspace              # 408 uji saat ini
 make verify-all                     # verifikasi tanpa Rust
 bash tools/e2e/smoke.sh             # alur HTTP nyata (butuh server, lihat skripnya)
 ```
@@ -203,6 +203,7 @@ gh api repos/<owner>/<repo>/rulesets --jq '.[0] | .conditions.ref_name.include'
 | `tools/ci/sbom.py` | SBOM CycloneDX 1.5 dari `Cargo.lock` | job `SBOM (CycloneDX)` di CI |
 | `tools/ci/cek_kontras.py` | kontras warna teks ≥ 4,5:1 (WCAG AA) | `make kontras` (juga bagian `make verify-all`) |
 | `tools/ci/cek_pagar.py` | pagar kode Markdown: tidak bersarang, tidak menggantung, bahasanya dikenal | `make dokumen` (juga bagian `make verify-all`), dengan 4 mutasi di `--self-test` |
+| `tools/ci/cek_angka.py` | angka di dokumentasi: jumlah uji, jumlah job CI, jumlah crate, ambang cakupan | `make angka` (juga bagian `make verify-all`); di CI diperiksa terhadap log `cargo test` yang sesungguhnya |
 | `tools/demo/aksesibilitas.py` | pelanggaran WCAG yang bisa dideteksi mesin | job `aksesibilitas (axe-core)` |
 | `audit.toml` | pengecualian RUSTSEC beserta alasannya | job `RUSTSEC` |
 | `.gitattributes` / `.editorconfig` | normalisasi LF & format minimal | — |

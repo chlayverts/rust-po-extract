@@ -1271,3 +1271,14 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
 - Tidak bisa dipastikan dari sini (API paket menolak token otomasi: `403`), jadi dokumen
   ditulis dengan cara yang membuat pemilik repo bisa membuktikannya sendiri dalam dua
   perintah: `docker logout` lalu `docker pull` tanpa kredensial.
+
+## 2026-12-10 (lanjutan) — Angka dokumentasi diawasi mesin
+
+- Ditemukan saat membaca ulang: README "**408 uji**" vs CONTRIBUTING "389 uji" — dua angka
+  berbeda untuk hal yang sama, dan `make verify-all` hijau. Angka lain ("14 job", "7 crate",
+  "ambang 71,5 %") juga selama ini hanya dipercaya.
+- `tools/ci/cek_angka.py`: memeriksa keempatnya. Tanpa log, ia sudah menangkap pertentangan
+  antardokumen; dengan `--log '/tmp/test-*.log'` (dipakai CI setelah `cargo test per crate`)
+  ia membandingkan dengan jumlah uji yang benar-benar dijalankan.
+- `--self-test` merusak repo palsu lima cara (job, crate, silang dokumen, ambang, log) dan
+  memastikan setiap kerusakan tertangkap.
