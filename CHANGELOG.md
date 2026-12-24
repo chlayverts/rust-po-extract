@@ -104,6 +104,15 @@ mengubah cara pakai.
 
 ### Added
 
+- **Paket skill ECC untuk agen** (`.claude/skills/ecc/`, 5 skill, MIT, upstream
+  `affaan-m/ECC` commit `88e768f`). Mengisi celah yang tidak dibahas paket engineering:
+  `rust-patterns`, `rust-testing`, `redis-patterns` (pembatas login), `verification-loop`,
+  `conventional-commit-review`. Diambil verbatim; `README.md` di folder itu mencatat
+  alasan pemilihan, yang sengaja **tidak** diambil (`docker-patterns` — sudah dijaga
+  `cek_docker.py`), dan lima aturan repo yang mengalahkan isi skill. `AGENTS.md`
+  ditautkan ke sana supaya agen berikutnya tahu urutannya: berkas repo menang.
+### Added
+
 - **Uji pembatas login terhadap Redis sungguhan** (`crates/po-app/tests/redis_sungguhan.rs`).
   Uji unit sudah membuktikan klien RESP berbicara protokol dengan benar lewat server palsu,
   tetapi server palsu tidak membuktikan perilaku Redis: apakah `PEXPIRE` benar-benar

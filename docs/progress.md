@@ -1294,3 +1294,15 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   mengedaluwarsakan kunci (jendela 2 detik), dan Redis mati jatuh ke memori.
 - Tanpa `PO_TEST_REDIS_URL` (mis. di laptop tanpa Redis) uji melewati diri sendiri dengan
   pesan — pola yang sama dengan uji Tesseract, bukan lulus diam-diam.
+
+## 2026-12-10 (lanjutan) — Skill agen: paket ECC dipilih, bukan dipasang semua
+
+- Aplikasi GitHub "ECC Tools" (`/apps/ecc-tools`) tidak dapat dipasang dari sandbox: token
+  di sini adalah token instalasi app tanpa OAuth scope, dan pemasangan app butuh sesi
+  peramban pemilik repo. Yang bisa dikerjakan sekarang: mengambil skill-nya langsung.
+- Diambil 5 dari ~300 skill (`rust-patterns`, `rust-testing`, `redis-patterns`,
+  `verification-loop`, `conventional-commit-review`) — verbatim, MIT, commit `88e768f`,
+  di `.claude/skills/ecc/` dengan README berisi alasan pemilihan dan aturan repo yang
+  menang atas isi skill.
+- `docker-patterns` sengaja tidak diambil: `cek_docker.py` (93 pemeriksaan) + workflow
+  `docker-image` sudah menguji apa yang skill itu sarankan, dan isinya berorientasi Node/TS.
