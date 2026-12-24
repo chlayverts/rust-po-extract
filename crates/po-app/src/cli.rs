@@ -32,6 +32,14 @@ pub enum Command {
     /// Muat dataset sintetis dari data/synthetic/seed.sql.
     SeedSynthetic,
 
+    /// Jadwalkan ulang job ekstraksi yang sudah gagal final.
+    ///
+    /// Worker memberi kesempatan otomatis dua kali (jeda 30 detik, lalu 2 menit) untuk
+    /// kegagalan yang bersifat sesaat. Setelah itu job menjadi final dan hanya
+    /// perintah ini yang dapat menghidupkannya lagi — satu kesempatan per permintaan,
+    /// supaya berkas yang memang tidak bisa diproses tidak memutar antrean selamanya.
+    RetryFailed,
+
     /// Verifikasi skema dan hitung isi tabel.
     Check,
 
@@ -107,6 +115,23 @@ pub enum Command {
 
         /// Kata sandi. Bila kosong, dibaca dari environment `PO_PASSWORD`
         /// (menghindari kata sandi tersimpan di riwayat shell).
+        #[arg(long)]
+        password: Option<String>,
+    },
+
+    /// Daftar pengguna (id, email, nama, peran) — tanpa hash kata sandi.
+    Users,
+
+    /// Setel ulang kata sandi pengguna yang sudah ada, dan cabut seluruh sesinya.
+    ///
+    /// Berbeda dari `create-user` yang gagal bila email sudah terdaftar: perintah ini
+    /// memang untuk akun yang **sudah ada** dan sandinya tidak diketahui lagi.
+    ResetPassword {
+        /// Email pengguna yang sandinya disetel ulang.
+        #[arg(long)]
+        email: String,
+
+        /// Kata sandi baru. Bila kosong, dibaca dari environment `PO_PASSWORD`.
         #[arg(long)]
         password: Option<String>,
     },
@@ -226,4 +251,68 @@ async fn print_priority_summary(pool: &SqlitePool) -> Result<()> {
     println!();
     println!("mendesak & belum selesai: {outstanding}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn urai(args: &[&str]) -> Result<Cli, clap::Error> {
+        let mut argv = vec!["po-app"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv)
+    }
+
+    /// `users` adalah perintah tanpa argumen: salah mendefinisikan bentuknya berarti operator
+    /// melihat galat "unrecognized subcommand" untuk hal yang seharusnya sederhana.
+    #[test]
+    fn perintah_users_dikenali_tanpa_argumen() {
+        let cli = urai(&["users"]).expect("users harus sah");
+        assert!(matches!(cli.command, Command::Users));
+    }
+
+    #[test]
+    fn reset_password_menerima_sandi_lewat_argumen_atau_environment() {
+        let cli = urai(&["reset-password", "--email", "a@pengadaan.local"]).expect("sah");
+        match cli.command {
+            Command::ResetPassword { email, password } => {
+                assert_eq!(email, "a@pengadaan.local");
+                assert!(
+                    password.is_none(),
+                    "tanpa --password harus None supaya PO_PASSWORD yang dipakai"
+                );
+            }
+            lain => panic!("perintah salah: {lain:?}"),
+        }
+
+        let cli = urai(&[
+            "reset-password",
+            "--email",
+            "a@pengadaan.local",
+            "--password",
+            "sandi-baru-123",
+        ])
+        .expect("sah");
+        match cli.command {
+            Command::ResetPassword { password, .. } => {
+                assert_eq!(password.as_deref(), Some("sandi-baru-123"));
+            }
+            lain => panic!("perintah salah: {lain:?}"),
+        }
+    }
+
+    #[test]
+    fn retry_failed_dikenali() {
+        let cli = urai(&["retry-failed"]).expect("sah");
+        assert!(matches!(cli.command, Command::RetryFailed));
+    }
+
+    /// Tanpa `--email`, clap harus menolak — bukan diam-diam memakai string kosong dan
+    /// menghasilkan galat "pengguna tidak ditemukan" yang menyesatkan.
+    #[test]
+    fn reset_password_tanpa_email_ditolak_clap() {
+        let galat = urai(&["reset-password"]).expect_err("--email wajib");
+        let teks = galat.to_string();
+        assert!(teks.contains("--email"), "{teks}");
+    }
 }

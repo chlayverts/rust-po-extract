@@ -4,9 +4,11 @@
 //!
 //! Ekstraksi (OCR + LLM) membutuhkan detik hingga puluhan detik. Menjalankannya di dalam
 //! request HTTP membuat browser menunggu dan server menahan koneksi. Karena itu unggah
-//! hanya **menyimpan berkas + membuat job berstatus `queued`**, lalu operator menjalankan
-//! `po-app extract` (atau worker) yang mengambil antrean. Ini pola antrean kerja yang
-//! jujur untuk skripsi yang dijalankan di satu laptop.
+//! hanya **menyimpan berkas ke antrean**, lalu **worker** yang memprosesnya — di Docker,
+//! service `worker` memeriksa antrean tiap 10 detik, sehingga operator tidak perlu
+//! mengetik perintah apa pun. Halaman web karena itu menjelaskan bahwa ekstraksi berjalan
+//! otomatis, dan hanya menyebut perintah manual sebagai jalur cadangan bagi server yang
+//! dijalankan tanpa worker.
 //!
 //! ## Batas keamanan
 //!
@@ -59,12 +61,28 @@ pub async fn upload_form(
     ));
     body.push_str("</section>");
 
-    if let Some(path) = state.pending_queue_hint() {
-        body.push_str(&format!(
-            "<section class=\"card note\"><h2>Langkah berikutnya</h2><p>Setelah mengunggah, jalankan:</p><pre><code>{}</code></pre><p class=\"sub\">Perintah ini mengambil berkas dari folder antrean, menjalankan OCR dan model bahasa, lalu menyimpan hasilnya sebagai PO berstatus <em>perlu ditinjau</em>.</p></section>",
-            esc(&path)
-        ));
-    }
+    // Sebelumnya kartu ini menyuruh operator menyalin-tempel `po-app extract ...` seolah
+    // itu langkah wajib. Di Docker, service `worker` sudah memproses antrean tiap beberapa
+    // detik; menyuruh mengetik perintahnya hanya menimbulkan pekerjaan palsu (dan berkas
+    // yang sama bisa diekstrak dua kali). Perintah manual tetap ada — sebagai jalur
+    // cadangan untuk server yang dijalankan tanpa worker.
+    body.push_str("<section class=\"card note\"><h2>Ekstraksi berjalan otomatis</h2>");
+    body.push_str(
+        "<p>Berkas yang diunggah masuk antrean dan diproses <strong>worker</strong> \
+         (service <code>worker</code> di <code>docker compose</code>, memeriksa antrean \
+         tiap 10 detik). Hasilnya muncul di \
+         <a href=\"/po?status=needs_review\">daftar PO</a> berstatus \
+         <em>perlu ditinjau</em>.</p>",
+    );
+    body.push_str(&format!(
+        "<details><summary>Menjalankan tanpa worker \
+         (mis. <code>cargo run -p po-app -- serve</code> di laptop)</summary>\
+         <p class=\"sub\">Tanpa worker tidak ada yang memproses antrean. \
+         Jalankan seluruh antrean:</p><pre><code>po-app extract-queue</code></pre>\
+         <p class=\"sub\">atau satu berkas saja:</p><pre><code>{}</code></pre></details>",
+        esc(&state.manual_extract_command())
+    ));
+    body.push_str("</section>");
 
     Ok(Html(layout("Unggah", view.as_ref(), "upload", &body)))
 }
@@ -243,8 +261,13 @@ pub async fn upload_submit(
     if !note.is_empty() {
         body.push_str(&format!("<p class=\"sub\">Catatan: {}</p>", esc(&note)));
     }
+    body.push_str(
+        "<p class=\"sub\">Masuk antrean — worker memprosesnya otomatis, \
+         hasilnya muncul di <a href=\"/po\">daftar PO</a> sebagai \
+         <em>perlu ditinjau</em>.</p>",
+    );
     body.push_str(&format!(
-        "<pre><code>po-app extract {}/{}</code></pre>",
+        "<details><summary>Proses manual berkas ini</summary><pre><code>po-app extract {}/{}</code></pre></details>",
         esc(state.uploads()),
         esc(&stored)
     ));

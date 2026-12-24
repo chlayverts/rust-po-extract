@@ -43,6 +43,7 @@ kolom kanan.
 | Isi data contoh | `make seed` / `make seed-synthetic` | `cargo run -p po-app -- seed` / `-- seed-synthetic` |
 | Periksa lingkungan | `make doctor` | `cargo run -p po-app -- doctor` |
 | Buat akun | `make user` | `PO_PASSWORD='...' cargo run -p po-app -- create-user --email admin@pengadaan.local --name Administrator --role admin` |
+| Periksa akun / setel ulang sandi | — | `cargo run -p po-app -- users` · `PO_PASSWORD='...' cargo run -p po-app -- reset-password --email admin@pengadaan.local` |
 | Nyalakan server | `make serve` | `cargo run -p po-app -- serve` |
 | Ekstrak antrean unggahan | `make queue` | `cargo run -p po-app -- extract-queue` |
 | Demo sidang (mock) | `make demo` | `bash tools/demo/sidang.sh` |
@@ -321,7 +322,7 @@ dijalankan berulang kali tanpa merusak data kerja Anda.
 
 | Perintah | Yang dibuktikan | Butuh Rust? |
 |---|---|---|
-| `make verify-all` | dataset valid, `db/schema.sql` konsisten dengan `db/seed.sql`, pratinjau web, uji mandiri skrip D4 (`tools/eval/d4_pengguna.py --self-test`), bahan BAB 5, skrip demo, anotasi galat, aturan deploy | tidak |
+| `make verify-all` | dataset valid, `db/schema.sql` konsisten dengan `db/seed.sql`, pratinjau web, uji mandiri skrip D4 (`tools/eval/d4_pengguna.py --self-test`), bahan BAB 5, skrip demo, anotasi galat, aturan deploy, pagar kode dokumen | tidak |
 | `cargo test --workspace` | seluruh uji unit & integrasi (jumlahnya dicetak di akhir) | ya |
 | `bash tools/e2e/smoke.sh` | alur nyata lewat HTTP: login → unggah → review → approve | ya (server) |
 | `cargo run -p po-app -- doctor` | lingkungan siap (Tesseract, Poppler, `ind`, API key, DB) | ya |

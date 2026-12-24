@@ -16,7 +16,7 @@ exclude = ["spike/leptos"]
 
 [workspace.package]
 edition = "2021"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 repository = "https://github.com/chlayverts/rust-po-extract"
 
@@ -46,11 +46,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # `version` disertakan bersama `path`: dependensi internal tanpa versi adalah "wildcard"
 # yang ditolak `cargo deny` (bans.wildcards). Dengan versi eksplisit, ketidakcocokan versi
 # antar crate workspace langsung menjadi galat, bukan diam-diam diabaikan.
-po-core     = { path = "crates/po-core", version = "0.1.0" }
-po-db       = { path = "crates/po-db",   version = "0.1.0" }
-po-ocr      = { path = "crates/po-ocr",  version = "0.1.0" }
-po-llm      = { path = "crates/po-llm",  version = "0.1.0" }
-po-auth     = { path = "crates/po-auth", version = "0.1.0" }
+po-core     = { path = "crates/po-core", version = "0.2.0" }
+po-db       = { path = "crates/po-db",   version = "0.2.0" }
+po-ocr      = { path = "crates/po-ocr",  version = "0.2.0" }
+po-llm      = { path = "crates/po-llm",  version = "0.2.0" }
+po-auth     = { path = "crates/po-auth", version = "0.2.0" }
 
 [profile.release]
 lto = "thin"

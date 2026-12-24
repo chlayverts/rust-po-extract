@@ -69,7 +69,8 @@ hasilnya sampai benar dan simpan sebagai `expected.json`. Yang dinilai adalah ke
 bukan kemampuan Anda mengetik ulang.
 
 **Aturan yang harus ditulis di metodologi:** dua orang mengisi `expected.json` untuk **5 dokumen
-yang sama**, lalu hitung kesepakatannya. Satu orang yang mengisi semuanya tetap sah, tapi harus
+yang sama**, lalu hitung kesepakatannya — `make eval-kesepakatan` (persentase + Cohen's kappa).
+Sebelum menjalankan eksperimen, `make eval-siap` menunjukkan apa yang masih kurang. Satu orang yang mengisi semuanya tetap sah, tapi harus
 disebut sebagai keterbatasan — *"ground truth diisi oleh peneliti, tidak diverifikasi pihak kedua
 untuk seluruh dokumen"*.
 

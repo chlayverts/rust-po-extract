@@ -106,6 +106,7 @@ sistem pengadaan. Diuji sebagai unit test (`po-auth`: `sesi_pimpinan_tidak_boleh
 | `/po/:id/approve` | POST | Setujui / tolak (keputusan manusia) | `handlers/review.rs` |
 | `/upload` | GET/POST | Unggah PDF/PNG/JPG ke antrean | `handlers/upload.rs` |
 | `/healthz` | GET | Status server + database | `handlers/health.rs` |
+| `/metrics` | GET | Metrik teks (Prometheus): jumlah permintaan per kelas status, umur proses, ukuran pembatas login. **Tanpa autentikasi** oleh aplikasi; `deploy/Caddyfile` membalas `403` untuk jaringan luar | `web/metrics.rs` |
 | `/api/stats` | GET | Statistik JSON | `handlers/api.rs` |
 | `/api/pos` | GET | Daftar JSON (`page`, `per_page` ≤ 100, `status`, **`priority`**, `q`); item memuat `priority` + `priority_source` | `handlers/api.rs` |
 | `/api/pos/:id` | GET | Detail + item + job + field JSON | `handlers/api.rs` |
@@ -184,6 +185,8 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 | Path traversal (unggah) | berkas disimpan dengan nama **hash**; komponen jalur dibuang dari nama tampilan | `upload.rs` |
 | Open redirect | `/login?next=` hanya menerima jalur internal (`/...`, bukan `//` atau `\`) | `auth.rs` |
 | Brute force | pembatas dalam aplikasi: 10 kegagalan / 15 menit per (IP + akun), plus 50 per IP; diperiksa **sebelum** sandi diverifikasi → `429` | `handlers::auth::LoginLimiter` |
+| Brute force lintas replika | hitungan disimpan di Redis bila `REDIS_URL` disetel (bawaan `docker-compose.yml`), sehingga dua replika berbagi jatah dan restart tidak menghapusnya. Redis mati → jatuh ke memori proses + `po_login_pembatas_galat_total` naik | `web::pembatas_login` |
+| Memori pembatas | peta kunci dibatasi **8.192** entri, disapu tiap 512 sisipan (bukan tiap panggilan), kunci memotong email di 120 karakter; di Redis kunci diringkas sidik jari FNV-64 (16 heksadesimal) | `LoginLimiter`, `sapu()`, `sidik()` |
 | CSRF | POST/PUT/PATCH/DELETE diperiksa terhadap `Sec-Fetch-Site`, `Origin`, lalu `Referer`; asal asing → `403` | `web::csrf_guard` |
 | Kebocoran detail internal | halaman galat tidak menampilkan pesan database; detail hanya di log | `handlers::WebError` |
 | Akses tanpa sesi | setiap handler yang mengubah data memanggil `require_write()` | `po-auth` |
@@ -192,8 +195,9 @@ Tombol **Setujui / Tolak** berada pada form terpisah. Alasannya:
 
 - cookie memakai `Secure` **hanya** bila `COOKIE_SECURE=1` (demo berjalan di
   `http://localhost`, dan cookie `Secure` di HTTP polos dibuang peramban);
-- pembatas login disimpan di memori proses: cukup untuk satu container, tetapi
-  banyak replika memerlukan penyimpanan bersama (Redis);
+- pembatas login memakai Redis **hanya** bila `REDIS_URL` diisi (compose mengisinya);
+  tanpa itu ia per proses, dan jendela Redis bersifat tetap sehingga di batas jendela
+  penyerang bisa mendapat hingga dua kali batas;
 - CSRF dijaga dengan verifikasi `Origin`/`Referer`/`Sec-Fetch-Site`, **bukan** token
   per-formulir. Ini menutup pengiriman formulir lintas-situs di peramban modern;
   token tetap disarankan bila nanti ada klien non-peramban yang mengirim cookie;
@@ -249,11 +253,43 @@ Variabel lingkungan yang relevan:
 | `UPLOAD_DIR` | folder antrean unggahan | `./data/uploads` |
 | `OCR_ENGINE` | `mock` atau `tesseract` | `mock` |
 | `LLM_PROVIDER` | `mock`/`openai`/`gemini`/`groq` | `mock` |
-| `PO_PASSWORD` | kata sandi untuk `create-user`/`hash-password` | — |
+| `PO_PASSWORD` | kata sandi untuk `create-user`/`reset-password`/`hash-password` | — |
 
 **Akun contoh di `db/seed.sql` tidak dapat dipakai masuk** — hash-nya placeholder yang
 sengaja valid secara sintaks agar login menghasilkan “sandi salah”, bukan galat 500.
 Buat akun nyata dengan `create-user`.
+
+Bila kata sandi sebuah akun hilang, **jangan membuat akun kedua** — setel ulang yang sudah ada.
+Akun kembar dengan email mirip justru membuat kebingungan "akun mana yang dipakai":
+
+```bash
+cargo run -p po-app -- users      # id, email, nama, peran, aktif — tanpa hash sandi
+PO_PASSWORD='RahasiaBaru123!' cargo run -p po-app -- \
+    reset-password --email admin@pengadaan.local
+```
+
+`reset-password` juga **mencabut seluruh sesi** akun itu, sehingga perangkat yang sudah login
+harus masuk lagi — itu memang tujuannya bila sandi diganti karena diduga bocor. Di Docker,
+awali perintahnya dengan `docker compose exec app`.
+
+### Bila ekstraksi gagal
+
+Worker mencoba ulang sendiri **dua kali** untuk kegagalan yang bersifat sesaat (LLM menjawab
+429/5xx, Tesseract kehabisan memori), dengan jeda 30 detik lalu 2 menit. Kegagalan yang pasti
+berulang — PDF terenkripsi, teks hasil pindai terlalu pendek, keluaran model yang tidak sesuai
+skema — **tidak** diulang otomatis: mengulanginya hanya membakar biaya dan menyembunyikan
+masalah dari operator.
+
+Setelah tiga kegagalan, job menjadi final dan dasbor menampilkan peringatannya. Setelah
+penyebabnya diperbaiki (API key, berkas dipindai ulang), beri satu kesempatan lagi:
+
+```bash
+docker compose exec app po-app retry-failed     # ≤10 detik kemudian diproses worker
+docker compose logs -f worker                   # pantau
+```
+
+Satu permintaan = satu kesempatan. Itu disengaja: tombol yang terus menghidupkan antrean akan
+membuat berkas yang memang tidak bisa diproses berputar selamanya.
 
 ---
 

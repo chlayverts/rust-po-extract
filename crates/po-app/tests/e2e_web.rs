@@ -1303,6 +1303,56 @@ async fn percobaan_login_berulang_dibatasi_429() {
         "pembatas harus berlaku juga untuk sandi benar selama jendela aktif"
     );
 
+    // Pembatasan harus **terlihat** di /metrics. Tanpa angka, satu-satunya cara mengetahui
+    // ada penyerang yang sedang menebak adalah keluhan pengguna yang terkunci.
+    let (status, _, isi) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let n: u64 = isi
+        .lines()
+        .find(|b| b.starts_with("po_login_diblokir_total "))
+        .and_then(|b| b.split_whitespace().nth(1))
+        .and_then(|v| v.parse().ok())
+        .expect("po_login_diblokir_total harus ada di /metrics");
+    assert!(
+        n >= 2,
+        "pemblokiran login harus tercatat di metrik, dapat {n}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `/metrics` diambil perayap metrik yang **tidak** memegang sesi, dan setiap jawaban wajib
+/// membawa `x-request-id` supaya laporan galat operator bisa dicocokkan dengan baris log.
+#[tokio::test]
+async fn metrics_tanpa_sesi_dan_selalu_ada_request_id() {
+    let (dir, url) = temp_db("metrik");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, headers, isi) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "perayap tidak punya sesi; 401/403 akan memutusnya"
+    );
+    assert!(
+        headers.contains_key("x-request-id"),
+        "setiap jawaban wajib membawa x-request-id"
+    );
+    assert!(isi.contains("po_uptime_detik"), "{isi}");
+    assert!(
+        isi.contains("po_http_permintaan_total{kelas=\"2xx\"}"),
+        "{isi}"
+    );
+    assert!(isi.contains("po_login_pembatas_kunci"), "{isi}");
+
+    // Dua permintaan berbeda tidak boleh memakai id yang sama.
+    let (_, headers2, _) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_ne!(
+        headers.get("x-request-id").map(|v| v.to_str().unwrap()),
+        headers2.get("x-request-id").map(|v| v.to_str().unwrap()),
+        "request-id harus unik per permintaan"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1557,5 +1607,276 @@ async fn kontrak_rute_terjaga_saat_belum_login() {
     assert_eq!(
         b_healthz, b_api,
         "/healthz dan /api/health harus memakai satu sumber (status_layanan)"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Petunjuk login & pengelolaan akun
+// ---------------------------------------------------------------------------
+
+/// Halaman login tidak boleh menjanjikan akun yang tidak ada.
+///
+/// Sebelumnya halaman ini menyebut `admin@pengadaan.local` sebagai "akun contoh dari
+/// `db/seed.sql`" dan menyuruh "mengganti kata sandi contoh". Keduanya keliru: seed berisi
+/// `admin@example.com` dengan hash placeholder yang tidak dapat dipakai masuk. Operator
+/// yang membaca petunjuk itu akan mencoba akun yang memang tidak pernah ada — kejadian
+/// nyata saat penyiapan Docker, dan biayanya satu jam bertanya-tanya.
+#[tokio::test]
+async fn petunjuk_login_tidak_menjanjikan_akun_yang_tidak_ada() {
+    let (dir, url) = temp_db("petunjuk-login");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, _, body) = send(&app, Method::GET, "/login", None, None).await;
+    assert_eq!(status, StatusCode::OK, "halaman login");
+    assert!(
+        body.contains("tidak dapat dipakai masuk"),
+        "petunjuk harus menyatakan akun seed tidak bisa dipakai: {body}"
+    );
+    assert!(
+        body.contains("admin@example.com"),
+        "petunjuk harus menyebut akun yang benar-benar ada di seed: {body}"
+    );
+    assert!(
+        body.contains("create-user"),
+        "petunjuk harus memberi jalan keluar (create-user): {body}"
+    );
+    assert!(
+        !body.contains("Kata sandi contoh harus diganti"),
+        "kalimat menyesatkan itu tidak boleh kembali: {body}"
+    );
+    assert!(
+        !body.contains("admin@pengadaan.local"),
+        "petunjuk tidak boleh menyebut akun yang bukan berasal dari seed: {body}"
+    );
+}
+
+/// `reset-password` mengganti sandi **dan** mencabut sesi lama.
+///
+/// Tanpa pencabutan, orang yang mengganti sandi karena menduga bocor akan tetap memasuki
+/// sistem dari perangkat yang sudah login — penggantian sandinya tidak ada gunanya.
+#[tokio::test]
+async fn reset_sandi_mengganti_kata_sandi_dan_mencabut_sesi_lama() {
+    let (dir, url) = temp_db("reset-sandi");
+    let (app, pool) = build(&dir, &url).await;
+
+    let id = po_auth::create_user(
+        &pool,
+        "reset@pengadaan.local",
+        "Pengguna Reset",
+        "sandi-lama-123",
+        po_auth::Role::Admin,
+    )
+    .await
+    .expect("akun untuk uji reset");
+
+    // Sesi yang dibuat dengan sandi lama.
+    let sesi_lama = po_auth::login(
+        &pool,
+        "reset@pengadaan.local",
+        "sandi-lama-123",
+        std::time::Duration::from_secs(600),
+    )
+    .await
+    .expect("login dengan sandi lama");
+
+    let hasil = po_auth::reset_password(&pool, "reset@pengadaan.local", "sandi-baru-456")
+        .await
+        .expect("reset sandi");
+    assert_eq!(hasil.user_id, id, "reset harus mengenai akun yang benar");
+    assert!(
+        hasil.sessions_revoked >= 1,
+        "sesi lama harus dicabut, bukan dibiarkan hidup"
+    );
+
+    // Token lama tidak boleh berlaku lagi.
+    assert!(
+        po_auth::verify_session(&pool, &sesi_lama.token)
+            .await
+            .is_err(),
+        "token sesi lama harus tidak valid setelah sandi diganti"
+    );
+
+    // Sandi lama ditolak lewat HTTP, sandi baru diterima.
+    let (status, headers, _) = send(
+        &app,
+        Method::POST,
+        "/login",
+        None,
+        Some((
+            "application/x-www-form-urlencoded".into(),
+            b"email=reset%40pengadaan.local&password=sandi-lama-123&next=%2Fpo".to_vec(),
+        )),
+    )
+    .await;
+    assert!(status.is_redirection(), "login dengan sandi lama dialihkan");
+    let lokasi = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        lokasi.starts_with("/login?err="),
+        "sandi lama harus ditolak: {lokasi}"
+    );
+
+    let cookie = login(&app, &pool, "reset@pengadaan.local", "sandi-baru-456").await;
+    let (status, _, _) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "sandi baru harus bisa masuk");
+}
+
+/// `list_users` menampilkan akun tanpa membocorkan hash kata sandi.
+#[tokio::test]
+async fn daftar_pengguna_tanpa_hash_dan_email_tak_dikenal_ditolak() {
+    let (dir, url) = temp_db("daftar-pengguna");
+    let (_app, pool) = build(&dir, &url).await;
+
+    po_auth::create_user(
+        &pool,
+        "satu@pengadaan.local",
+        "Satu",
+        "sandi-satu-123",
+        po_auth::Role::Staf,
+    )
+    .await
+    .expect("akun pertama");
+    po_auth::create_user(
+        &pool,
+        "dua@pengadaan.local",
+        "Dua",
+        "sandi-dua-123",
+        po_auth::Role::Pimpinan,
+    )
+    .await
+    .expect("akun kedua");
+
+    let daftar = po_auth::list_users(&pool).await.expect("daftar pengguna");
+    assert_eq!(daftar.len(), 2, "dua akun harus terdaftar");
+    assert_eq!(daftar[0].email, "satu@pengadaan.local");
+    assert_eq!(daftar[1].role, "pimpinan");
+    assert!(daftar.iter().all(|u| u.is_active), "akun baru aktif");
+
+    // Email yang tidak ada → galat yang jelas, bukan diam-diam berhasil.
+    let salah = po_auth::reset_password(&pool, "tidak-ada@pengadaan.local", "sandi-baru-123")
+        .await
+        .expect_err("reset untuk email tak dikenal harus gagal");
+    assert!(
+        matches!(salah, po_auth::AuthError::UserNotFound),
+        "galat harus UserNotFound, bukan {salah:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Antrean yang tidak perlu diketik operator
+// ---------------------------------------------------------------------------
+
+/// Halaman unggah harus menyatakan yang sebenarnya: ekstraksi berjalan otomatis.
+///
+/// Sebelumnya kartu "Langkah berikutnya" menyuruh operator menyalin-tempel
+/// `po-app extract /data/uploads/<berkas>.pdf`. Di Docker itu menyesatkan — service
+/// `worker` sudah memproses antrean tiap beberapa detik — dan mengundang ekstraksi ganda
+/// bila operatornya patuh mengetik.
+#[tokio::test]
+async fn halaman_unggah_menjelaskan_ekstraksi_berjalan_otomatis() {
+    let (app, _pool, _dir, cookie) = siapkan_staf("unggah-otomatis").await;
+
+    let (status, _, body) = send(&app, Method::GET, "/upload", Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "halaman unggah");
+    assert!(
+        body.contains("Ekstraksi berjalan otomatis"),
+        "halaman harus menyatakan otomatis: {body}"
+    );
+    assert!(
+        body.contains("worker"),
+        "halaman harus menyebut worker: {body}"
+    );
+    assert!(
+        body.contains("extract-queue"),
+        "jalur cadangan tanpa worker tetap harus disebut: {body}"
+    );
+    assert!(
+        !body.contains("Setelah mengunggah, jalankan"),
+        "tidak boleh lagi menyuruh mengetik perintah sebagai langkah wajib: {body}"
+    );
+}
+
+/// Berkas yang menunggu diekstraksi terlihat di daftar PO, dan hilang setelah diproses.
+///
+/// Angka antrean ini yang membedakan "berkas saya tidak muncul" dari "worker-nya berhenti".
+#[tokio::test]
+async fn daftar_po_menampilkan_antrean_yang_belum_diekstraksi() {
+    let (app, pool, dir, cookie) = siapkan_staf("antrean-terlihat").await;
+
+    let (_, _, sebelum) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        !sebelum.contains("belum punya hasil ekstraksi"),
+        "antrean kosong tidak boleh memunculkan peringatan: {sebelum}"
+    );
+
+    let (ctype, body_bytes) = multipart_file("PO Antre.pdf", "application/pdf", &synthetic_pdf());
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/upload",
+        Some(&cookie),
+        Some((ctype, body_bytes)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "unggah diterima: {body}");
+    assert!(
+        body.contains("Masuk antrean"),
+        "halaman konfirmasi harus menyebut antrean: {body}"
+    );
+    assert!(
+        body.contains("otomatis"),
+        "halaman konfirmasi harus menyebut proses otomatis: {body}"
+    );
+    assert!(
+        body.contains("<details>"),
+        "perintah manual harus dilipat sebagai cadangan, bukan jadi langkah wajib: {body}"
+    );
+
+    let (_, _, sesudah) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        sesudah.contains("1 berkas belum punya hasil ekstraksi"),
+        "daftar PO harus menunjukkan satu berkas menunggu: {sesudah}"
+    );
+
+    // Setelah worker (di sini: pipeline langsung) memprosesnya, hitungannya kembali nol.
+    let (att_path,): (String,) =
+        sqlx::query_as("SELECT file_path FROM attachments ORDER BY id DESC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("lampiran tercatat");
+    let stored = dir.join("uploads").join(&att_path);
+    let ocr = po_ocr::engine_from_config("mock", None).expect("mesin OCR mock");
+    let llm = po_llm::provider_from_config("mock", Some("uji"), po_llm::LlmOptions::default())
+        .expect("provider LLM mock");
+    po_app::run_job(&pool, &stored, &*ocr, &*llm, "v2")
+        .await
+        .expect("ekstraksi selesai");
+
+    // Ekstraksi tidak boleh meninggalkan lampiran kembar tanpa job: itulah yang membuat
+    // antrean memungut berkasnya sendiri berulang kali (OCR + LLM dipanggil terus).
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .expect("hitung lampiran");
+    assert_eq!(
+        n, 1,
+        "satu berkas = satu lampiran; ekstraksi memakai ulang lampiran unggahan"
+    );
+    let sisa = po_db::repo::pending_uploads(&pool, 10)
+        .await
+        .expect("antrean terbaca");
+    assert!(
+        sisa.is_empty(),
+        "antrean harus kosong setelah diproses, bukan berputar lagi: {} berkas",
+        sisa.len()
+    );
+
+    let (_, _, akhir) = send(&app, Method::GET, "/po", Some(&cookie), None).await;
+    assert!(
+        !akhir.contains("belum punya hasil ekstraksi"),
+        "setelah diproses, peringatan antrean harus hilang: {akhir}"
     );
 }
