@@ -69,6 +69,17 @@ mengubah cara pakai.
 
 ### Added
 
+- **Publikasi image ke GHCR kini menjelaskan kegagalannya.** Job `docker-image` di `main`
+  sempat merah (`6f660f7`) pada langkah "Publikasikan image ke GHCR" dengan `exit code 1`
+  **tanpa satu pun pesan**: `docker` menulis galatnya ke stderr, dan stderr hanya hidup di
+  log job. Sekarang setiap langkah menangkap keluarannya dan meneruskannya sebagai
+  `::error::` (beserta daftar image yang ada di runner dan petunjuk setelan izin), sehingga
+  penyebabnya terbaca dari halaman job tanpa membuka log. Catatan jujur: penyebab pastinya
+  belum diketahui saat tulisan ini dibuat — yang diperbaiki adalah **keterbacaannya**,
+  bukan dugaannya.
+- `docs/14` mendapat bagian "Image di GHCR": tag yang dipublikasikan, cara `docker pull`,
+  dan setelan *Workflow permissions* yang diperlukan.
+
 - **`tools/ci/cek_pagar.py` — pemeriksa pagar kode Markdown.** PR #49 menyisipkan paragraf
   di tengah blok kode `bash` di `docs/14`; dokumennya tetap "seimbang" (jumlah pagar genap)
   sehingga tidak ada yang mengeluh, padahal `sudo systemctl reload caddy` berubah menjadi

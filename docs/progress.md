@@ -1238,3 +1238,15 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   tertangkap.
 - **Masuk `make verify-all`** lewat `make dokumen`, jadi ikut check wajib `make verify-all
   (tanpa Rust)` tanpa perlu mengubah ruleset.
+
+## 2026-12-10 (lanjutan) — Publikasi GHCR merah tanpa penjelasan
+
+- PR #33 menggabungkan publikasi image ke GHCR. Di `main` (`6f660f7`) langkah push gagal
+  dengan `exit code 1` dan **tanpa anotasi**: stderr `docker` hanya masuk log job, dan log
+  job tidak terbaca dari sesi ini (`results-receiver ... EOF`). Tombol "re-run" tidak akan
+  menambah informasi apa pun.
+- Perbaikan yang bisa dibuktikan sekarang adalah **keterbacaannya**: setiap langkah
+  publikasi menangkap keluaran `docker` dan meneruskannya sebagai `::error::`, plus daftar
+  image di runner dan petunjuk setelan `Workflow permissions`.
+- Penyebab pastinya (izin token vs nama image vs disk) baru bisa dipastikan dari anotasi
+  pada run berikutnya di `main`; menebaknya lebih dulu akan melanggar kebiasaan repo ini.
