@@ -26,6 +26,15 @@ mengubah cara pakai.
 
 ### Fixed
 
+- **`docs/14` mengoreksi klaim `docker pull` GHCR.** Paket yang didorong memakai
+  `GITHUB_TOKEN` lahir **privat**, sehingga perintah pull di dokumen itu gagal
+  (`unauthorized`) sampai pemilik repo mengubah visibilitasnya di *Package settings*. Dokumen
+  kini menyebut langkah itu beserta cara membuktikannya sendiri (`docker logout` lalu pull
+  tanpa kredensial). Klaim "image bisa ditarik" tanpa catatan visibilitas adalah klaim yang
+  benar di kertas dan salah di VPS.
+
+### Fixed
+
 - **Pembatas login tidak lagi bisa dipakai untuk menghabiskan memori atau CPU.** Kuncinya
   adalah `ip|email`, keduanya dari permintaan, jadi jumlah dan panjangnya ditentukan
   penyerang. Tiga perbaikan:

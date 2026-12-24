@@ -1262,3 +1262,12 @@ Setelah nol, job `lint` dijadikan memblokir dengan `-D warnings`.
   anotasi saat itu.
 - Pelajaran yang dicatat: diagnostik bukan hanya untuk kegagalan lama — ia langsung
   menangkap kesalahan yang dibuat saat menambahkan diagnostik itu sendiri.
+
+## 2026-12-10 (lanjutan) — GHCR bisa didorong, belum tentu bisa ditarik
+
+- Setelah publikasi GHCR hijau, satu klaim di `docs/14` perlu diperiksa: `docker pull` pada
+  paket yang baru dibuat. Paket GHCR dari `GITHUB_TOKEN` **lahir privat**, jadi perintah itu
+  gagal untuk siapa pun selain pemilik sampai visibilitasnya diubah.
+- Tidak bisa dipastikan dari sini (API paket menolak token otomasi: `403`), jadi dokumen
+  ditulis dengan cara yang membuat pemilik repo bisa membuktikannya sendiri dalam dua
+  perintah: `docker logout` lalu `docker pull` tanpa kredensial.
