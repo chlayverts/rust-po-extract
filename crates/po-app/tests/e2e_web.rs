@@ -1303,6 +1303,56 @@ async fn percobaan_login_berulang_dibatasi_429() {
         "pembatas harus berlaku juga untuk sandi benar selama jendela aktif"
     );
 
+    // Pembatasan harus **terlihat** di /metrics. Tanpa angka, satu-satunya cara mengetahui
+    // ada penyerang yang sedang menebak adalah keluhan pengguna yang terkunci.
+    let (status, _, isi) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let n: u64 = isi
+        .lines()
+        .find(|b| b.starts_with("po_login_diblokir_total "))
+        .and_then(|b| b.split_whitespace().nth(1))
+        .and_then(|v| v.parse().ok())
+        .expect("po_login_diblokir_total harus ada di /metrics");
+    assert!(
+        n >= 2,
+        "pemblokiran login harus tercatat di metrik, dapat {n}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `/metrics` diambil perayap metrik yang **tidak** memegang sesi, dan setiap jawaban wajib
+/// membawa `x-request-id` supaya laporan galat operator bisa dicocokkan dengan baris log.
+#[tokio::test]
+async fn metrics_tanpa_sesi_dan_selalu_ada_request_id() {
+    let (dir, url) = temp_db("metrik");
+    let (app, _pool) = build(&dir, &url).await;
+
+    let (status, headers, isi) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "perayap tidak punya sesi; 401/403 akan memutusnya"
+    );
+    assert!(
+        headers.contains_key("x-request-id"),
+        "setiap jawaban wajib membawa x-request-id"
+    );
+    assert!(isi.contains("po_uptime_detik"), "{isi}");
+    assert!(
+        isi.contains("po_http_permintaan_total{kelas=\"2xx\"}"),
+        "{isi}"
+    );
+    assert!(isi.contains("po_login_pembatas_kunci"), "{isi}");
+
+    // Dua permintaan berbeda tidak boleh memakai id yang sama.
+    let (_, headers2, _) = send(&app, Method::GET, "/metrics", None, None).await;
+    assert_ne!(
+        headers.get("x-request-id").map(|v| v.to_str().unwrap()),
+        headers2.get("x-request-id").map(|v| v.to_str().unwrap()),
+        "request-id harus unik per permintaan"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

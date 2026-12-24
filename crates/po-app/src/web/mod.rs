@@ -13,6 +13,8 @@
 
 pub mod auth_mw;
 pub mod handlers;
+pub mod metrics;
+pub mod pembatas_login;
 pub mod server;
 pub mod templates;
 
@@ -39,11 +41,17 @@ pub struct AppState {
     /// Folder tempat berkas unggahan disimpan sebelum diekstraksi.
     pub upload_dir: String,
     /// Pembatas percobaan login per (IP + akun), plus satu agregat per IP.
-    pub login_limiter: std::sync::Arc<handlers::auth::LoginLimiter>,
-    pub login_limiter_ip: std::sync::Arc<handlers::auth::LoginLimiter>,
+    ///
+    /// Jenisnya `pembatas_login::Pembatas`: memori proses (bawaan) atau Redis bila
+    /// `REDIS_URL` disetel. Handler hanya melihat satu tipe, sehingga jalur login tidak
+    /// bercabang menurut backend.
+    pub login_limiter: std::sync::Arc<pembatas_login::Pembatas>,
+    pub login_limiter_ip: std::sync::Arc<pembatas_login::Pembatas>,
     /// Percayai `X-Forwarded-For` (hanya bila aplikasi memang berada di belakang
     /// reverse proxy milik sendiri, `TRUST_PROXY=1`). Lihat `handlers::auth::alamat_klien`.
     pub trust_proxy: bool,
+    /// Penghitung untuk `/metrics`; satu instance per proses.
+    pub metrik: std::sync::Arc<metrics::Metrik>,
 }
 
 impl AppState {
@@ -58,16 +66,35 @@ impl AppState {
             ocr_engine: ocr_engine.into(),
             llm_model: llm_model.into(),
             upload_dir: upload_dir.into(),
-            login_limiter: std::sync::Arc::new(handlers::auth::LoginLimiter::new()),
+            login_limiter: std::sync::Arc::new(pembatas_login::Pembatas::memori(
+                std::time::Duration::from_secs(15 * 60),
+                10,
+            )),
             // Agregat per IP sengaja jauh lebih longgar: satu kantor di belakang satu
             // alamat publik tidak boleh terkunci karena satu orang salah ketik, tetapi
             // penyemprotan kata sandi ke banyak akun dari satu alamat tetap dibatasi.
-            login_limiter_ip: std::sync::Arc::new(handlers::auth::LoginLimiter::dengan_batas(
+            login_limiter_ip: std::sync::Arc::new(pembatas_login::Pembatas::memori(
                 std::time::Duration::from_secs(15 * 60),
                 50,
             )),
             trust_proxy: false,
+            metrik: std::sync::Arc::new(metrics::Metrik::new()),
         }
+    }
+
+    /// Pakai pembatas login bersama (Redis) alih-alih catatan memori proses.
+    ///
+    /// Kedua pembatas **harus** memakai backend yang sama: per-akun 10 kegagalan/15 menit
+    /// dan agregat 50 kegagalan/15 menit per IP. Kalau salah satunya tertinggal di memori,
+    /// replika kedua akan mengizinkan ulang seluruh jatah per-akun.
+    pub fn dengan_pembatas(
+        mut self,
+        per_akun: pembatas_login::Pembatas,
+        per_ip: pembatas_login::Pembatas,
+    ) -> Self {
+        self.login_limiter = std::sync::Arc::new(per_akun);
+        self.login_limiter_ip = std::sync::Arc::new(per_ip);
+        self
     }
 
     /// Hidupkan kepercayaan `X-Forwarded-For` (dipakai `serve` bila `TRUST_PROXY=1`).
@@ -423,6 +450,10 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
             get(handlers::upload::upload_form).post(handlers::upload::upload_submit),
         )
         .route("/healthz", get(handlers::health::healthz))
+        // Metrik untuk perayap: tanpa autentikasi (perayap tidak memegang sesi), jadi
+        // isinya dijaga agar tidak sensitif dan aksesnya wajib dibatasi di reverse proxy
+        // (docs/14). Yang diekspos hanya hitungan, bukan data.
+        .route("/metrics", get(metrics::metrics))
         // --- JSON API (integrasi & klien masa depan; Leptos ditunda, docs/16) ---
         .route("/api/stats", get(handlers::api::stats))
         .route("/api/pos", get(handlers::api::list_pos))
@@ -450,6 +481,14 @@ pub fn router_dengan_static(state: AppState, dir: impl Into<String>) -> Router {
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth_mw::load_session,
+        ))
+        // Metrik & `request-id` dipasang paling luar: hanya dengan begitu jawaban yang
+        // ditolak middleware lain (CSRF, sesi) dan galat Axum ikut terhitung. Metrik yang
+        // hanya menghitung permintaan "yang berhasil" akan tampak sehat tepat saat sistemnya
+        // sedang bermasalah.
+        .layer(middleware::from_fn_with_state(
+            state.metrik.clone(),
+            metrics::catat_permintaan,
         ))
         .with_state(state)
 }

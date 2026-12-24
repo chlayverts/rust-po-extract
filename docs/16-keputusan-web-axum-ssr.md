@@ -40,6 +40,7 @@ POST /po/:id/approve        keputusan akhir — hanya peran manusia
 GET  /po/:id/document       berkas asli + kotak bbox
 GET/POST /upload
 GET  /healthz
+GET  /metrics               metrik teks (tanpa sesi; batasi di proxy)
 GET  /api/health|stats|pos|pos/:id , POST /api/pos/:id/review
 ```
 

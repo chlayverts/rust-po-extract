@@ -119,7 +119,9 @@ pub async fn dashboard(
     }
     if stats.failed_jobs > 0 {
         body.push_str(&format!(
-            "<li class=\"warn-text\">{} pekerjaan ekstraksi gagal — periksa log pipeline.</li>",
+            "<li class=\"warn-text\">{} pekerjaan ekstraksi gagal — periksa \
+             <code>docker compose logs --tail=50 worker</code>, lalu jalankan \
+             <code>po-app retry-failed</code> untuk mencoba lagi.</li>",
             stats.failed_jobs
         ));
     }
