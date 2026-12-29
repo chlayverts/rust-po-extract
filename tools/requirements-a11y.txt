@@ -7,4 +7,4 @@
 # (`python3 -m playwright install chromium`), dan angka aksesibilitas yang berubah hanya
 # karena pustaka berganti versi tidak bisa dibandingkan antar-rilis.
 axe-playwright-python==0.1.10
-playwright==1.65.3
+playwright==1.66.1
